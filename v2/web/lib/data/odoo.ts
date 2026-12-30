@@ -155,17 +155,27 @@ async function send(session: Session, args: { weekStart: string; teamId?: string
     const [conn] = await tx.select(fields).from(s.odooConnections).where(eq(s.odooConnections.orgId, access.org.id));
     if (!conn) throw new ValidationError({ form: "Connect Odoo in Settings first." });
     await loadTimesheets(tx, t, access.org.id, args.weekStart, membersInScope(t, access, args.teamId, true).map((m) => m.id), true);
-    const sheets = t.timesheets.filter((x) => x.status === "approved").map((x) => {
+    const approved = t.timesheets.filter((x) => x.status === "approved");
+    const pending = approved.length ? await tx.select({ id: s.timesheets.id }).from(s.timesheets)
+      .where(and(inArray(s.timesheets.id, approved.map((sheet) => sheet.id)), sql`app_week_change_pending(${s.timesheets.id})`)) : [];
+    const waiting = new Set(pending.map((x) => x.id));
+    const skipped = approved.filter((x) => waiting.has(x.id)).map((x) => ({
+      name: t.members.find((m) => m.id === x.memberId)!.name, reason: "Waiting for a requested change.",
+    }));
+    const sheets = approved.filter((x) => !waiting.has(x.id)).map((x) => {
       const m = t.members.find((y) => y.id === x.memberId)!;
       const lines = t.timesheetLines.filter((l) => l.timesheetId === x.id).map((l) => ({ ...l, project: t.projects.find((p) => p.id === l.projectId)! }));
       return { id: x.id, name: m.name, email: m.email, lines };
     }).sort((a, b) => a.name.localeCompare(b.name));
     const ids = sheets.map((x) => x.id);
     const sent = ids.length ? await tx.select().from(s.odooLines).where(inArray(s.odooLines.timesheetId, ids)) : [];
-    return { orgId: access.org.id, conn, sheets, sent };
+    return { orgId: access.org.id, conn, sheets, sent, skipped };
   }, "snapshot");
-  const result: OdooResult = { sent: [], skipped: [] };
+  const result: OdooResult = { sent: [], skipped: plan.skipped };
   if (!plan.sheets.length) return result;
+  if (plan.sheets.some((sheet) => sheet.lines.some((line) => line.taskId))) {
+    throw new ValidationError({ form: "This week includes tasks without an Odoo mapping. No hours were sent." });
+  }
   const key = await apiKey(db, plan.orgId);
   if (!key) throw new ValidationError({ form: "Connect Odoo in Settings first." });
   const { call } = await connect({ ...plan.conn, apiKey: key });

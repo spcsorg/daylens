@@ -113,8 +113,9 @@ export type Timesheet = {
   approvedAt?: number;
   version: number;
   reviewNote?: string;
+  changeRequest?: string;
 };
-export type TimesheetLine = { timesheetId: string; date: string; projectId: string; hours: number; description: string };
+export type TimesheetLine = { timesheetId: string; date: string; projectId: string; taskId?: string | null; taskName?: string | null; hours: number; description: string };
 /** Whole days, startsOn to endsOn inclusive; the type is one of the org's leave types when it was recorded. */
 export type Leave = { id: string; orgId: string; memberId: string; type: string; startsOn: string; endsOn: string; fromOdoo?: boolean };
 export type AuditEntry = { orgId: string; actorId?: string; action: string; target: string; detail?: string; at: number };

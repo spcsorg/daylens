@@ -65,7 +65,7 @@ const VERB: Record<string, string> = { approved: "nothing was approved", rejecte
 
 async function load(tx: Tx, t: Tables, access: ReviewAccess, seen: Seen[]) {
   const ids = [...new Set(seen.map((x) => x.id))];
-  const rows = ids.length ? await tx.select().from(s.timesheets).where(and(inArray(s.timesheets.id, ids), eq(s.timesheets.orgId, access.org.id))) : [];
+  const rows = ids.length ? await tx.select().from(s.timesheets).where(and(inArray(s.timesheets.id, ids), eq(s.timesheets.orgId, access.org.id))).orderBy(s.timesheets.id).for("update") : [];
   return ids.map((id) => {
     const row = rows.find((r) => r.id === id);
     if (!row) throw new AccessError("That timesheet is outside your admin scope");
@@ -78,6 +78,11 @@ async function load(tx: Tx, t: Tables, access: ReviewAccess, seen: Seen[]) {
 /** Moves each timesheet from one status to the next, only if it's still the version the admin saw. */
 async function move(tx: Tx, t: Tables, access: ReviewAccess, seen: Seen[], from: TimesheetStatus, to: TimesheetStatus, set: Partial<typeof s.timesheets.$inferInsert>, detail?: string) {
   const sheets = await load(tx, t, access, seen);
+  if (to === "approved" && sheets.length) {
+    const [request] = await tx.select({ id: s.weekChanges.timesheetId }).from(s.weekChanges)
+      .where(inArray(s.weekChanges.timesheetId, sheets.map(({ row }) => row.id))).limit(1);
+    if (request) throw new ValidationError({ form: "A change was requested. Send that week back before approving it." });
+  }
   for (const { row, name, version } of sheets) {
     const changed = () => new ValidationError({ form: `${name}’s timesheet changed since you opened it, so ${VERB[to]}. It’s up to date now; check it again.` });
     if (row.version !== version) throw changed();

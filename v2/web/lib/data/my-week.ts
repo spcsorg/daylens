@@ -1,20 +1,20 @@
 import { and, eq, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
-import { members } from "../db/schema";
+import { members, weekChanges } from "../db/schema";
 import type { Role, TimesheetStatus } from "../domain/model";
 import { addDays, isoWeekday, timesheetDue } from "../domain/time";
 import { hrs, shortDate, weekdayShort } from "../format";
 import { AccessError, type Session } from "./access";
 import { validDate, ValidationError } from "./catalog";
 
-export type WeekLine = { date: string; projectId: string; hours: number; description: string };
+export type WeekLine = { date: string; projectId: string; taskId?: string; hours: number; description: string };
 export type WeekInput = { weekStart: string; version: number; submit: boolean; lines: WeekLine[] };
 export type MyWeek = {
   name: string; orgName: string; role: Role; timeZone: string; workingDays: number[]; weekStart: string;
   /** Nobody is late any more. The desktop app may still read these. */
   due: number; late: boolean;
-  id: string | null; version: number; status: TimesheetStatus; reviewNote: string | null;
-  projects: { id: string; name: string; code: string; clientId: string; clientName: string; billable: boolean; dates: string[] }[];
+  id: string | null; version: number; status: TimesheetStatus; reviewNote: string | null; changeRequest?: string;
+  projects: { id: string; name: string; code: string; clientId: string; clientName: string; billable: boolean; dates: string[]; tasks?: { id: string; name: string; archived: boolean }[] }[];
   /** `projects` is what was recorded for each, so a week can say what rounding left out of its entries. */
   tracked: { date: string; seconds: number; unassignedSeconds: number; projects: { projectId: string; seconds: number }[] }[];
   lines: WeekLine[];
@@ -45,6 +45,10 @@ async function read(tx: Tx, weekStart?: string): Promise<MyWeek> {
       (select client_ids from folder_choices where member_id = app_admin_id()) as pins`);
   if (!rows[0]?.week) throw new AccessError("You need an active work account to open your week.");
   const { activity, deadlineDay, deadlineTime, ...week } = rows[0].week;
+  if (week.id && (week.status === "approved" || week.status === "submitted")) {
+    const [request] = await tx.select({ reason: weekChanges.reason }).from(weekChanges).where(eq(weekChanges.timesheetId, week.id));
+    if (request) week.changeRequest = request.reason;
+  }
   const pins = new Set(rows[0].pins);
   if (pins.size) week.projects.sort((a, b) => Number(pins.has(b.clientId)) - Number(pins.has(a.clientId)));
   const tracked: MyWeek["tracked"] = Array.from({ length: 7 }, (_, day) => ({ date: addDays(week.weekStart, day), seconds: 0, unassignedSeconds: 0, projects: [] }));
@@ -71,9 +75,12 @@ async function read(tx: Tx, weekStart?: string): Promise<MyWeek> {
     for (const share of shares) {
       const units = share.quarters + (remaining-- > 0 ? 1 : 0);
       if (!units) continue;
+      const project = week.projects.find((p) => p.id === share.projectId);
+      const tasks = project?.tasks?.filter((task) => !task.archived);
       week.lines.push({
+        ...(tasks?.length === 1 && { taskId: tasks[0]!.id }),
         date: day.date, projectId: share.projectId, hours: units / 4,
-        description: share.description || week.projects.find((p) => p.id === share.projectId)?.name || "",
+        description: share.description || project?.name || "",
       });
     }
   }
@@ -83,15 +90,15 @@ async function read(tx: Tx, weekStart?: string): Promise<MyWeek> {
 
 /** Each entry whose hours differ, for the audit log, which shows the project's id as its name. */
 function hourChanges(before: WeekLine[], after: WeekLine[]): string | null {
-  const entries = new Map<string, { date: string; projectId: string; from: number; to: number }>();
-  const entry = ({ date, projectId }: WeekLine) => {
-    const key = date + projectId;
-    return entries.get(key) ?? entries.set(key, { date, projectId, from: 0, to: 0 }).get(key)!;
+  const entries = new Map<string, { date: string; projectId: string; taskId?: string; from: number; to: number }>();
+  const entry = ({ date, projectId, taskId }: WeekLine) => {
+    const key = date + projectId + (taskId ?? "");
+    return entries.get(key) ?? entries.set(key, { date, projectId, taskId, from: 0, to: 0 }).get(key)!;
   };
   for (const line of before) entry(line).from = line.hours;
   for (const line of after) entry(line).to = line.hours;
   return [...entries.values()].filter((e) => e.from !== e.to).sort((a, b) => a.date.localeCompare(b.date))
-    .map((e) => `${weekdayShort(e.date)} ${shortDate(e.date)}, ${e.projectId}: ${hrs(e.from * 3600)} to ${hrs(e.to * 3600)}`).join("; ") || null;
+    .map((e) => `${weekdayShort(e.date)} ${shortDate(e.date)}, ${e.projectId}${e.taskId ? ` · task ${e.taskId}` : ""}: ${hrs(e.from * 3600)} to ${hrs(e.to * 3600)}`).join("; ") || null;
 }
 
 /** A week without a saved sheet is a live draft. A saved sheet keeps the employee's edits as new blocks arrive. */
@@ -110,10 +117,13 @@ export async function saveMyWeek(session: Session, input: WeekInput, db: Db = ap
   checkMonday(weekStart);
   if (submit && !input.lines.length) throw new ValidationError({ form: "Add time to a project before submitting your week." });
   const lines = input.lines.map((line) => {
-    if (!line || Object.keys(line).some((key) => !["date", "projectId", "hours", "description"].includes(key)) ||
+    if (!line || Object.keys(line).some((key) => !["date", "projectId", "taskId", "hours", "description"].includes(key)) ||
         typeof line.date !== "string" || !validDate(line.date) || typeof line.projectId !== "string" ||
         !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(line.projectId)) {
       throw new ValidationError({ form: "Choose a project and a date in this week." });
+    }
+    if (line.taskId !== undefined && (typeof line.taskId !== "string" || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(line.taskId))) {
+      throw new ValidationError({ form: "Choose a task on this project." });
     }
     if (typeof line.hours !== "number" || line.hours <= 0 || line.hours > 24 || !Number.isInteger(line.hours * 4)) {
       throw new ValidationError({ form: "Enter hours in 15-minute steps, up to 24 hours per day." });
@@ -121,7 +131,7 @@ export async function saveMyWeek(session: Session, input: WeekInput, db: Db = ap
     if (typeof line.description !== "string" || line.description.trim().length > 2000 || line.description.includes("\0")) {
       throw new ValidationError({ form: "Keep each description to 2,000 characters or fewer." });
     }
-    return { ...line, projectId: line.projectId.toLowerCase(), description: line.description.trim() };
+    return { ...line, ...(line.taskId && { taskId: line.taskId.toLowerCase() }), projectId: line.projectId.toLowerCase(), description: line.description.trim() };
   });
   return asAdmin(db, session.memberId, async (tx) => {
     const changes = hourChanges((await read(tx, weekStart)).lines, lines);
@@ -131,8 +141,9 @@ export async function saveMyWeek(session: Session, input: WeekInput, db: Db = ap
       case "ok": return read(tx, weekStart);
       case "denied": throw new AccessError("You need an active work account to save your week.");
       case "changed": throw new ValidationError({ form: "This week changed since you opened it. Reload before saving." });
+      case "invalid_task": throw new ValidationError({ form: "Choose a current task on each project that has tasks. Reload if the list changed." });
       case "locked": throw new ValidationError({ form: "This week is already submitted or approved and can’t be edited." });
-      default: throw new ValidationError({ form: "Use one entry per assigned project and day, up to 24 hours a day." });
+      default: throw new ValidationError({ form: "Use one entry per assigned project and task each day, up to 24 hours a day." });
     }
   });
 }

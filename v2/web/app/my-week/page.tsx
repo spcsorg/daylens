@@ -1,12 +1,15 @@
 import Link from "next/link";
 import { AccessError } from "@/lib/data/access";
 import { validDate } from "@/lib/data/catalog";
+import { changeConnection } from "@/lib/data/claude";
+import { webOrigin } from "@/lib/web-config";
 import { getMyWeek } from "@/lib/data/my-week";
 import { getMySummary, summaryRequest } from "@/lib/data/summaries";
 import { mondayOf } from "@/lib/domain/time";
 import { loadWeekAdmin, requireSession, today } from "@/lib/session";
 import { Avatar } from "../ui/Avatar";
 import { Summary } from "../ui/Summary";
+import { ClaudeRequests, RequestChange } from "./RequestChange";
 import { Exit } from "./Exit";
 import { WeekEditor } from "./WeekEditor";
 import "./my-week.css";
@@ -26,8 +29,11 @@ export default async function MyWeekPage({ searchParams }: { searchParams: Promi
   }
   const now = await today(week.timeZone);
   const weekStart = week.weekStart;
+  const origin = webOrigin();
+  const request = !session.visit && <RequestChange week={week} memberId={session.memberId} />;
+  const connector = origin && !session.visit && <ClaudeRequests memberId={session.memberId} origin={origin} connected={await changeConnection(session)} />;
   const editor = (
-    <WeekEditor key={session.memberId + week.weekStart} week={week} current={mondayOf(now)} summary={
+    <WeekEditor key={session.memberId + week.weekStart} week={week} request={request} connector={connector} current={mondayOf(now)} summary={
       <Summary load={async () => summaryRequest(await getMySummary(session, weekStart))} />
     } />
   );

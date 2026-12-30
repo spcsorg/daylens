@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { approveTimesheets, getAudit, getTimesheetReview, rejectTimesheet, ValidationError } from "@/lib/data";
+import { approveTimesheets, getAudit, getCatalog, getTimesheetReview, rejectTimesheet, setProjectTask, ValidationError } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
 import { getMyRole, getMyWeek, saveMyWeek, type WeekInput } from "@/lib/data/my-week";
 import { appDb } from "@/lib/db/client";
@@ -200,4 +200,47 @@ it("blocks a deactivated account on both reads and saves", async () => {
   expect(await getMyRole(me, env.db)).toBeNull();
   await expect(getMyWeek(me, undefined, env.db)).rejects.toThrow(AccessError);
   await expect(saveMyWeek(me, { weekStart: "2031-02-10", version: 0, submit: false, lines: [] }, env.db)).rejects.toThrow(AccessError);
+});
+
+it("prefills one clear task, allows a split and keeps tasks attached to their own project and reviewed hours", async () => {
+  const { db, pool } = env;
+  const me = employee();
+  const orgId = project().orgId, projectId = project().id;
+  const date = "2031-05-12";
+  const open = () => getMyWeek(me, date, db);
+  await pool.query("insert into daily_rollups (org_id, member_id, date, project_id, seconds, billable_seconds, core_seconds, idle_seconds) values ($1,$2,$3,$4,7200,0,0,0)", [orgId, me.memberId, date, projectId]);
+  const admin = as("Paul Mwangi");
+  const add = (id: string, name: string) => setProjectTask(admin, id, name, false, db);
+  await expect(setProjectTask(me, projectId, "Check invoices", false, db)).rejects.toThrow(AccessError);
+  await expect(add(projectId, "  ")).rejects.toThrow(ValidationError);
+  const first = await add(projectId, "Check invoices");
+  expect((await open()).lines).toMatchObject([{ taskId: first, hours: 2 }]);
+  await expect(add(projectId, " check INVOICES ")).rejects.toThrow(ValidationError);
+  const second = await add(projectId, "Reconcile receipts");
+  const catalog = await getCatalog(admin, { from: date, to: date }, db);
+  expect(catalog.clients.flatMap((c) => c.projects).find((p) => p.id === projectId)?.tasks).toEqual(["Check invoices", "Reconcile receipts"]);
+  const other = (await open()).projects.find((p) => p.id !== projectId)!;
+  const elsewhere = await add(other.id, "Check invoices");
+  const week = await open();
+  expect(week.lines[0]).not.toHaveProperty("taskId");
+  expect(week.projects.find((p) => p.id === projectId)?.tasks?.map((t) => t.id)).toEqual([first, second]);
+  const line = { date, projectId, hours: 1, description: "Checked entries" };
+  const a = { ...line, taskId: first }, b = { ...line, taskId: second };
+  const save = (lines: WeekInput["lines"], submit = true, version = 0) => saveMyWeek(me, { weekStart: date, version, lines, submit }, db);
+  for (const invalid of [[line], [a, a], [{ ...a, taskId: elsewhere }], [a, { ...b, hours: 24 }]]) {
+    await expect(save(invalid)).rejects.toThrow(ValidationError);
+  }
+  const saved = await save([a, b], false);
+  expect((await open()).lines).toEqual(expect.arrayContaining([a, b]));
+  await setProjectTask(admin, projectId, "Check invoices", true, db);
+  await expect(save([a, b], true, saved.version)).rejects.toThrow(ValidationError);
+  expect(await add(projectId, "Check invoices")).toBe(first);
+  const sheet = await save([a, b], true, saved.version);
+  await setProjectTask(admin, projectId, "Check invoices", true, db);
+  const review = await getTimesheetReview(reviewer(), sheet.id!, db);
+  expect(review.rows.map((r) => r.taskName).sort()).toEqual(["Check invoices", "Reconcile receipts"]);
+  expect(review.claimed[0]).toBe(2);
+  const audit = await getAudit(admin, { from: "2026-01-01", to: "2126-01-01", person: me.memberId }, undefined, db);
+  expect(audit.rows.some((r) => r.detail.includes("Check invoices") && r.detail.includes("Reconcile receipts"))).toBe(true);
+  expect((await open()).projects.find((p) => p.id === projectId)?.tasks).toContainEqual({ id: first, name: "Check invoices", archived: true });
 });

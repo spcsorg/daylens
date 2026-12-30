@@ -1,12 +1,13 @@
 // The person's own week: what Daylens recorded as entries they can change, then send for approval.
 import { useEffect, useState } from 'react'
+import { weekTasks } from '../../../../shared/weekTasks.ts'
 import type { FirmDay, MyWeek, WeekLine } from '../../../../shared/firm.ts'
 import { act, useQuery, useShell } from '../../lib/api.ts'
-import { useFirm } from '../../lib/firm.ts'
+import { change, useFirm } from '../../lib/firm.ts'
 import { addDays, firmWeek, plainDay, rangeTitle } from '../../lib/format.ts'
 import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
-import { Popover, useToast } from '../../ui/overlays.tsx'
+import { Dialog, Popover, useToast } from '../../ui/overlays.tsx'
 import { NotYet, time, WeekControls, weekQuery } from './parts.tsx'
 import { edit, save, useDraft } from './week.ts'
 import './firm.css'
@@ -37,6 +38,37 @@ export function MyTimesheet({ week, onWeek }: { week: string | null; onWeek: (we
   )
 }
 
+function RequestChange({ week, onClose }: { week: MyWeek; onClose: () => void }) {
+  const [reason, setReason] = useState('')
+  const [version] = useState(week.version)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const changed = version !== week.version
+  const send = async () => {
+    if (busy || changed || !reason.trim()) return
+    setBusy(true)
+    setError(null)
+    const failed = await change({ change: 'request-change', body: { weekStart: week.weekStart, version, reason: reason.trim() } })
+    setBusy(false)
+    if (failed) return setError(failed)
+    onClose()
+  }
+  return (
+    <Dialog label="Request a change" onClose={() => { if (!busy) onClose() }}>
+      <h2>Request a change</h2>
+      <form className="firm-reason" onSubmit={(event) => { event.preventDefault(); void send() }}>
+        <p>Ask your reviewer to send back {rangeTitle(week.weekStart, addDays(week.weekStart, 6))} so you can edit your hours.</p>
+        <textarea className="field" autoFocus rows={4} aria-label="What needs to change" placeholder="What do you need to correct?" value={reason} disabled={busy} maxLength={1000} onChange={(e) => setReason(e.target.value)} />
+        {(changed || error) && <p role="alert">{changed ? 'This week changed. Cancel and check it again.' : error}</p>}
+        <div className="dialog-actions">
+          <Button kind="primary" type="submit" loading={busy} disabled={changed || !reason.trim()}>Send request</Button>
+          <Button disabled={busy} onClick={onClose}>Cancel</Button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
 function WeekHeader({ monday, seconds }: { monday: string; seconds?: number }) {
   return (
     <div className="header">
@@ -47,6 +79,7 @@ function WeekHeader({ monday, seconds }: { monday: string; seconds?: number }) {
 }
 
 function state(week: MyWeek): string {
+  if (week.changeRequest) return 'Your week stays locked until your reviewer sends it back.'
   if (week.status === 'submitted') return 'Waiting for approval'
   if (week.status === 'approved') return 'Approved'
   return 'Not sent yet'
@@ -56,6 +89,8 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
   const toast = useToast()
   const { data: here } = useQuery({ q: 'firm_days', start: week.weekStart }, { live: week.weekStart === firmWeek(week.timeZone) })
   const { draft, busy, ready, storageError, writing } = useDraft(week)
+  const [requesting, setRequesting] = useState(false)
+  const locked = week.status === 'submitted' || week.status === 'approved'
   const [everyDay, setEveryDay] = useState(false)
   const [checked, setChecked] = useState(false)
   const editable = ready && (week.status === 'draft' || week.status === 'rejected')
@@ -64,11 +99,15 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
   const isoDay = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay() || 7
   const days = week.tracked.filter((d) => everyDay || d.seconds > 0 || here?.some((h) => h.date === d.date && Math.max(h.here_ms, h.waits_ms) >= QUARTER) || lines.some((l) => l.date === d.date) || week.workingDays.includes(isoDay(d.date)))
 
-  const wrong = (l: WeekLine) => !l.projectId || !(l.hours > 0 && l.hours <= 24 && Number.isInteger(l.hours * 4)) || !week.projects.some((p) => p.id === l.projectId && p.dates.includes(l.date))
+  const needsTask = (l: WeekLine) => {
+    const tasks = weekTasks(week.projects.find((p) => p.id === l.projectId), [], l)
+    return tasks.unavailable || (tasks.required && !l.taskId)
+  }
+  const wrong = (l: WeekLine) => needsTask(l) || !l.projectId || !(l.hours > 0 && l.hours <= 24 && Number.isInteger(l.hours * 4)) || !week.projects.some((p) => p.id === l.projectId && p.dates.includes(l.date))
   const send = async (submit: boolean) => {
     if (lines.some(wrong)) {
       setChecked(true)
-      return toast({ text: 'Every entry needs a project and its time, in quarter hours.', error: true })
+      return toast({ text: lines.some(needsTask) ? 'Choose a task for each highlighted entry.' : 'Every entry needs a project and its time, in quarter hours.', error: true })
     }
     const failed = await save(week, submit)
     if (failed) return toast({ text: failed, error: true })
@@ -85,7 +124,15 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
             {busy === 'send' ? 'Sending…' : check ? (
               <>Couldn’t confirm this week’s status. <Button kind="quiet" onClick={check}>Check status</Button></>
             ) : state(week)}
+            {locked && !week.changeRequest && <Button kind="quiet" onClick={() => setRequesting(true)}>Request a change</Button>}
           </p>
+          {locked && week.changeRequest && (
+            <div className="firm-note" role="status">
+              <b>Change requested</b>
+              <p>{week.changeRequest}</p>
+            </div>
+          )}
+          {requesting && !week.changeRequest && <RequestChange week={week} onClose={() => setRequesting(false)} />}
           {storageError && <p role="alert">Couldn’t update the draft on this computer. Save your changes before quitting.</p>}
           {week.reviewNote && (
             <div className="firm-note">
@@ -134,7 +181,8 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
 
 function Day({ week, date, recorded, unassigned, recordedFor, here, lines, editable, wrong, onLines }: { week: MyWeek; date: string; recorded: number; unassigned: number; recordedFor: { projectId: string; seconds: number }[]; here: FirmDay | undefined; lines: WeekLine[]; editable: boolean; wrong: (l: WeekLine) => boolean; onLines: (lines: WeekLine[]) => void }) {
   const own = lines.filter((l) => l.date === date)
-  const free = week.projects.filter((p) => p.dates.includes(date) && !own.some((l) => l.projectId === p.id))
+  const free = week.projects.filter((p) => p.dates.includes(date) && weekTasks(p, own).canAdd)
+  const pick = (projectId: string) => ({ projectId, taskId: weekTasks(free.find((p) => p.id === projectId), own).auto })
   const day = plainDay(date)
   // Entries are quarter hours, so a few minutes on one project can be in none of them.
   const missing = recordedFor.flatMap(({ projectId, seconds }) => {
@@ -152,11 +200,12 @@ function Day({ week, date, recorded, unassigned, recordedFor, here, lines, edita
       {own.map((line, i) => {
         const update = (patch: Partial<WeekLine>) => onLines(lines.map((l) => (l === line ? { ...line, ...patch } : l)))
         const project = week.projects.find((p) => p.id === line.projectId)
+        const tasks = weekTasks(project, own, line)
         if (!editable)
           return (
             <div className="firm-entry" key={i}>
               <span className="grow">
-                <b>{project ? `${project.clientName} · ${project.name}` : 'A project you no longer have'}</b>
+                <b>{project ? `${project.clientName} · ${project.name}` : 'A project you no longer have'}{tasks.selected && ` · ${tasks.selected.name}`}</b>
                 {line.description && <p>{line.description}</p>}
               </span>
               {time(line.hours * 3600)}
@@ -164,7 +213,18 @@ function Day({ week, date, recorded, unassigned, recordedFor, here, lines, edita
           )
         return (
           <div className="firm-line" key={i} data-wrong={wrong(line) || undefined}>
-            <ProjectPicker projects={free} project={project} label={`Project for entry ${i + 1} on ${day}`} open={!line.projectId} onPick={(projectId) => update({ projectId })} />
+            <ProjectPicker projects={free} project={project} label={`Project for entry ${i + 1} on ${day}`} open={!line.projectId} onPick={(projectId) => update(pick(projectId))} />
+            {(tasks.required || tasks.unavailable) && (
+              <div className="firm-task">
+                <select className="field" title={tasks.selected?.name} aria-label={`Task for entry ${i + 1} on ${day}`} value={line.taskId ?? ''} aria-invalid={tasks.unavailable}
+                  onChange={(e) => update({ taskId: e.target.value || undefined })}>
+                  <option value="" disabled={tasks.required}>{tasks.required ? 'Choose a task' : 'No task'}</option>
+                  {tasks.unavailable && <option disabled value={line.taskId}>{tasks.selected?.name ?? 'Task'} (unavailable)</option>}
+                  {tasks.choices.map((task) => <option key={task.id} value={task.id}>{task.name}</option>)}
+                </select>
+                <Icon name="chevron-down" size={12} />
+              </div>
+            )}
             <input className="field" value={line.description} maxLength={2000} placeholder="What you did" aria-label={`What you did, entry ${i + 1} on ${day}`} onChange={(e) => update({ description: e.target.value })} />
             <input className="field firm-hours" type="number" min="0.25" max="24" step="0.25" value={line.hours || ''} placeholder="Hours" aria-label={`Hours for entry ${i + 1} on ${day}`} onChange={(e) => update({ hours: Number(e.target.value) })} />
             <IconButton icon="x" label={`Remove entry ${i + 1} on ${day}`} onClick={() => onLines(lines.filter((l) => l !== line))} />
@@ -177,7 +237,7 @@ function Day({ week, date, recorded, unassigned, recordedFor, here, lines, edita
           <span className="grow">Not entered: {missing.join(', ')}</span>
         </div>
       )}
-      {editable && here && <Here here={here} beyond={hours(own) - (recorded - unassigned)} projects={free} choosing={own.some((l) => !l.projectId)} onAdd={(projectId, hours) => onLines([...lines, { date, projectId, hours, description: '' }])} />}
+      {editable && here && <Here here={here} beyond={hours(own) - (recorded - unassigned)} projects={free} choosing={own.some((l) => !l.projectId)} onAdd={(projectId, hours) => onLines([...lines, { date, ...pick(projectId), hours, description: '' }])} />}
     </section>
   )
 }
@@ -225,7 +285,7 @@ function ProjectPicker({ projects, project, label, open: first, onPick }: { proj
   const clients = [...Map.groupBy(projects, (p) => p.clientName)]
   return (
     <div className="firm-picker">
-      <button type="button" className="field" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className="field" title={project && `${project.clientName} · ${project.name}`} aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="grow">{project ? `${project.clientName} · ${project.name}` : 'Choose a project'}</span>
         <Icon name="chevron-down" size={12} />
       </button>
@@ -242,7 +302,7 @@ function ProjectPicker({ projects, project, label, open: first, onPick }: { proj
                   className="menu-item"
                   onClick={() => {
                     setOpen(false)
-                    onPick(p.id)
+                    if (project?.id !== p.id) onPick(p.id)
                   }}
                 >
                   {p.name}

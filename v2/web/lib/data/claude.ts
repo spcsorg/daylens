@@ -66,38 +66,68 @@ export function getClaude(session: Session, db: Db = appDb()) {
   return asAdmin(db, session.memberId, async (tx) => {
     const { org, member } = await adder(tx, session);
     const connections = await tx.select({ id: s.claudeConnections.id }).from(s.claudeConnections)
-      .where(and(eq(s.claudeConnections.memberId, member.id), gt(s.claudeConnections.refreshExpires, new Date())));
+      .where(and(eq(s.claudeConnections.memberId, member.id), eq(s.claudeConnections.changesOnly, false), gt(s.claudeConnections.refreshExpires, new Date())));
     return { firm: org.shortName, email: member.email, connected: connections.length > 0 };
   });
 }
 
-/** A one-time code for a person who pressed Allow. */
-export async function allowClaude(session: Session, asked: Asked, db: Db = appDb()) {
-  const { org, member } = await asAdmin(db, session.memberId, (tx) => adder(tx, session));
+const active = and(eq(s.members.status, "active"), eq(s.members.support, false));
+
+/** An employee connection can only ask the reviewer to return that person's own week. */
+export async function changeAccount(session: Session, db: Db = appDb()) {
+  if (session.visit) throw new AccessError("Daylens support has no week here.");
+  const [account] = await db.select({ orgId: s.orgs.id, firm: s.orgs.shortName, email: s.members.email }).from(s.members)
+    .innerJoin(s.orgs, eq(s.orgs.id, s.members.orgId))
+    .where(and(eq(s.members.id, session.memberId), active));
+  if (!account) throw new AccessError("Sign in again to connect Claude.");
+  return account;
+}
+
+/** A one-time code for a person who pressed Allow. Old grants remain limited to client lists. */
+export async function allowClaude(session: Session, asked: Asked, db: Db = appDb(), changesOnly = false) {
+  const orgId = changesOnly ? (await changeAccount(session, db)).orgId
+    : (await asAdmin(db, session.memberId, (tx) => adder(tx, session))).org.id;
   const code = secret();
   await db.insert(s.claudeCodes).values({
-    codeHash: hash(code), orgId: org.id, memberId: member.id, redirectUri: asked.redirectUri, challenge: asked.challenge, expiresAt: new Date(Date.now() + CODE_MS),
+    codeHash: hash(code), orgId, memberId: session.memberId, changesOnly, redirectUri: asked.redirectUri, challenge: asked.challenge, expiresAt: new Date(Date.now() + CODE_MS),
   });
   return code;
 }
 
-/** Ends every Claude this person connected. The next request with one of its tokens is refused. */
+/** Ends this person’s client list connections. The next request with one of its tokens is refused. */
 export function disconnectClaude(session: Session, db: Db = appDb()) {
   return asWriter(session, db, async (tx, _t, access) => {
-    await tx.delete(s.claudeCodes).where(eq(s.claudeCodes.memberId, access.member.id));
-    const ended = await tx.delete(s.claudeConnections).where(eq(s.claudeConnections.memberId, access.member.id)).returning({ id: s.claudeConnections.id });
+    await tx.delete(s.claudeCodes).where(and(eq(s.claudeCodes.memberId, access.member.id), eq(s.claudeCodes.changesOnly, false)));
+    const ended = await tx.delete(s.claudeConnections).where(and(eq(s.claudeConnections.memberId, access.member.id), eq(s.claudeConnections.changesOnly, false))).returning({ id: s.claudeConnections.id });
     if (ended.length) await audit(tx, access, "claude.disconnected", `member:${access.member.id}`);
   });
 }
 
-/** The people Claude may act for: active, and an owner or an admin with the switch to add. Checked on every request, so a change counts at once. */
-const mayConnect = and(eq(s.members.status, "active"), eq(s.members.support, false), or(eq(s.members.role, "owner"), and(eq(s.members.role, "admin"), eq(s.members.canAdd, true))));
+export async function changeConnection(session: Session, disconnect = false, db: Db = appDb()) {
+  const { memberId } = session;
+  const { orgId } = await changeAccount(session, db);
+  const c = s.claudeConnections;
+  const own = and(eq(c.memberId, memberId), eq(c.orgId, orgId), eq(c.changesOnly, true));
+  if (!disconnect) {
+    const [connection] = await db.select({ id: c.id }).from(c).where(and(own, gt(c.refreshExpires, new Date()))).limit(1);
+    return !!connection;
+  }
+  await db.transaction(async (tx) => {
+    await tx.delete(s.claudeCodes).where(and(eq(s.claudeCodes.memberId, memberId), eq(s.claudeCodes.changesOnly, true)));
+    const ended = await tx.delete(c).where(own).returning({ id: c.id });
+    if (ended.length) await logConnection(tx, { orgId, memberId }, "claude.disconnected");
+  });
+  return false;
+}
 
-/** The person a request from Claude acts for, or null. */
-export async function claudeSession(authorization: string | null, db: Db = appDb()): Promise<Session | null> {
+const mayAdd = or(eq(s.members.role, "owner"), and(eq(s.members.role, "admin"), eq(s.members.canAdd, true)));
+const mayConnect = and(active, or(eq(s.claudeConnections.changesOnly, true), mayAdd));
+
+/** The person and purpose approved in the browser, checked again on every request. */
+export async function claudeSession(authorization: string | null, db: Db = appDb()) {
   const token = /^Bearer ([\w-]{43})$/i.exec(authorization ?? "")?.[1];
   if (!token) return null;
-  const [row] = await db.select({ memberId: s.members.id }).from(s.claudeConnections)
+  const [row] = await db.select({ memberId: s.members.id, changesOnly: s.claudeConnections.changesOnly }).from(s.claudeConnections)
     .innerJoin(s.members, eq(s.members.id, s.claudeConnections.memberId))
     .where(and(eq(s.claudeConnections.accessHash, hash(token)), gt(s.claudeConnections.accessExpires, new Date()), mayConnect));
   return row ?? null;
@@ -130,10 +160,10 @@ function connect(form: Form, hashes: Hashes, now: number, db: Db): Promise<Date 
     // A code works once. It is gone even when the rest of the request is wrong.
     const [code] = await tx.delete(s.claudeCodes).where(eq(s.claudeCodes.codeHash, hash(form.code ?? ""))).returning();
     if (!code || code.expiresAt.getTime() < now || code.redirectUri !== form.redirect_uri || code.challenge !== hash(form.code_verifier ?? "")) return false;
-    const [member] = await tx.select({ id: s.members.id }).from(s.members).where(and(eq(s.members.id, code.memberId), mayConnect));
+    const [member] = await tx.select({ id: s.members.id }).from(s.members).where(and(eq(s.members.id, code.memberId), active, code.changesOnly ? undefined : mayAdd));
     if (!member) return false;
     const who = { orgId: code.orgId, memberId: code.memberId };
-    await tx.insert(s.claudeConnections).values({ ...who, ...hashes, refreshExpires: new Date(now + REFRESH_MS), connectedAt: new Date(now) });
+    await tx.insert(s.claudeConnections).values({ ...who, changesOnly: code.changesOnly, ...hashes, refreshExpires: new Date(now + REFRESH_MS), connectedAt: new Date(now) });
     await logConnection(tx, who, "claude.connected");
     return hashes.accessExpires;
   });

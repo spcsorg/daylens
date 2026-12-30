@@ -12,9 +12,11 @@ import { POST as mcp } from "@/app/mcp/route";
 import { POST as register } from "@/app/oauth/register/route";
 import { POST as revoke } from "@/app/oauth/revoke/route";
 import { POST as token } from "@/app/oauth/token/route";
-import { getAudit, setAccess, setClientArchived, setMemberActive, updateMember } from "@/lib/data";
+import { approveTimesheets, getTimesheetReview, getTimesheets, rejectTimesheet, reopenTimesheet, getAudit, setAccess, setClientArchived, setMemberActive, updateMember } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
-import { allowClaude, backToClaude, disconnectClaude, getClaude, readRequest } from "@/lib/data/claude";
+import { getMyWeek } from "@/lib/data/my-week";
+import { writeFirm } from "@/lib/desktop-firm";
+import { allowClaude, changeConnection, backToClaude, disconnectClaude, getClaude, readRequest } from "@/lib/data/claude";
 import { pruneOrgs } from "@/lib/data/retention";
 import { approveWaiting, discardWaiting, getWaiting } from "@/lib/data/waiting";
 import { appDb, asAdmin } from "@/lib/db/client";
@@ -63,10 +65,10 @@ const ask = (challenge: string, over: Record<string, string> = {}) =>
   readRequest({ client_id: "claude", redirect_uri: BACK, response_type: "code", code_challenge: challenge, code_challenge_method: "S256", state: "s1", resource: `${ORIGIN}/mcp`, ...over }, ORIGIN);
 
 /** Signs a person's Claude in the way Claude does it, from registering to tokens. */
-async function connect(session: { memberId: string }) {
+async function connect(session: { memberId: string }, changesOnly = false) {
   const { client_id } = await (await register(post("/oauth/register", JSON.stringify({ client_name: "Claude", redirect_uris: [BACK] })))).json();
   const { verifier, challenge } = pkce();
-  const code = await allowClaude(session, ask(challenge)!);
+  const code = await allowClaude(session, ask(challenge)!, env.db, changesOnly);
   const { status, body } = await exchange({ grant_type: "authorization_code", client_id, code, redirect_uri: BACK, code_verifier: verifier, resource: `${ORIGIN}/mcp` });
   expect(status).toBe(200);
   return body as { access_token: string; refresh_token: string };
@@ -470,7 +472,8 @@ it("speaks the July 2026 version of MCP and the ones that open with initialize",
   const meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} };
   const now = (method: string, params: object = {}, headers: Record<string, string> = {}) => send(access_token, method, { ...params, _meta: meta }, { "MCP-Protocol-Version": "2026-07-28", "Mcp-Method": method, ...headers });
 
-  expect((await now("server/discover")).body.result).toMatchObject({ resultType: "complete", supportedVersions: expect.arrayContaining(["2026-07-28", "2025-11-25"]), capabilities: { tools: {} }, ttlMs: 3_600_000 });
+  expect((await now("server/discover")).body.result).toMatchObject({ resultType: "complete", supportedVersions: expect.arrayContaining(["2026-07-28", "2025-11-25"]), capabilities: { tools: {} } });
+  expect((await now("server/discover")).body.result.cacheScope).not.toBe("public");
   expect((await now("tools/list")).body.result.tools).toHaveLength(3);
   expect((await now("tools/call", { name: "list_teams" }, { "Mcp-Name": "list_teams" })).body.result).toMatchObject({ resultType: "complete", isError: false });
   for (const headers of [{ "Mcp-Name": "send_clients" }, {}, { "Mcp-Name": "list_teams", "Mcp-Method": "tools/list" }, { "Mcp-Name": "list_teams", "MCP-Protocol-Version": "2025-11-25" }] as Record<string, string>[]) {
@@ -519,4 +522,65 @@ it("shows names from Claude as plain text, and one way in and out of the connect
   expect(off).toContain(`connectorUrl=${encodeURIComponent(`${ORIGIN}/mcp`)}`);
   expect(off).not.toContain("Disconnect");
   expect(renderToStaticMarkup(createElement(ClaudeTab, { connected: true, address: `${ORIGIN}/mcp`, waiting: 2 }))).toMatch(/Disconnect.*2 from Claude to check/);
+});
+
+it("limits a timesheet connection to requesting the signer's own changes and keeps consent separate across renewals", async () => {
+  const [week] = await q<{ id: string; memberId: string; weekStart: string; version: number }>(
+    `select t.id, t.member_id as "memberId", t.week_start::text as "weekStart", t.version from timesheets t
+     join members m on m.id = t.member_id where t.status = 'submitted' and m.status = 'active' and m.role = 'employee' limit 1`);
+  const person = { memberId: week!.memberId };
+  const owner = { memberId: env.tables.members.find((m) => m.role === "owner")!.id };
+  const { access_token, refresh_token } = await connect(person, true);
+  expect(await changeConnection(person)).toBe(true);
+  expect((await send(access_token, "tools/list")).body.result.tools.map((t: { name: string }) => t.name)).toEqual(["request_week_change"]);
+  expect((await send(access_token, "tools/call", { name: "list_clients" })).body.error.code).toBe(-32602);
+  const renewed = await renew(refresh_token);
+  expect(renewed.status).toBe(200);
+  const token = renewed.body.access_token;
+  const name = "request_week_change";
+  const args = { weekStart: week!.weekStart, reason: "Move a meeting to the right task" };
+  const clientConnection = await connect(owner);
+  expect((await send(clientConnection.access_token, "tools/call", { name, arguments: args })).body.error.code).toBe(-32602);
+  for (const fields of [{ memberId: owner.memberId }, { version: 3 }, { weekStart: "today" }, { reason: " " }, { reason: "a".repeat(1001) }]) {
+    expect(await tool(token, name, { ...args, ...fields })).toMatchObject({ isError: true });
+  }
+  await expect(writeFirm(person, "request-change", { ...args, version: -1 })).rejects.toThrow();
+  expect(await tool(token, name, args)).toMatchObject({ isError: false, structuredContent: { requested: true } });
+  expect(await writeFirm(person, "request-change", { ...args, version: week!.version })).toMatchObject({ data: { status: "submitted", changeRequest: args.reason } });
+  expect(await tool(token, name, { ...args, reason: "Another request" })).toMatchObject({ isError: true });
+  expect(await audited("timesheet.change_requested")).toEqual([{ actor_id: person.memberId, target: `timesheet:${week!.id}`, detail: null }]);
+  const visible = (id: string) => asAdmin(env.db, id, async (tx) => (await tx.execute(sql`select reason from week_changes`)).rows);
+  expect(await visible(person.memberId)).toEqual([{ reason: args.reason }]);
+  expect(await visible(zebra.owner)).toEqual([]);
+  expect(await visible(env.tables.members.find((m) => m.role === "employee" && m.id !== person.memberId)!.id)).toEqual([]);
+  expect((await getTimesheets(owner, { weekStart: args.weekStart }, env.db)).people.some((p) => p.changeRequested)).toBe(true);
+  expect(await getTimesheetReview(owner, week!.id, env.db)).toMatchObject({ changeRequest: args.reason });
+  await expect(approveTimesheets(owner, [week!], env.db)).rejects.toThrow("A change was requested");
+  await rejectTimesheet(owner, week!, "Please update the task", env.db);
+  expect((await getMyWeek(person, args.weekStart, env.db)).changeRequest).toBeUndefined();
+  expect(await tool(token, name, args)).toMatchObject({ isError: true });
+  await changeConnection(person, true);
+  expect((await send(token, "tools/list")).status).toBe(401);
+  expect((await renew(renewed.body.refresh_token)).status).toBe(400);
+  expect((await send(clientConnection.access_token, "tools/list")).status).toBe(200);
+});
+
+it("keeps a request visible when an approved week is reopened until the employee can edit again", async () => {
+  const [week] = await q<{ id: string; memberId: string; weekStart: string; version: number }>(
+    `select t.id, t.member_id as "memberId", t.week_start::text as "weekStart", t.version from timesheets t
+     join members m on m.id = t.member_id where t.status = 'approved' and m.status = 'active' and m.role = 'employee' limit 1`);
+  const person = { memberId: week!.memberId };
+  const owner = { memberId: env.tables.members.find((m) => m.role === "owner")!.id };
+  const reason = "Fix a duplicate entry";
+  await writeFirm(person, "request-change", { weekStart: week!.weekStart, reason, version: week!.version });
+  const pending = (id: string) => asAdmin(env.db, id, async (tx) =>
+    (await tx.execute(sql`select app_week_change_pending(${week!.id}) as pending`)).rows[0]!.pending);
+  expect(await pending(owner.memberId)).toBe(true);
+  expect(await pending(zebra.owner)).toBe(false);
+  expect(await pending(person.memberId)).toBe(false);
+  await reopenTimesheet(owner, week!, "Requested correction", env.db);
+  const review = await getTimesheetReview(owner, week!.id, env.db);
+  expect(review).toMatchObject({ status: "submitted", changeRequest: reason });
+  await rejectTimesheet(owner, { id: week!.id, version: review.version }, "Please correct the entry", env.db);
+  expect((await getMyWeek(person, week!.weekStart, env.db)).changeRequest).toBeUndefined();
 });

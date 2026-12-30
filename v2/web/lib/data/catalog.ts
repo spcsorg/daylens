@@ -251,6 +251,28 @@ export function updateProject(session: Session, id: string, changes: Partial<Pro
   }, "clients");
 }
 
+export function setProjectTask(session: Session, projectId: string, value: string, archive: boolean, db: Db = appDb()) {
+  return asEditor(session, db, async (tx, t, access) => {
+    const project = findProject(t, access, projectId);
+    if (project.archivedAt || findClient(t, access, project.clientId).archivedAt) {
+      throw new ValidationError({ form: "Restore this client and project before changing tasks." });
+    }
+    const name = value.trim().replace(/\s+/g, " ");
+    if (!name || name.length > 120 || name.includes("\0")) throw new ValidationError({ form: "Use 1 to 120 characters for the task name." });
+    const orgId = access.org.id;
+    const [task] = await tx.select().from(s.projectTasks).where(and(eq(s.projectTasks.orgId, orgId),
+      eq(s.projectTasks.projectId, projectId), sql`lower(btrim(${s.projectTasks.name})) = lower(${name})`));
+    if (archive && (!task || task.archivedAt)) throw new ValidationError({ form: "That task has already been removed." });
+    if (task && !archive && !task.archivedAt) throw new ValidationError({ form: "This project already has that task." });
+    const [changed] = task
+      ? await tx.update(s.projectTasks).set({ archivedAt: archive ? new Date() : null }).where(eq(s.projectTasks.id, task.id)).returning()
+      : await tx.insert(s.projectTasks).values({ orgId, projectId, name }).returning();
+    if (!changed) throw new ValidationError({ form: "That task changed. Refresh the project and try again." });
+    await audit(tx, access, "project.updated", `project:${projectId}`, `${archive ? "Removed" : "Added"} task ${changed.id}`);
+    return changed.id;
+  }, "clients");
+}
+
 export function setProjectArchived(session: Session, id: string, archived: boolean, db: Db = appDb()) {
   return asEditor(session, db, async (tx, t, access) => {
     findProject(t, access, id);

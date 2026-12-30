@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { assign, createClient, createProject, putOnClient, setClientArchived, setProjectArchived, takeOffClient, unassign, updateAssignment, updateClient, updateProject, ValidationError } from "@/lib/data";
+import { assign, createClient, createProject, putOnClient, setClientArchived, setProjectArchived, setProjectTask, takeOffClient, unassign, updateAssignment, updateClient, updateProject, ValidationError } from "@/lib/data";
 import { AccessError, type Session } from "@/lib/data/access";
 import type { ClientInput, Fields, ProjectInput } from "@/lib/data/catalog";
 import { serverFailure } from "@/lib/serverFailures";
@@ -85,4 +85,8 @@ export async function removeAssignment(id: string) {
 export async function setOnClient(clientId: string, who: string, on: boolean) {
   const [kind, id] = str(who).split(":");
   return run(on ? "add them to the client" : "take them off the client", (s) => (on === true ? putOnClient : takeOffClient)(s, str(clientId), kind === "team" ? { teamId: id } : { memberId: id }));
+}
+
+export async function saveTask(id: string, name: string, archive: boolean) {
+  return run("save the task", (session) => setProjectTask(session, str(id), str(name), archive === true));
 }

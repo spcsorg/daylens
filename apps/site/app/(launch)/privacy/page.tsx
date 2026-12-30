@@ -215,9 +215,13 @@ export default function PrivacyPage() {
           <p>
             Recording starts when you press Start Daylens. The app sends a device ID, operating system, app version
             and last check-in to your firm. Work sync sends time matched to a client, the client and project,
-            the app and kind of work, and changes you make to entries. Your firm also receives the hours and
-            descriptions you add to your timesheet. Captured window titles, file names and web addresses stay
-            out of work sync.
+            the app and kind of work, and changes you make to entries. Captured window titles, file names and
+            web addresses stay out of work sync.
+          </p>
+          <p>
+            Saving or sending a timesheet shares its hours, projects, tasks and descriptions with your firm.
+            If you request a change, reviewers see your reason until they send the week back. You can also
+            authorize Claude separately to request a change to your own week through Daylens.
           </p>
           <p>
             You can pause recording or keep a session private in Today. The next sync withdraws that session

@@ -31,9 +31,10 @@ export function Approvals({ nav, setNav, admin, timeZone }: { nav: FirmNav; setN
   const monday = nav.week ?? current
   const [filter, setFilter] = useState<'all' | 'submitted' | 'staff' | 'approved'>('all')
   const everyone = data ? ORDER.flatMap((s) => data.people.filter((p) => p.status === s)) : []
-  const rows = everyone.filter(({ status }) => filter === 'all' || (filter === 'staff' ? status !== 'submitted' && status !== 'approved' : status === filter))
+  const waitingOnReview = (r: QueueRow) => r.status === 'submitted' || !!r.changeRequested
+  const rows = everyone.filter((r) => filter === 'submitted' ? waitingOnReview(r) : filter === 'all' || (filter === 'staff' ? r.status !== 'submitted' && r.status !== 'approved' : r.status === filter))
   const selected = rows.find((r) => r.memberId === nav.open) ?? rows[0]
-  const waiting = everyone.filter((r) => r.status === 'submitted').length
+  const waiting = everyone.filter(waitingOnReview).length
   const summary = filter === 'staff' ? `${rows.length} with staff` : filter === 'approved' ? `${rows.length} approved` : waiting ? `${waiting} to review` : 'Nothing to review'
   const elsewhere = data?.waitingElsewhere[0]
   return (
@@ -92,8 +93,8 @@ export function Approvals({ nav, setNav, admin, timeZone }: { nav: FirmNav; setN
                   key={r.memberId}
                   name={r.name}
                   seconds={r.sheet ? r.hours * 3600 : null}
-                  note={STATUS[r.status]}
-                  waiting={r.status === 'submitted'}
+                  note={r.changeRequested ? 'Change requested' : STATUS[r.status]}
+                  waiting={waitingOnReview(r)}
                   selected={r === selected}
                   onNear={() => r.sheet && prepare('approval', { id: r.sheet.id })}
                   onClick={() => setNav({ ...nav, open: r.memberId })}
@@ -144,6 +145,7 @@ function Sheet({ row, admin, timeZone, busy, approve, refreshQueue }: {
     if (newer) refreshQueue()
   }, [newer, data?.version, refreshQueue])
   const status = data?.status ?? row.status
+  const requested = !!data?.changeRequest || !!row.changeRequested
   const currentTotals = !data || (data.id === row.sheet?.id && data.version === row.sheet.version)
   return (
     <div className="app-detail" aria-label={row.name}>
@@ -154,21 +156,28 @@ function Sheet({ row, admin, timeZone, busy, approve, refreshQueue }: {
         </div>
         {status === 'submitted' && (
           <>
-            <Button disabled={busy || !data} onClick={() => setAsking('send-back')}>
+            <Button kind={requested ? 'primary' : 'secondary'} disabled={busy || !data} onClick={() => setAsking('send-back')}>
               Send back
             </Button>
-            <Button kind="primary" loading={busy} disabled={!data} onClick={() => data && void approve(data, row.name)}>
+            <Button kind={requested ? 'secondary' : 'primary'} loading={busy} disabled={!data || requested} onClick={() => data && void approve(data, row.name)}>
               Approve
             </Button>
           </>
         )}
         {status === 'approved' && admin && (
-          <Button disabled={busy || !data} onClick={() => setAsking('reopen')}>
+          <Button kind={requested ? 'primary' : 'secondary'} disabled={busy || !data} onClick={() => setAsking('reopen')}>
             Reopen
           </Button>
         )}
       </div>
       {currentTotals && status === 'submitted' && flags(row).map((f) => <p key={f} className="firm-flag">{f}</p>)}
+      {data?.changeRequest && (
+        <div className="firm-note">
+          <b>Change requested</b>
+          <p>{data.changeRequest}</p>
+          {status === 'approved' && <p>{admin ? 'Reopen this week, then send it back.' : 'An admin can reopen this week.'}</p>}
+        </div>
+      )}
       {data?.note && (
         <div className="firm-note">
           <b>{status === 'rejected' ? 'Sent back' : 'Reopened'}</b>
@@ -202,9 +211,9 @@ function Hours({ review }: { review: Review }) {
       </thead>
       <tbody>
         {review.rows.map((r) => (
-          <tr key={r.projectId}>
+          <tr key={r.taskId ?? r.projectId}>
             <th scope="row">
-              {r.project.clientName} · {r.project.name}
+              {r.project.clientName} · {r.project.name}{r.taskName && ` · ${r.taskName}`}
               {r.descriptions.length > 0 && <small>{r.descriptions.join(' · ')}</small>}
             </th>
             {r.hours.map((h, i) => (

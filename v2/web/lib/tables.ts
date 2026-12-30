@@ -112,6 +112,8 @@ function distinctNames<T>(items: T[], key: (item: T) => string, label: (item: T,
   return items.map(item => renamed.get(item) ?? item);
 }
 
+const workKey = (line: SentLine) => JSON.stringify([line.projectId, line.taskId]);
+
 export function timesheetExportRows(people: QueueRow[], sent: SentLine[]) {
   const rows = distinctNames(people, p => p.name, (p, matches) => {
     const short = p.memberId.slice(0, 8);
@@ -121,10 +123,10 @@ export function timesheetExportRows(people: QueueRow[], sent: SentLine[]) {
 
   const members = new Set(people.map(p => p.memberId));
   const lines = sent.filter(l => members.has(l.memberId));
-  const projects = new Map(lines.map(l => [l.projectId, l]));
+  const projects = new Map(lines.map(l => [workKey(l), l]));
   const named = distinctNames([...projects.values()], l => JSON.stringify([l.client, l.project]), l => ({ ...l, project: `${l.projectCode} · ${l.project}` }));
-  const labels = new Map(named.map(l => [l.projectId, l.project]));
-  return { rows, lines: lines.map(l => ({ ...l, project: labels.get(l.projectId)! })) };
+  const labels = new Map(named.map(l => [workKey(l), l.project]));
+  return { rows, lines: lines.map(l => ({ ...l, project: labels.get(workKey(l))! })) };
 }
 
 export function timesheetsTable(rows: QueueRow[], weekOf: string, timeZone: string): Table {
@@ -145,7 +147,7 @@ export function timesheetsTable(rows: QueueRow[], weekOf: string, timeZone: stri
   };
 }
 
-/** One row per day and project of each sent timesheet, in the queue's order: enough to bill each client from the file alone. */
+/** One row per day, project and task of each sent timesheet, in the queue's order: enough to bill each client from the file alone. */
 export function timesheetLinesTable(rows: QueueRow[], lines: SentLine[], weekOf: string): Table {
   return {
     name: `Timesheet lines, week of ${weekOf}`,
@@ -165,9 +167,9 @@ export function timesheetProjectsTable(rows: QueueRow[], lines: SentLine[], week
     rows: rows.flatMap((r) => {
       const own = new Map<string, { client: string; project: string; billable: boolean; hours: number }>();
       for (const l of lines.filter((x) => x.memberId === r.memberId)) {
-        const row = own.get(l.projectId) ?? { client: l.client, project: l.project, billable: l.billable, hours: 0 };
+        const row = own.get(workKey(l)) ?? { client: l.client, project: l.project, billable: l.billable, hours: 0 };
         row.hours += l.hours;
-        own.set(l.projectId, row);
+        own.set(workKey(l), row);
       }
       return [...own.values()]
         .sort((a, b) => a.client.localeCompare(b.client) || a.project.localeCompare(b.project))

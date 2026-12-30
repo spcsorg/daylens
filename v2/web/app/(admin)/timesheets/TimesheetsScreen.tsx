@@ -59,7 +59,7 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
   const [picked, setPicked] = useState(new Map<string, number>());
   const rows = reviewRows(queue.people, tab);
   const row = rows.find((r) => r.sheet?.id === review?.id);
-  const selectable = rows.flatMap((r) => r.sheet && r.status === "submitted" ? [r.sheet] : []);
+  const selectable = rows.flatMap((r) => r.sheet && !r.changeRequested && r.status === "submitted" ? [r.sheet] : []);
   const selected = selectable.filter((s) => picked.get(s.id) === s.version);
   const all = selectable.length > 0 && selected.length === selectable.length;
   const earlier = queue.waitingElsewhere[0];
@@ -87,7 +87,7 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
           <div className="approval-filters">
             <select className="field small" aria-label="Status" value={tab} onChange={(e) => router.push(link({ tab: e.target.value }))}>
               <option value="all">All statuses</option>
-              {tabs.map((key) => <option key={key} value={key}>{statuses[key]} ({queue.people.filter((r) => inTab(key, r)).length})</option>)}
+              {tabs.map((key) => <option key={key} value={key}>{statuses[key]} ({reviewRows(queue.people, key).length})</option>)}
             </select>
             {teams && <select className="field small" aria-label="Team" value={teamId ?? ""} onChange={(e) => router.push(link({ team: e.target.value }))}>
               <option value="">All teams</option>
@@ -104,13 +104,14 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
             {rows.map((r) => {
               const sheet = r.sheet;
               const active = !!sheet && sheet.id === review?.id;
-              const waiting = r.status === "submitted";
+              const waiting = r.status === "submitted" || r.changeRequested;
               const content = <>
                 <Avatar id={r.memberId} name={r.name} aria-hidden="true" />
                 <span className="grow">
                   <b>{r.name}</b>
                   <small>
                     <span className="approval-hours">{sheet ? duration(r.hours) : "No timesheet"}</span>
+                    {r.changeRequested && <span>Change requested</span>}
                     {!waiting && <span>{r.status === "draft" ? "Draft" : statuses[r.status]}</span>}
                   </small>
                 </span>
@@ -120,7 +121,7 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
               const href = sheet ? link({ sheet: sheet.id }) : teams ? `/people/${r.memberId}?range=week&date=${week.from}` : null;
               return (
                 <div key={r.memberId} className="approval-entry" data-active={active}>
-                  {picking && sheet && waiting && <input type="checkbox" aria-label={`Select ${r.name}`}
+                  {picking && sheet && waiting && !r.changeRequested && <input type="checkbox" aria-label={`Select ${r.name}`}
                     checked={picked.get(sheet.id) === sheet.version} disabled={busy} onChange={(e) => {
                       const next = new Map(picked);
                       if (e.target.checked) next.set(sheet.id, sheet.version);
@@ -143,7 +144,7 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
               setPicked(new Map());
             }}>{picking ? "Cancel" : "Select"}</button>}
             <span className="grow" />
-            {odoo && <button type="button" className="btn secondary small" disabled={busy || !queue.people.some((r) => inTab("approved", r))}
+            {odoo && <button type="button" className="btn secondary small" disabled={busy || !queue.people.some((r) => inTab("approved", r) && !r.changeRequested)}
               onClick={() => setSending(true)}>Send to Odoo</button>}
           </div>}
         </section>
@@ -223,12 +224,16 @@ function Review({ review, row, admin, timeZone, onClose, notify }: {
         </div>
         <div className="approval-actions">
           {review.status === "submitted" && <>
-            <button type="button" className="btn secondary small" disabled={busy} onClick={() => setStep("send-back")}>Send back</button>
-            <button type="button" className="btn primary small" disabled={busy} aria-busy={busy} onClick={doApprove}>Approve week</button>
+            <button type="button" className={review.changeRequest ? "btn primary small" : "btn secondary small"} disabled={busy} onClick={() => setStep("send-back")}>Send back</button>
+            <button type="button" className={review.changeRequest ? "btn secondary small" : "btn primary small"} disabled={busy || !!review.changeRequest} aria-busy={busy} onClick={doApprove}>Approve week</button>
           </>}
-          {admin && review.status === "approved" && <button type="button" className="btn secondary small" onClick={() => setStep("reopen")}>Reopen</button>}
+          {admin && review.status === "approved" && <button type="button" className={review.changeRequest ? "btn primary small" : "btn secondary small"} onClick={() => setStep("reopen")}>Reopen</button>}
         </div>
       </div>
+      {review.changeRequest && <p className="notice correction">
+        <strong>Change requested</strong> · {review.changeRequest}
+        {review.status === "approved" && (admin ? " Reopen this week, then send it back." : " An admin can reopen this week.")}
+      </p>}
       {!review.rows.length ? <p className="empty">No hours on it yet.</p> : <>
         <WeekList review={review} />
         <div className="approval-grid" role="region" aria-label="Hours by client and day" tabIndex={0}>
@@ -242,11 +247,11 @@ function Review({ review, row, admin, timeZone, onClose, notify }: {
             </thead>
             <tbody>
               {review.rows.map((r) => (
-                <tr key={r.projectId}>
+                <tr key={r.taskId ?? r.projectId}>
                   <th scope="row">
                     {r.project.clientName}
                     <small>
-                      {r.project.name}
+                      {r.project.name}{r.taskName && ` · ${r.taskName}`}
                       {!!r.descriptions.length && <details><summary>{r.descriptions.length} {r.descriptions.length === 1 ? "note" : "notes"}</summary>{r.descriptions.join(" · ")}</details>}
                     </small>
                   </th>
@@ -320,9 +325,9 @@ export function WeekList({ review }: { review: Pick<TimesheetReview, "days" | "r
   return (
     <ul className="approval-list" aria-label="Hours by project">
       {review.rows.map((r) => (
-        <li key={r.projectId}>
+        <li key={r.taskId ?? r.projectId}>
           <span className="grow">
-            <b>{r.project.name}</b>
+            <b>{r.project.name}{r.taskName && ` · ${r.taskName}`}</b>
             <small>{[dayRuns(review.days, (i) => !!r.hours[i]), r.project.clientName].filter(Boolean).join(" · ")}</small>
             {!!r.descriptions.length && <small className="approval-notes">{r.descriptions.join(" · ")}</small>}
           </span>

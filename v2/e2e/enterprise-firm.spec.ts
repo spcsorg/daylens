@@ -286,7 +286,8 @@ test('a week sent and approved elsewhere shows the firm’s hours without losing
     await expect(main(d).getByText('Waiting for approval')).toBeVisible()
     await expect(tuesday.getByText('7h 30m', { exact: true })).toBeVisible()
     await refresh('approved')
-    await expect(main(d).getByText('Approved', { exact: true })).toBeVisible()
+    const approved = main(d).getByRole('status').filter({ hasText: /^Approved/ })
+    await expect(approved.getByRole('button', { name: 'Request a change' })).toBeVisible()
     await expect(main(d).getByText('15h', { exact: true })).toBeVisible()
     await expect(tuesday.getByText('7h 30m', { exact: true })).toBeVisible()
     await refresh('submitted')
@@ -402,6 +403,63 @@ test('a local edit survives a reload and discarding it clears the recovered copy
     await place(d, 'My timesheet').click()
     await expect(hours).toHaveValue('7.5')
     expect(await service.evaluate((s) => s.changes)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('weekly hours split across tasks, survive navigation and reach the firm once', async () => {
+  const d = await launch({}, returning({ sawFirm: true }))
+  try {
+    const service = await fakeServices(d, false, { ...member, role: 'employee' })
+    const week = structuredClone(answers['my-week']) as MyWeek
+    week.projects[0]!.tasks = [
+      { id: 'invoices', name: 'Check invoices', archived: false },
+      { id: 'receipts', name: 'Match receipts', archived: false },
+    ]
+    await service.evaluate((s, firm) => void (s.firm = firm), { firm: firmOf('employee'), answers: { ...answers, 'my-week': week } })
+    await sized(d, { width: 1280, height: 680 })
+    await signIn(d)
+    await expect(place(d, 'Today')).toBeVisible()
+    const took = await click(d, 'My timesheet', '.firm-task')
+    console.log('DAYLENS_TASKS_CLICK ' + took)
+    const monday = main(d).getByRole('region', { name: 'Monday 3 March' })
+    const send = main(d).getByRole('button', { name: 'Send for approval' })
+    await send.click()
+    await expect(d.window.getByText('Choose a task for each highlighted entry.')).toBeVisible()
+    expect(await service.evaluate((s) => s.changes)).toEqual([])
+    await monday.getByRole('combobox').selectOption('invoices')
+    await monday.getByRole('button', { name: /^Project for entry 1/ }).click()
+    await d.window.getByRole('menuitem', { name: 'Monthly books' }).click()
+    await expect(monday.getByRole('combobox')).toHaveValue('invoices')
+    await monday.getByRole('spinbutton').first().fill('3')
+    await monday.getByRole('button', { name: /^Add an entry/ }).click()
+    await d.window.getByRole('menuitem', { name: 'Monthly books' }).click()
+    const other = monday.getByRole('combobox').last()
+    await expect(other).toHaveValue('receipts')
+    await expect(other.getByRole('option', { name: 'Check invoices' })).toHaveCount(0)
+    await monday.getByRole('spinbutton').last().fill('2')
+    await monday.getByRole('textbox').last().fill('Matched expense reports')
+    await place(d, 'Today').click()
+    await place(d, 'My timesheet').click()
+    await expect(other).toHaveValue('receipts')
+    await expect(d.window.getByText('Choose a task for each highlighted entry.')).toBeHidden()
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await d.window.emulateMedia({ colorScheme })
+      await attach(d, 'weekly-tasks-' + colorScheme)
+    }
+    await send.click()
+    await expect(main(d).getByText('Waiting for approval')).toBeVisible()
+    await expect(monday.getByText(/Monthly books · Check invoices/)).toBeVisible()
+    await expect(monday.getByText(/Monthly books · Match receipts/)).toBeVisible()
+    await attach(d, 'weekly-tasks-sent')
+    const changes = await service.evaluate((s) => s.changes)
+    expect(changes).toHaveLength(1)
+    expect(changes[0]).toMatchObject({ change: 'my-week', body: { submit: true, lines: expect.arrayContaining([
+      expect.objectContaining({ projectId: 'harbor-books', taskId: 'invoices', hours: 3 }),
+      expect.objectContaining({ projectId: 'harbor-books', taskId: 'receipts', hours: 2 }),
+    ]) } })
+    await done(d, service)
   } finally {
     await close(d)
   }

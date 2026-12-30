@@ -240,8 +240,10 @@ describe("Clients", () => {
   });
 
   it("shows how Daylens spots a project when it's opened", () => {
-    const html = text(render(ClientsScreen, { data: { firm: "Kestrel", you: "Paul Mwangi", canEdit: true, showsHours: true, clients: [{ ...client, projects: [project] }], teams, teamLists: teams, assignable: { teams: [], members: [] } }, selected: "p1" }));
+    const html = text(render(ClientsScreen, { data: { firm: "Kestrel", you: "Paul Mwangi", canEdit: true, showsHours: true, clients: [{ ...client, projects: [{ ...project, tasks: ["Check invoices"] }] }], teams, teamLists: teams, assignable: { teams: [], members: [] } }, selected: "p1" }));
     expect(html).toContain("How Daylens spots it");
+    expect(html).toContain("Timesheet tasks");
+    expect(html).toContain("Check invoices");
     expect(html).toContain("Lakeside Breweries · LKB-24");
   });
 });

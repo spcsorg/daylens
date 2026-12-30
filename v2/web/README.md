@@ -44,6 +44,8 @@ Set `DATABASE_URL` to the migrated staging database, `DAYLENS_WEB_URL` to the HT
 
 ## Connect Claude
 
+Any active member can open **My week › Request changes through Claude**, add the dashboard's `/mcp` connector and choose **Allow timesheet requests**. That connection can ask a reviewer to return the person's own submitted or approved week. Give Claude the Monday and the correction to request. It cannot read hours, change them or access client lists. Disconnect it from My week. Existing client list connections keep their original permissions.
+
 An owner, or an admin who may add clients, adds Daylens to their own Claude from Settings › Claude, or by adding a custom connector in Claude with the address `https://<the dashboard>/mcp`. Claude sees team and client names and sends lists of clients to check. It needs `DAYLENS_WEB_URL` set to an address Claude's servers can reach over HTTPS, so it doesn't work with a dashboard on `localhost`; Claude Code on the same computer does. How it works: [System design](../../docs/system-design.md#enterprise-admin-dashboard-and-org-database).
 
 ## Turn on Chat for a firm

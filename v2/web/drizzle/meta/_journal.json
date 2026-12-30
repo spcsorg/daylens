@@ -288,6 +288,20 @@
       "when": 1798669501656,
       "tag": "0040_folder_choices",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798670072941,
+      "tag": "0041_project_tasks",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798670105209,
+      "tag": "0042_week_changes",
+      "breakpoints": true
     }
   ]
 }

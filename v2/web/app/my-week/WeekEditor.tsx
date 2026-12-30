@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { weekTasks } from "../../../app/shared/weekTasks";
 import type { MyWeek, WeekLine } from "@/lib/data/my-week";
 import { addDays, isoWeekday } from "@/lib/domain/time";
 import { dayRange, hrs, longDate } from "@/lib/format";
@@ -13,7 +14,7 @@ const states = { draft: "Draft", submitted: "Waiting for approval", rejected: "S
 const discard = (busy: boolean) => !busy && window.confirm("Discard your unsaved changes?");
 const hours = (lines: WeekLine[]) => hrs(lines.reduce((sum, line) => sum + line.hours * 3600, 0));
 
-export function WeekEditor({ week, current, summary }: { week: MyWeek; current: string; summary: ReactNode }) {
+export function WeekEditor({ week, current, summary, connector, request }: { week: MyWeek; current: string; summary: ReactNode; connector?: ReactNode; request?: ReactNode }) {
   const [draft, setDraft] = useState<WeekLine[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -78,11 +79,12 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
   return (
     <>
       <Header title="My week" sub={dayRange(weekStart, end) + (lines.length || recorded ? ` · ${hours(lines)} entered, ${hrs(recorded)} recorded` : "")}>
-        <span className={`week-state ${status}`}>{states[status]}</span>
+        <span className={`week-state ${status}`}>{week.changeRequest ? "Waiting for return" : states[status]}</span>
         <Steps earlier={link(-7)} later={weekStart < current ? link(7) : null} />
       </Header>
       <div className="scroll">
         {blank && summary}
+        {!editable && request}
         <form onSubmit={(event) => {
           event.preventDefault();
           if (editable && !busy) save((event.nativeEvent as SubmitEvent).submitter?.getAttribute("name") === "submitWeek");
@@ -95,7 +97,7 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
               const day = longDate(date);
               const rows = lines.filter((line) => line.date === date);
               const available = projects.filter((p) => p.dates.includes(date));
-              const choices = available.filter((p) => !rows.some((r) => r.projectId === p.id));
+              const choices = available.filter((p) => weekTasks(p, rows).canAdd);
               const add = editable && !!choices.length && !rows.some((r) => !r.projectId) && <button type="button" className="btn quiet small" onClick={() =>
                 change([...lines, { date, projectId: "", description: "", hours: 0 }])}>
                 <Icon name="plus" />Add entry
@@ -124,25 +126,38 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
                   </div>
                   {(editable ? rows : [...rows].sort((a, b) => b.hours - a.hours)).map((line, i) => {
                     const project = projects.find((p) => p.id === line.projectId);
+                    const tasks = weekTasks(project, rows, line);
                     const label = project ? project.clientName + " · " + project.name : "Unavailable project";
                     const expired = !!line.projectId && !project?.dates.includes(date);
                     const update = (patch: Partial<WeekLine>) => change(lines.map((r) => r === line ? { ...line, ...patch } : r));
                     if (!editable) return (
-                      <div className="week-detail" key={line.projectId}>
-                        <div className="grow"><b>{label}</b>{line.description && <p>{line.description}</p>}</div>
+                      <div className="week-detail" key={line.taskId ?? line.projectId}>
+                        <div className="grow"><b>{label}{tasks.selected && ` · ${tasks.selected.name}`}</b>{line.description && <p>{line.description}</p>}</div>
                         {hrs(line.hours * 3600)}
                       </div>
                     );
                     return (
                       <div className="week-line" key={i}>
-                        <select required className="field" aria-label={`Project for ${day}, entry ${i + 1}`} value={line.projectId}
-                          aria-invalid={expired} onChange={(e) => update({ projectId: e.target.value })}>
-                          <option value="" disabled>Choose a project</option>
-                          {expired && <option disabled value={line.projectId}>{label}</option>}
-                          {available.map((p) => <option key={p.id} value={p.id} disabled={p.id !== line.projectId && !choices.includes(p)}>
-                            {p.clientName} · {p.name}
-                          </option>)}
-                        </select>
+                        <div className="week-project">
+                          <select required className="field" aria-label={`Project for ${day}, entry ${i + 1}`} value={line.projectId}
+                            aria-invalid={expired} title={project && label} onChange={(e) => {
+                              const projectId = e.target.value;
+                              update({ projectId, taskId: weekTasks(choices.find((p) => p.id === projectId), rows).auto });
+                            }}>
+                            <option value="" disabled>Choose a project</option>
+                            {expired && <option disabled value={line.projectId}>{label}</option>}
+                            {available.map((p) => <option key={p.id} value={p.id} disabled={p.id !== line.projectId && !choices.includes(p)}>
+                              {p.clientName} · {p.name}
+                            </option>)}
+                          </select>
+                          {(tasks.required || tasks.unavailable) && <select className="field" required={tasks.required}
+                            aria-label={`Task for ${day}, entry ${i + 1}`} value={line.taskId ?? ""} title={tasks.selected?.name} aria-invalid={tasks.unavailable}
+                            onChange={(e) => update({ taskId: e.target.value || undefined })}>
+                            <option value="" disabled={tasks.required}>{tasks.required ? "Choose a task" : "No task"}</option>
+                            {tasks.unavailable && <option value={line.taskId} disabled>{tasks.selected?.name ?? "Task"} (unavailable)</option>}
+                            {tasks.choices.map((task) => <option key={task.id} value={task.id}>{task.name}</option>)}
+                          </select>}
+                        </div>
                         <input required className="field" type="number" min="0.25" max="24" step="0.25" inputMode="decimal"
                           aria-label={`Hours for ${day}, entry ${i + 1}`} placeholder="Hours" value={line.hours || ""}
                           onChange={(e) => update({ hours: Number(e.target.value) })} />
@@ -170,6 +185,7 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
           </div>}
         </form>
         {!blank && summary}
+        {connector}
       </div>
     </>
   );

@@ -10,7 +10,7 @@ import { Dialog, Field, Toggle, ToastView, useToast, type Toast } from "../../ui
 import { Icon } from "../../ui/Icon";
 import { Empty, Header, Stat } from "../../ui/parts";
 import { Pick } from "../../ui/Pick";
-import { archiveClient, archiveProject, removeAssignment, saveAssignment, saveClient, saveProject, setOnClient, type Result } from "./actions";
+import { archiveClient, archiveProject, removeAssignment, saveAssignment, saveClient, saveProject, saveTask, setOnClient, type Result } from "./actions";
 import { AddClients } from "./AddClients";
 import "./clients.css";
 
@@ -299,6 +299,14 @@ function ProjectDetail({ canEdit, showsHours, project, client, notify, open, bac
             <Link className="btn secondary small" href={`/clients/summary?client=${client.id}`}>Open</Link>
           </div>}
         </div>
+      </section>
+      <section>
+        <h3 className="section-title">Timesheet tasks</h3>
+        <p className="settings-row-detail">People assigned to this project can split their hours between tasks. A single task fills in automatically.</p>
+        <Chips label="Task name" canEdit={canEdit && !archived} busy={busy} items={project.tasks} onChange={(next, done) => {
+          const removed = project.tasks.find((name) => !next.includes(name));
+          return save(() => saveTask(project.id, removed ?? next.at(-1)!, !!removed), done);
+        }} />
       </section>
       <section>
         <h3 className="section-title">How Daylens spots it</h3>

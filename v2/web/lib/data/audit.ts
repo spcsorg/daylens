@@ -60,6 +60,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "timesheet.submitted": "Timesheet sent",
   "timesheet.resubmitted": "Timesheet sent again",
   "timesheet.approved": "Timesheet approved",
+  "timesheet.change_requested": "Timesheet change requested",
   "timesheet.rejected": "Timesheet sent back",
   "timesheet.reopened": "Timesheet reopened",
   "timesheet.sent_to_odoo": "Timesheet sent to Odoo",
@@ -97,7 +98,7 @@ function subject(target: string): Subject {
   return {};
 }
 
-export function auditView(t: Tables, session: Session | null, args: AuditArgs, records: AuditRecord[], sheets: AuditSheet[], shown = AUDIT_SHOWN) {
+export function auditView(t: Tables, session: Session | null, args: AuditArgs, records: AuditRecord[], sheets: AuditSheet[], shown = AUDIT_SHOWN, tasks = new Map<string, string>()) {
   const access = requireAdmin(t, session);
   const tz = access.org.policy.timeZone;
   const inScope = scopeOf(t, access);
@@ -118,7 +119,8 @@ export function auditView(t: Tables, session: Session | null, args: AuditArgs, r
     t.members.find((m) => m.id === id && inScope(m.id))?.name
     ?? t.teams.find((x) => x.id === id)?.name
     ?? t.clients.find((x) => x.id === id)?.name
-    ?? projectName(t, id);
+    ?? projectName(t, id)
+    ?? tasks.get(id);
   const person = (id: string | null | undefined) => (!id ? "Daylens" : t.support?.some((m) => m.id === id) ? "Daylens support" : (t.members.find((m) => m.id === id && (inScope(m.id) || away.has(m.id) || m.id === access.member.id))?.name ?? "Someone outside your teams"));
 
   const target = (r: AuditRecord) => {
@@ -201,7 +203,11 @@ export function getAudit(session: Session, args: AuditArgs, shown = AUDIT_SHOWN,
     const sheets = ids.length
       ? await tx.select({ id: s.timesheets.id, memberId: s.timesheets.memberId, weekStart: s.timesheets.weekStart }).from(s.timesheets).where(and(eq(s.timesheets.orgId, org.id), inArray(s.timesheets.id, ids)))
       : [];
-    return auditView(t, session, args, records, sheets, shown);
+    const taskPattern = new RegExp(`task (${UUID})`, "g");
+    const taskIds = [...new Set(records.flatMap((r) => Array.from((r.detail ?? "").matchAll(taskPattern), (match) => match[1]!)))];
+    const tasks = taskIds.length ? await tx.select({ id: s.projectTasks.id, name: s.projectTasks.name }).from(s.projectTasks)
+      .where(and(eq(s.projectTasks.orgId, org.id), sql`${s.projectTasks.id} = any(${sql.param(taskIds)}::uuid[])`)) : [];
+    return auditView(t, session, args, records, sheets, shown, new Map(tasks.map(({ id, name }) => [id, name])));
   });
 }
 

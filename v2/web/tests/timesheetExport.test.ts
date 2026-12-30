@@ -149,3 +149,16 @@ it("does not give assigned approvers a whole-firm export", async () => {
     owner.memberId = "admin";
   }
 });
+
+it("keeps separate tasks on the same project distinct in exports and PDF totals", () => {
+  const line = { memberId: approved.memberId, date: "2031-12-22", client: "Birch", projectId: "p1", projectCode: "EAST", hours: 1, billable: true, description: "" };
+  const entries = [
+    { ...line, taskId: "post", project: "Books · Invoices" },
+    { ...line, taskId: "review", project: "Books · Review", hours: 2 },
+  ];
+  const { rows, lines } = timesheetExportRows([approved], entries);
+  expect(lines.map(l => l.project)).toEqual(entries.map(l => l.project));
+  expect(timesheetProjectsTable(rows, lines, "22 – 28 December").rows.map(r => [r[2], r[4]])).toEqual([
+    ["Books · Invoices", new Hours(1)], ["Books · Review", new Hours(2)],
+  ]);
+});

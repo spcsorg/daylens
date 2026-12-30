@@ -25,6 +25,7 @@ export type SheetStatus = 'draft' | 'submitted' | 'approved' | 'rejected'
 export interface WeekLine {
   date: string
   projectId: string
+  taskId?: string
   hours: number
   description: string
 }
@@ -36,13 +37,15 @@ export interface MyWeek {
   version: number
   status: SheetStatus
   reviewNote: string | null
-  projects: { id: string; name: string; clientName: string; billable: boolean; dates: string[] }[]
+  changeRequest?: string
+  projects: { id: string; name: string; clientName: string; billable: boolean; dates: string[]; tasks?: { id: string; name: string; archived: boolean }[] }[]
   // `projects`, what was recorded for each, is missing from a server before 2.0.0-beta.4.
   tracked: { date: string; seconds: number; unassignedSeconds: number; projects?: { projectId: string; seconds: number }[] }[]
   lines: WeekLine[]
 }
 
 export interface QueueRow {
+  changeRequested?: boolean
   memberId: string
   name: string
   teams: string[]
@@ -61,13 +64,14 @@ export interface Approvals {
 }
 
 export interface Review {
+  changeRequest?: string
   id: string
   version: number
   status: SheetStatus
   approved: { by: string | null; at: number } | null
   note: string | null
   days: string[]
-  rows: { projectId: string; project: { name: string; clientName: string }; hours: number[]; descriptions: string[]; total: number }[]
+  rows: { projectId: string; taskId?: string; taskName?: string | null; project: { name: string; clientName: string }; hours: number[]; descriptions: string[]; total: number }[]
   claimed: number[]
   trackedSeconds?: number[]
   tracked: number[]
@@ -144,6 +148,7 @@ export interface FirmAnswers {
 export type FirmRead = keyof FirmAnswers
 
 export type FirmChange =
+  | { change: 'request-change'; body: { weekStart: string; version: number; reason: string } }
   | { change: 'my-week'; body: { weekStart: string; version: number; submit: boolean; lines: WeekLine[] } }
   | { change: 'approve'; body: { sheets: { id: string; version: number }[] } }
   | { change: 'send-back'; body: { sheet: { id: string; version: number }; comment: string } }

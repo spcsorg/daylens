@@ -36,6 +36,8 @@ When the app starts with a saved sign-in and the server no longer matches it to 
 
 The sidebar holds the firm's pages below the person's own. Everyone has My timesheet, approvers also have Approvals, and owners and admins have the ones their rights give them of Approvals, Clients, People and Reports. They open inside the app and nothing in the sidebar or menus opens a browser. The dashboard still holds what the app doesn't: editing clients and people, approving several weeks at once, exports, sending to Odoo, attendance and leave, Intelligence and the firm's settings.
 
+On a submitted or approved week, choose **Request a change** in My timesheet and explain what needs correcting. The reviewer sees the request in Approvals. If the week was already approved, an admin reopens it first. After the reviewer sends it back, the employee edits and resubmits. The same request can be made through the dashboard or the separate Claude connection under My week.
+
 ### Desktop work sync
 
 After sign-in, the desktop app checks in at startup, on wake, after edits or deletions and every 15 minutes while online. A check-in updates the device’s last contact even with no new work. The app builds [work blocks](privacy-and-security.md#work-account-sync) from recorded activity across the member’s retained history. It skips gaps and visits known only from browser history.

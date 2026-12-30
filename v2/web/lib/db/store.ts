@@ -1,4 +1,4 @@
-import { and, desc, eq, getTableColumns, gt, gte, inArray, lt, lte, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, gt, gte, inArray, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import { alias, type PgColumn, type PgTable } from "drizzle-orm/pg-core";
 import type { Block, Leave, Org, Tables, Timesheet } from "../domain/model";
 import { addDays, atLocalTime, datesBetween, DAY_MS, dayStart, isoWeekday } from "../domain/time";
@@ -204,19 +204,21 @@ export async function loadBlocks(tx: Tx, t: Tables, orgId: string, from: number,
   );
 }
 
-const sheet = (x: typeof s.timesheets.$inferSelect): Timesheet => ({
+const sheet = (x: typeof s.timesheets.$inferSelect & { changeRequest?: string | null }): Timesheet => ({
   ...x,
   submittedAt: ms(x.submittedAt),
   approvedAt: ms(x.approvedAt),
   approvedBy: opt(x.approvedBy),
   reviewNote: opt(x.reviewNote),
+  changeRequest: opt(x.changeRequest ?? null),
 });
 
 export async function loadTimesheets(tx: Tx, t: Tables, orgId: string, weekStart: string, memberIds: string[] | null, withLines: boolean) {
   if (memberIds?.length === 0) return;
   const rows = await tx
-    .select()
+    .select({ ...getTableColumns(s.timesheets), changeRequest: s.weekChanges.reason })
     .from(s.timesheets)
+    .leftJoin(s.weekChanges, eq(s.weekChanges.timesheetId, s.timesheets.id))
     .where(and(eq(s.timesheets.orgId, orgId), eq(s.timesheets.weekStart, weekStart), memberIds ? inArray(s.timesheets.memberId, memberIds) : undefined));
   t.timesheets = rows.map(sheet);
   if (withLines && rows.length) {
@@ -225,7 +227,9 @@ export async function loadTimesheets(tx: Tx, t: Tables, orgId: string, weekStart
 }
 
 export async function loadTimesheet(tx: Tx, t: Tables, orgId: string, id: string) {
-  const rows = await tx.select().from(s.timesheets).where(and(eq(s.timesheets.orgId, orgId), eq(s.timesheets.id, id)));
+  const rows = await tx.select({ ...getTableColumns(s.timesheets), changeRequest: s.weekChanges.reason })
+    .from(s.timesheets).leftJoin(s.weekChanges, eq(s.weekChanges.timesheetId, s.timesheets.id))
+    .where(and(eq(s.timesheets.orgId, orgId), eq(s.timesheets.id, id)));
   t.timesheets = rows.map(sheet);
   if (rows.length) t.timesheetLines = await tx.select().from(s.timesheetLines).where(eq(s.timesheetLines.timesheetId, id));
 }
@@ -254,7 +258,8 @@ export async function loadWaiting(tx: Tx, orgId: string, memberIds: string[] | n
   return tx
     .select({ weekStart: s.timesheets.weekStart, count: sql<number>`count(*)::int` })
     .from(s.timesheets)
-    .where(and(eq(s.timesheets.orgId, orgId), eq(s.timesheets.status, "submitted"), memberIds ? inArray(s.timesheets.memberId, memberIds) : undefined))
+    .leftJoin(s.weekChanges, eq(s.weekChanges.timesheetId, s.timesheets.id))
+    .where(and(eq(s.timesheets.orgId, orgId), or(eq(s.timesheets.status, "submitted"), sql`${s.weekChanges.timesheetId} is not null and app_can('approve')`), memberIds ? inArray(s.timesheets.memberId, memberIds) : undefined))
     .groupBy(s.timesheets.weekStart)
     .orderBy(s.timesheets.weekStart);
 }

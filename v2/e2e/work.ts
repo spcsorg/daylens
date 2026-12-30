@@ -35,6 +35,10 @@ export async function fakeServices(d: Daylens, offline = false, person = member)
     const apply = (change: string, body: any) => {
       const { firm, answers } = sync.firm!
       if (change === 'folders') return answers.folders = { ...answers.folders as object, selected: body }
+      if (change === 'request-change') {
+        answers['my-week'] = { ...answers['my-week'] as object, changeRequest: body.reason }
+        return answers['my-week']
+      }
       if (change === 'my-week') {
         answers['my-week'] = { ...answers['my-week'] as object, version: body.version + 1, lines: body.lines, status: body.submit ? 'submitted' : 'draft' }
         return answers['my-week']

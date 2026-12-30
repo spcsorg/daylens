@@ -151,6 +151,7 @@
 }
 
 .firm-note {
+  overflow-wrap: anywhere;
   padding: var(--space-12) var(--space-16);
   border-radius: var(--radius-md);
   background: var(--bg-hover);
@@ -231,6 +232,9 @@
 }
 
 .firm-state {
+  display: flex;
+  gap: var(--space-12);
+  align-items: center;
   margin-bottom: var(--space-16);
   color: var(--text-2);
 }
@@ -270,6 +274,36 @@
   align-items: center;
   gap: var(--space-8);
   padding-top: var(--space-8);
+}
+
+.firm-sheet:has(.firm-task) {
+  max-width: 920px;
+}
+
+.firm-sheet:has(.firm-task) .firm-line {
+  grid-template-columns: minmax(0, 6fr) minmax(0, 4fr) minmax(0, 6fr) 76px 28px;
+}
+
+.firm-sheet:has(.firm-task) .firm-picker + input {
+  grid-column: span 2;
+}
+
+.firm-task {
+  position: relative;
+}
+
+.firm-task select.field {
+  appearance: none;
+  padding-right: 32px;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+
+.firm-task svg {
+  position: absolute;
+  right: var(--space-12);
+  top: 12px;
+  pointer-events: none;
 }
 
 .firm-line .field {

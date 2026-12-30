@@ -1,3 +1,4 @@
+import { requestWeekChange } from "./data/week-changes";
 import { AccessError, type Session } from "./data/access";
 import { ValidationError } from "./data/catalog";
 import { LIST_MOST, listClients, listTeams, sendClients } from "./data/waiting";
@@ -5,7 +6,7 @@ import type { Db } from "./db/client";
 import { serverFailure } from "./serverFailures";
 
 /**
- * The MCP server Claude talks to: three tools over one POST address, with no session. It speaks the 2026-07-28 version, where
+ * The MCP server Claude talks to: tools over one POST address, with no session. It speaks the 2026-07-28 version, where
  * every request says its version, and the ones before it that open with `initialize`.
  */
 
@@ -67,7 +68,26 @@ const TOOLS = [
   },
 ];
 
+const CHANGE_TOOL = {
+  name: "request_week_change",
+  title: "Request a timesheet change",
+  description: "Asks your reviewer to return a submitted or approved week. Show the request and wait for your confirmation first. This never changes hours or approval status.",
+  inputSchema: {
+    type: "object", additionalProperties: false, required: ["weekStart", "reason"],
+    properties: {
+      weekStart: { type: "string", format: "date", description: "Monday of your week, YYYY-MM-DD" },
+      reason: { type: "string", minLength: 1, maxLength: 1000, description: "What you need to correct. Only include what your reviewer needs." },
+    },
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+};
+
 async function call(name: string, args: Record<string, unknown>, session: Session, origin: string, db?: Db) {
+  if (name === CHANGE_TOOL.name) {
+    if ("version" in args) throw new ValidationError({ form: "Supply only weekStart and reason." });
+    await requestWeekChange(session, args, db);
+    return { requested: true, next: "Your reviewer has the request. Your hours stay locked until the week comes back." };
+  }
   if (name === "list_teams") return { teams: await listTeams(session, db) };
   if (name === "list_clients") return listClients(session, db);
   const { waiting, alreadyInDaylens } = await sendClients(session, args.clients, db);
@@ -89,7 +109,7 @@ function unwrap(value: string | null) {
 }
 
 /** Answers one JSON-RPC message for the person this connection acts for. */
-export async function answer(message: unknown, headers: Headers, session: Session, origin: string, db?: Db): Promise<Reply> {
+export async function answer(message: unknown, headers: Headers, session: Session & { changesOnly?: boolean }, origin: string, db?: Db): Promise<Reply> {
   if (!isObject(message) || message.jsonrpc !== "2.0" || typeof message.method !== "string") {
     return { status: 400, body: { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } } };
   }
@@ -116,18 +136,21 @@ export async function answer(message: unknown, headers: Headers, session: Sessio
     status: 200,
     body: { jsonrpc: "2.0", id, result: latest ? { resultType: "complete", ...value, _meta: { [META + "serverInfo"]: SERVER } } : value },
   });
-  const cached = latest ? { ttlMs: 3_600_000, cacheScope: "public" } : {};
+  const tools = session.changesOnly ? [CHANGE_TOOL] : TOOLS;
+  const instructions = session.changesOnly
+    ? "Ask the person to confirm the Monday and exact reason before requesting a change to their own timesheet. You cannot read hours or change the week."
+    : INSTRUCTIONS;
 
   if (method === "initialize" && !latest) {
     const wanted = params.protocolVersion;
-    return result({ protocolVersion: EARLIER.find((v) => v === wanted) ?? EARLIER[0], capabilities: { tools: {} }, serverInfo: SERVER, instructions: INSTRUCTIONS });
+    return result({ protocolVersion: EARLIER.find((v) => v === wanted) ?? EARLIER[0], capabilities: { tools: {} }, serverInfo: SERVER, instructions });
   }
-  if (method === "server/discover") return result({ supportedVersions: [LATEST, ...EARLIER], capabilities: { tools: {} }, instructions: INSTRUCTIONS, ...cached });
+  if (method === "server/discover") return result({ supportedVersions: [LATEST, ...EARLIER], capabilities: { tools: {} }, instructions });
   if (method === "ping") return result({});
-  if (method === "tools/list") return result({ tools: TOOLS, ...cached });
+  if (method === "tools/list") return result({ tools });
   if (method !== "tools/call") return error(latest ? 404 : 200, -32601, "Method not found");
 
-  const tool = TOOLS.find((x) => x.name === params.name);
+  const tool = tools.find((x) => x.name === params.name);
   if (!tool) return error(latest ? 400 : 200, -32602, "Unknown tool");
   const failed = (text: string) => result({ content: [{ type: "text", text }], isError: true });
   try {

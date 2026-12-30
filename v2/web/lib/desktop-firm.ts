@@ -6,6 +6,7 @@ import {
 import { AccessError, type Session } from "./data/access";
 import { validDate } from "./data/catalog";
 import { myFolders } from "./data/folders";
+import { requestWeekChange } from "./data/week-changes";
 import { getMyRole, getMyWeek, saveMyWeek, type WeekInput } from "./data/my-week";
 import type { Me } from "./data/queries";
 import { getReportPage } from "./data/reports";
@@ -145,6 +146,11 @@ const seen = (value: unknown): Seen => {
 /** What the app can change, each as the web page's own button does it. */
 const ACTIONS: Record<string, (session: Session, body: Body) => Promise<unknown>> = {
   folders: myFolders,
+  "request-change": async (session, body) => {
+    if (!Number.isInteger(body.version)) throw new RequestError("version");
+    await requestWeekChange(session, body);
+    return getMyWeek(session, said(body.weekStart));
+  },
   "my-week": async (session, body) => {
     const input = body as WeekInput;
     const week = await saveMyWeek(session, input);
@@ -171,7 +177,7 @@ const ACTIONS: Record<string, (session: Session, body: Body) => Promise<unknown>
 /** Makes one change, or null when there is no such change. */
 export async function writeFirm(session: Session, action: string, body: unknown) {
   if (!Object.hasOwn(ACTIONS, action)) return null;
-  if (action !== "my-week" && action !== "folders") await requirePage(session, "approvals");
+  if (action !== "my-week" && action !== "folders" && action !== "request-change") await requirePage(session, "approvals");
   if (typeof body !== "object" || !body || Array.isArray(body)) throw new RequestError("body");
   return { data: await ACTIONS[action]!(session, body as Body) };
 }

@@ -1,3 +1,5 @@
+import { and, eq, isNull } from "drizzle-orm";
+import { projectTasks } from "../db/schema";
 import { addDays, dayEnd, dayStart, datesBetween, DAY_MS, mondayOf } from "../domain/time";
 import { appDb, asAdmin, type Db } from "../db/client";
 import type { Tables } from "../domain/model";
@@ -17,7 +19,7 @@ export { getMyTeam, pickPerson, startTeam } from "./my-team";
 export { getLeaveSync, setLeaveSync, syncLeaveNow } from "./odoo-leave";
 export { getOdoo, saveOdoo, sendToOdoo, type OdooResult } from "./odoo";
 export { getAudit, logExport } from "./audit";
-export { assign, createClient, createProject, putOnClient, setClientArchived, setProjectArchived, takeOffClient, unassign, updateAssignment, updateClient, updateProject, ValidationError } from "./catalog";
+export { assign, createClient, createProject, putOnClient, setClientArchived, setProjectArchived, setProjectTask, takeOffClient, unassign, updateAssignment, updateClient, updateProject, ValidationError } from "./catalog";
 
 /**
  * The one way screens read and write org data. Each call loads only the admin's org and scope, as daylens_app,
@@ -97,7 +99,9 @@ export function getCatalog(session: Session, range: Range, db: Db = appDb()) {
     const access = dashboardAccess(t, session);
     await loadAssignments(tx, t, access.org.id);
     await loadRollups(tx, t, access.org.id, range.from, range.to, membersInScope(t, access, undefined, true).map((m) => m.id));
-    return catalog(t, session, range);
+    const tasks = await tx.select({ projectId: projectTasks.projectId, name: projectTasks.name }).from(projectTasks)
+      .where(and(eq(projectTasks.orgId, access.org.id), isNull(projectTasks.archivedAt))).orderBy(projectTasks.name);
+    return catalog(t, session, range, tasks);
   });
 }
 

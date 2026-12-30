@@ -1,6 +1,7 @@
+import { SignOutButton } from "@clerk/nextjs";
 import { webIdentity } from "@/lib/auth";
 import { AccessError } from "@/lib/data/access";
-import { getClaude, onThisComputer, readRequest } from "@/lib/data/claude";
+import { changeAccount, getClaude, onThisComputer, readRequest } from "@/lib/data/claude";
 import { requireSession } from "@/lib/session";
 import { webOrigin, webSignIn } from "@/lib/web-config";
 import { SignInShell } from "../../sign-in/SignInStage";
@@ -31,27 +32,42 @@ export default async function Authorize({ searchParams }: { searchParams: Promis
   const asked = origin && readRequest(params, origin);
   if (!asked) return <Message title="We couldn’t connect Claude" line="Go back to Claude and connect Daylens again." />;
   const web = webSignIn();
-  if (web && !(await webIdentity(web))) return <WorkEmail next={`/oauth/authorize?${new URLSearchParams(params)}`} />;
+  const next = `/oauth/authorize?${new URLSearchParams(params)}`;
+  if (web) {
+    const identity = await webIdentity(web);
+    if (!identity) return <WorkEmail next={next} />;
+    if (identity.status !== 200) return (
+      <Message title="We couldn’t connect Claude" line={identity.status === 503 ? "We couldn’t check your access. Try again in a moment." : "Use a work email your firm added to Daylens."}>
+        <a className="btn primary small" href={next}>Try again</a>
+        <SignOutButton redirectUrl={next}><button className="btn quiet small">Use a different email</button></SignOutButton>
+      </Message>
+    );
+  }
 
   const session = await requireSession();
-  let claude;
+  let account;
+  let clients = false;
   try {
-    claude = await getClaude(session);
+    account = await changeAccount(session);
+    await getClaude(session);
+    clients = true;
   } catch (e) {
     if (!(e instanceof AccessError)) throw e;
-    return <Message title="You can’t connect Claude" line="Only people who can add clients can. Ask your admin." />;
+    if (!account) return <Message title="You can’t connect Claude" line="Use your own work account to connect Claude." />;
   }
   return (
     <Message
-      title={`Connect Claude to ${claude.firm}?`}
-      line="Claude can see your team and client names, and send you a list to check. It can’t see anyone’s hours, or add or change anything itself."
+      title={`Connect Claude to ${account.firm}?`}
+      line={`${account.email}. ${onThisComputer(asked.redirectUri) ? "Only continue if you just started Claude Code on this computer." : "You’ll go back to claude.ai."}`}
     >
-      <p className="muted">
-        {claude.email}. {onThisComputer(asked.redirectUri) ? "This connects Claude Code on this computer. Allow it only if you just started it." : "You’ll go back to claude.ai."}
-      </p>
-      <form className="wl-actions">
-        <button className="btn primary wl-continue" formAction={allow.bind(null, params)}>Allow</button>
-        <button className="btn quiet" formAction={cancel.bind(null, params)}>Cancel</button>
+      <form className="wl-content wl-actions">
+        <p>Claude can ask your reviewer to return one of your weeks and send the reason you give it. It can’t see your hours or edit them.</p>
+        <button className="btn primary small" formAction={allow.bind(null, params, session.memberId, "changes")}>Allow timesheet requests</button>
+        {clients && <>
+          <p>Or let Claude see team and client names and suggest clients for you to check. It can’t make timesheet requests with this connection.</p>
+          <button className="btn secondary small" formAction={allow.bind(null, params, session.memberId, "clients")}>Allow client lists</button>
+        </>}
+        <button className="btn quiet small" formAction={cancel.bind(null, params)}>Cancel</button>
       </form>
     </Message>
   );

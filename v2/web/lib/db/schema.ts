@@ -295,16 +295,51 @@ export const timesheets = pgTable(
   ],
 );
 
+/** A task belongs to one project and inherits that project's assignments. */
+export const projectTasks = pgTable(
+  "project_tasks",
+  {
+    id: id(),
+    orgId: orgId(),
+    projectId: uuid().notNull(),
+    name: text().notNull(),
+    archivedAt: at(),
+  },
+  (t) => [
+    unique().on(t.projectId, t.id),
+    uniqueIndex("project_tasks_name").on(t.projectId, sql`lower(btrim(${t.name}))`),
+    foreignKey({ columns: [t.orgId, t.projectId], foreignColumns: [projects.orgId, projects.id] }).onDelete("cascade"),
+    check("project_tasks_name_length", sql`char_length(btrim(${t.name})) between 1 and 120`),
+  ],
+);
+
+/** A sent week stays locked until its reviewer sends it back. */
+export const weekChanges = pgTable(
+  "week_changes",
+  {
+    timesheetId: uuid().primaryKey().references(() => timesheets.id, { onDelete: "cascade" }),
+    orgId: orgId(), memberId: uuid().notNull(), reason: text().notNull(), requestedAt: at().defaultNow().notNull(),
+  },
+  (t) => [foreignKey({ columns: [t.orgId, t.memberId], foreignColumns: [members.orgId, members.id] }).onDelete("cascade")],
+);
+
 export const timesheetLines = pgTable(
   "timesheet_lines",
   {
     timesheetId: uuid().notNull().references(() => timesheets.id, { onDelete: "cascade" }),
     date: date({ mode: "string" }).notNull(),
     projectId: uuid().notNull().references(() => projects.id),
+    taskId: uuid(),
+    taskName: text(),
     hours: real().notNull(),
     description: text().notNull(),
   },
-  (t) => [index().on(t.timesheetId), check("timesheet_lines_quarter_hours", sql`${t.hours} > 0 and ${t.hours} <= 24 and ${t.hours} * 4 = trunc(${t.hours} * 4)`)],
+  (t) => [
+    index().on(t.timesheetId),
+    foreignKey({ name: "line_task", columns: [t.projectId, t.taskId], foreignColumns: [projectTasks.projectId, projectTasks.id] }),
+    check("line_task_name", sql`(${t.taskId} is null) = (${t.taskName} is null)`),
+    check("timesheet_lines_quarter_hours", sql`${t.hours} > 0 and ${t.hours} <= 24 and ${t.hours} * 4 = trunc(${t.hours} * 4)`),
+  ],
 );
 
 /** Leave an admin recorded for a person: whole days from startsOn to endsOn, inclusive. Only working days inside it count. */
@@ -381,7 +416,7 @@ export const desktopCodes = pgTable(
 /** One-time codes from the page that connects Claude, by hash. Each works once, for five minutes. */
 export const claudeCodes = pgTable(
   "claude_codes",
-  { codeHash: text().primaryKey(), orgId: orgId(), memberId: uuid().notNull(), redirectUri: text().notNull(), challenge: text().notNull(), expiresAt: at().notNull() },
+  { codeHash: text().primaryKey(), orgId: orgId(), memberId: uuid().notNull(), changesOnly: boolean().notNull().default(false), redirectUri: text().notNull(), challenge: text().notNull(), expiresAt: at().notNull() },
   (t) => [foreignKey({ columns: [t.orgId, t.memberId], foreignColumns: [members.orgId, members.id] }).onDelete("cascade")],
 );
 
@@ -392,6 +427,7 @@ export const claudeConnections = pgTable(
     id: id(),
     orgId: orgId(),
     memberId: uuid().notNull(),
+    changesOnly: boolean().notNull().default(false),
     accessHash: text().notNull().unique(),
     accessExpires: at().notNull(),
     refreshHash: text().notNull().unique(),

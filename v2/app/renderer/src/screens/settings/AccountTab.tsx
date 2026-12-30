@@ -10,7 +10,7 @@ import { Folders } from '../onboarding/Folders.tsx'
 import { Fix } from '../chat/ChooseAi.tsx'
 import { useChat } from '../chat/store.ts'
 import { NAME } from '../chat/words.ts'
-import { FIRM_CHAT, FIRM_FOLDERS, FIRM_NEVER_SEES, FIRM_SEES, FIRM_WHEN, FIRM_WHO, firmSees } from '../onboarding/copy.ts'
+import { FIRM_CHAT, FIRM_FOLDERS, FIRM_NEVER_SEES, FIRM_SEES, FIRM_WEEK, FIRM_WHEN, FIRM_WHO, firmSees } from '../onboarding/copy.ts'
 import { Row, Section } from './Row.tsx'
 
 const SYNC: Record<Exclude<WorkSyncStatus['state'], 'synced'>, string> = {
@@ -61,6 +61,7 @@ export function AccountTab({ work }: { work: NonNullable<ShellState['workAccount
         <List items={FIRM_NEVER_SEES} />
       </Section>
       <p className="settings-note">{FIRM_WHO} {FIRM_WHEN}</p>
+      <p className="settings-note">{FIRM_WEEK}</p>
       <p className="settings-note">{FIRM_CHAT}</p>
     </>
   )

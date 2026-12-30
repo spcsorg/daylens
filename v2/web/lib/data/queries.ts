@@ -274,7 +274,8 @@ export type Person = ReturnType<typeof person>;
 
 
 /** Clients with their projects, each project's hours in the range from rollups, and who it's assigned to, within the admin's scope. Someone who sees only totals gets the list without hours or names. */
-export function catalog(t: Tables, session: Session | null, range: Range) {
+export function catalog(t: Tables, session: Session | null, range: Range, tasks: { projectId: string; name: string }[] = []) {
+  const byProject = Map.groupBy(tasks, (task) => task.projectId);
   checkRange(range);
   const access = dashboardAccess(t, session);
   const { org } = access;
@@ -303,6 +304,7 @@ export function catalog(t: Tables, session: Session | null, range: Range) {
         code: p.code,
         billable: p.billable,
         keywords: p.keywords,
+        tasks: byProject.get(p.id)?.map((task) => task.name) ?? [],
         archived: !!p.archivedAt,
         seconds: sum(own, (r) => r.seconds),
         people: new Set(own.filter((r) => r.seconds > 0).map((r) => r.memberId)).size,
@@ -395,6 +397,7 @@ export function timesheetQueue(t: Tables, access: ReviewAccess, args: { weekStar
           memberId: m.id,
           name: m.name,
           teams: detail?.teams ?? teams.get(m.id) ?? [],
+          ...(sheet?.changeRequest && { changeRequested: true }),
           sheet: sheet ? { id: sheet.id, version: sheet.version, submittedAt: sheet.submittedAt ?? null } : null,
           status,
           /** Nobody is late any more. The desktop app may still read it. */
@@ -423,7 +426,7 @@ export function sentLines(t: Tables, access: ReviewAccess, people: QueueRow[]) {
       .filter((l) => l.timesheetId === p.sheet!.id)
       .map((l) => {
         const project = detail?.projects?.[l.projectId] ?? projectLabel(t, l.projectId);
-        return { memberId: p.memberId, date: l.date, projectId: l.projectId, projectCode: project.code, client: project.clientName, project: project.name, hours: l.hours, billable: project.billable, description: l.description.trim() };
+        return { memberId: p.memberId, date: l.date, projectId: l.projectId, ...(l.taskId && { taskId: l.taskId }), projectCode: project.code, client: project.clientName, project: [project.name, l.taskName].filter(Boolean).join(" · "), hours: l.hours, billable: project.billable, description: l.description.trim() };
       })
       .sort((a, b) => a.date.localeCompare(b.date) || a.client.localeCompare(b.client) || a.project.localeCompare(b.project));
   });
@@ -444,10 +447,11 @@ export function timesheetReview(t: Tables, access: ReviewAccess, id: string, las
   const week = datesBetween(sheet.weekStart, addDays(sheet.weekStart, 6));
   const days = week.filter((d) => access.org.policy.workingDays.includes(isoWeekday(d)) || lines.some((l) => l.date === d) || tracked.some((r) => r.date === d && r.seconds > 0));
   const trackedSeconds = days.map((d) => sum(tracked.filter((r) => r.date === d), (r) => r.seconds));
-  const byProject = [...new Set(lines.map((l) => l.projectId))].map((projectId) => {
-    const own = lines.filter((l) => l.projectId === projectId).sort((a, b) => a.date.localeCompare(b.date));
+  const byProject = [...Map.groupBy(lines, (l) => l.projectId + (l.taskId ?? "")).values()].map((own) => {
+    const { projectId, taskId, taskName } = own[0]!;
+    own.sort((a, b) => a.date.localeCompare(b.date));
     return {
-      projectId,
+      projectId, ...(taskId && { taskId, taskName }),
       project: detail?.projects?.[projectId] ?? projectLabel(t, projectId),
       hours: days.map((d) => sum(own.filter((l) => l.date === d), (l) => l.hours)),
       descriptions: [...new Set(own.map((l) => l.description.trim()).filter(Boolean))],
@@ -464,6 +468,7 @@ export function timesheetReview(t: Tables, access: ReviewAccess, id: string, las
     submittedAt: sheet.submittedAt ?? null,
     approved: sheet.approvedAt ? { by: name(sheet.approvedBy), at: sheet.approvedAt } : null,
     note: sheet.reviewNote ?? null,
+    ...(sheet.changeRequest && { changeRequest: sheet.changeRequest }),
     lastReview: last && { reopened: last.action === "timesheet.reopened", by: name(last.actorId), at: last.at },
     days,
     rows: byProject.sort((a, b) => b.total - a.total),
