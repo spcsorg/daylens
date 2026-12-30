@@ -51,6 +51,10 @@ async function read(tx: Tx, weekStart?: string): Promise<MyWeek> {
   }
   const pins = new Set(rows[0].pins);
   if (pins.size) week.projects.sort((a, b) => Number(pins.has(b.clientId)) - Number(pins.has(a.clientId)));
+  const multi = !week.id && week.projects.some((p) => (p.tasks?.filter((k) => !k.archived).length ?? 0) > 1);
+  const evidence = multi ? (await tx.execute<{ day: string; project: string; task: string | null; seconds: number }>(
+    sql`select * from app_my_task_seconds(${week.weekStart}::date)`,
+  )).rows : [];
   const tracked: MyWeek["tracked"] = Array.from({ length: 7 }, (_, day) => ({ date: addDays(week.weekStart, day), seconds: 0, unassignedSeconds: 0, projects: [] }));
   for (const day of tracked) {
     const rows = activity.filter((a) => a.date === day.date);
@@ -77,6 +81,23 @@ async function read(tx: Tx, weekStart?: string): Promise<MyWeek> {
       if (!units) continue;
       const project = week.projects.find((p) => p.id === share.projectId);
       const tasks = project?.tasks?.filter((task) => !task.archived);
+      if (tasks && tasks.length > 1) {
+        const work = evidence.filter((e) => e.day === day.date && e.project === share.projectId);
+        const seconds = work.reduce((n, e) => n + e.seconds, 0);
+        const recorded = day.projects.find((p) => p.projectId === share.projectId)!.seconds;
+        const names = new Map(tasks.map((k) => [k.id, k.name]));
+        // A partial match must not assign the rest of the day to the wrong task.
+        if (seconds && Math.abs(seconds - recorded) < 0.01 && work.every((e) => e.task && names.has(e.task))) {
+          const portions = work.map((e) => ({ id: e.task!, exact: units * e.seconds / seconds }));
+          let left = units - portions.reduce((n, p) => n + Math.floor(p.exact), 0);
+          portions.sort((a, b) => b.exact % 1 - a.exact % 1 || a.id.localeCompare(b.id));
+          for (const { id, exact } of portions) {
+            const quarters = Math.floor(exact) + (left-- > 0 ? 1 : 0);
+            if (quarters) week.lines.push({ date: day.date, projectId: share.projectId, taskId: id, hours: quarters / 4, description: names.get(id)! });
+          }
+          continue;
+        }
+      }
       week.lines.push({
         ...(tasks?.length === 1 && { taskId: tasks[0]!.id }),
         date: day.date, projectId: share.projectId, hours: units / 4,

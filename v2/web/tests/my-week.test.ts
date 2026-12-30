@@ -244,3 +244,37 @@ it("prefills one clear task, allows a split and keeps tasks attached to their ow
   expect(audit.rows.some((r) => r.detail.includes("Check invoices") && r.detail.includes("Reconcile receipts"))).toBe(true);
   expect((await open()).projects.find((p) => p.id === projectId)?.tasks).toContainEqual({ id: first, name: "Check invoices", archived: true });
 });
+
+it("splits an unsaved day between tasks named by the work, counting overlapping devices once", async () => {
+  const { db } = env;
+  const me = employee(), admin = as("Paul Mwangi");
+  const { orgId, clientId, id: projectId } = project();
+  const date = "2031-06-02";
+  const start = dayStart(date, env.tables.orgs[0]!.policy.timeZone) + 9 * 3_600_000;
+  const first = await setProjectTask(admin, projectId, "Review books", false, db);
+  const second = await setProjectTask(admin, projectId, "Balance cash", false, db);
+  const send = (deviceId: string, revision: number, label: string, minute: number, end: number) =>
+    desktopSync({ ...me, orgId }, { deviceId, platform: "windows", appVersion: "2", blocks: [{
+      id: "task", startMs: start + minute * 60_000, endMs: start + end * 60_000, kind: "work",
+      app: "Writer", label, summary: null, confidence: null, revision, deleted: false, projectId, clientId,
+    }] });
+  const laptop = randomUUID(), other = randomUUID();
+  await send(laptop, 1, "Review books", 0, 120);
+  await send(other, 1, "BALANCE CASH", 15, 45);
+  const open = () => getMyWeek(me, date, db);
+  const draft = await open();
+  expect(draft.tracked[0]!.seconds).toBe(7200);
+  expect(draft.lines).toHaveLength(2);
+  expect(draft.lines).toEqual(expect.arrayContaining([
+    expect.objectContaining({ projectId, taskId: first, hours: 1.5, description: "Review books" }),
+    expect.objectContaining({ projectId, taskId: second, hours: 0.5, description: "Balance cash" }),
+  ]));
+  await send(other, 2, "Review books or balance cash", 15, 45);
+  const uncertain = await open();
+  expect(uncertain.lines).toHaveLength(1);
+  expect(uncertain.lines[0]!.hours).toBe(2);
+  expect(uncertain.lines[0]).not.toHaveProperty("taskId");
+  await saveMyWeek(me, { weekStart: date, version: 0, lines: draft.lines, submit: false }, db);
+  await send(laptop, 2, "Balance cash", 0, 120);
+  expect((await open()).lines).toEqual(expect.arrayContaining(draft.lines));
+});
