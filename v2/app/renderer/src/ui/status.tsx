@@ -3,6 +3,7 @@ import type { AllowStep } from '../../../shared/onboarding.ts'
 import type { RecordingView, ShellState } from '../../../shared/types.ts'
 import { act } from '../lib/api.ts'
 import { clock, dateKey } from '../lib/format.ts'
+import { IconButton } from './controls.tsx'
 import { Icon } from './Icon.tsx'
 import { useToast } from './overlays.tsx'
 
@@ -32,7 +33,7 @@ export function errorText(code: string): string {
   }
 }
 
-function Notice({ kind, text, action, request, onDone }: { kind: 'paused' | 'problem'; text: string; action?: string; request?: Parameters<typeof act>[0]; onDone?: (result: unknown) => void }) {
+export function Notice({ kind, text, action, request, onDone, onDismiss }: { kind: 'paused' | 'problem' | 'history'; text: string; action?: string; request?: Parameters<typeof act>[0]; onDone?: (result: unknown) => void; onDismiss?: () => void }) {
   const toast = useToast()
   const [busy, setBusy] = useState(false)
   const run = async (a: Parameters<typeof act>[0]) => {
@@ -43,13 +44,14 @@ function Notice({ kind, text, action, request, onDone }: { kind: 'paused' | 'pro
   }
   return (
     <div className={`notice ${kind}`} role="status">
-      <Icon name={kind === 'paused' ? 'pause' : 'alert'} />
+      <Icon name={kind === 'problem' ? 'alert' : kind === 'paused' ? 'pause' : 'history'} />
       <span className="grow">{text}</span>
       {request && (
         <button type="button" className="notice-action" disabled={busy} onClick={() => void run(request)}>
           {action}
         </button>
       )}
+      {onDismiss && <IconButton icon="x" label="Dismiss" onClick={onDismiss} />}
     </div>
   )
 }

@@ -62,6 +62,59 @@ const detailOf = (reader: Reader, s: SessionView) => sessions.session({ record: 
 const at = (ms: number) => (ms - T0) / MIN
 const H = 60
 
+test('Today reports the latest gap of at least 24 hours and only marks days missed from midnight to midnight', t => {
+  const r = rig()
+  t.after(() => r.close())
+  const reader = new Reader(r.store.database, () => T0 + 22 * HOUR)
+  const day = (date = DAY) => sessions.sessions({ record: reader } as never, { q: 'sessions', date })
+  const point = (wall_ms: number) => ({ wall_ms, mono_us: null, boot: null })
+  const gap = (reason: 'service_down' | 'paused' | 'service_starting', start: number, end: number | null) =>
+    r.store.writeGapNow({ reason, scope: 'all', run: null, start: point(start), detail: { clean_stop: true, measured: 'monotonic' } }, end === null ? null : point(end))
+  gap('service_starting', T0 - 12 * 24 * HOUR, T0 - 10 * 24 * HOUR)
+  gap('paused', T0 - 9 * 24 * HOUR, T0 - 7 * 24 * HOUR)
+  gap('service_down', T0 - 144 * HOUR, T0 - 120 * HOUR - 1)
+  r.store.writeGapNow({ reason: 'service_down', scope: 'all', run: null, start: point(T0 - 48 * HOUR), detail: null }, point(T0))
+  assert.equal(day().downtime, null, 'a gap imported from another computer cannot prompt opening this one at login')
+  gap('paused', T0 - 46 * HOUR, T0)
+  gap('service_down', T0 - 44 * HOUR, T0)
+  assert.equal(day().downtime, null, 'the whole shutdown was intentionally paused')
+  assert.equal(day('2026-10-08').downtime, null)
+  const start_ms = T0 - 100 * HOUR
+  const end_ms = T0 - 20 * HOUR
+  const id = gap('service_down', start_ms, null)
+  assert.equal(day().downtime, null)
+  r.store.setGapEndNow(id, point(end_ms))
+  const token = day().downtime!.token
+  assert.ok(token && !token.includes(String(end_ms)))
+  const known = { start_ms, end_ms, token, uncertain: false }
+  assert.deepEqual(day().downtime, known)
+  assert.deepEqual(day('2026-10-13').downtime, known)
+  assert.equal(day('2026-10-11').downtime, null)
+  assert.equal(day('2026-10-15').downtime, null)
+  // Back for more than a week: said no more, though the days it missed still say so.
+  const later = new Reader(r.store.database, () => end_ms + 7 * 24 * HOUR)
+  assert.equal(later.downtime(), null)
+  assert.deepEqual(later.downtime('2026-10-13'), known)
+  r.store.writeGapNow({ reason: 'service_down', scope: 'all', run: null, start: point(T0 - 4 * HOUR), detail: { clean_stop: false, uncertain: true } }, point(T0 + 20 * HOUR))
+  gap('service_down', T0 + 21 * HOUR, T0 + 22 * HOUR)
+  const latest = day().downtime!
+  assert.notEqual(latest.token, token)
+  assert.deepEqual(latest, { start_ms: T0 - 4 * HOUR, end_ms: T0 + 20 * HOUR, token: latest.token, uncertain: true })
+  assert.deepEqual(day('2026-10-13').downtime, known)
+})
+
+test('the edge of deleted time is never presented as a restart or a shutdown', async t => {
+  const r = rig()
+  t.after(() => r.close())
+  r.clock.t = T0 + 12 * HOUR
+  const reader = new Reader(r.store.database, () => r.clock.t)
+  const point = (wall_ms: number) => ({ wall_ms, mono_us: null, boot: null })
+  r.store.writeGapNow({ reason: 'service_down', scope: 'all', run: null, start: point(T0 - 72 * HOUR), detail: { clean_stop: true } }, point(T0))
+  assert.ok(reader.downtime())
+  await r.storage.deleteRange(T0 - 6 * HOUR, T0 + HOUR).done
+  assert.equal(reader.downtime(), null)
+})
+
 test('calendar corrections follow a session across months without changing the recorded facts or totals', async () => {
   resetSeq()
   const r = rig()
