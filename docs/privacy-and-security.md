@@ -76,6 +76,16 @@ Daylens support can open a firm's dashboard to help and then sees what the firm'
 
 The queue keeps each pending change until the server confirms its revision. Deleting work or shortening retention updates the organisation’s copy only after a successful sync. For a removed block, the app sends its ID, revision, times and type with a deletion flag. The server clears the times and content, recalculates daily totals and keeps a deletion marker so an old upload cannot restore it. Signing out stops uploads and leaves the local queue in place.
 
+### Volunteer preview (invented days only)
+
+`npm run app:package -- --test --volunteer` in `v2` builds `build/volunteer/volunteer.html` and its local download. The preview requires an isolated test world. The archive omits the native recorder and has no destination for usage reports, crash reports or updates. The build refuses Enterprise and release packages. Do not distribute it.
+
+The first switch starts off. Joining takes an explicit choice and Continue. No one may participate before ethics approval for the study. Blocks recorded after joining become eligible 30 minutes after they end, only if every piece comes from the same app and none is unnamed browser time. Today → Label time previews the six fields saved to the local test inbox. They are a random study ID, a random block ID, the day number since joining, a broad app category, active seconds and a project code (or none, mixed or unknown). The same project should keep its code across days. Correcting the label for the same recorded block replaces the original row. Skipping sends nothing. The local time used to find a block stays outside the rows.
+
+Recording & privacy → Capstone study → Stop and delete stops submissions and removes the local inbox using a separate withdrawal receipt. Retry if deletion fails. The calendar stays. There is no remote collector, prediction service or provider permission. A live study would need separate approval, consent, transfer, retention and deletion arrangements.
+
+For a source rehearsal, run `npm run app:build -- --mode volunteer`, then `DAYLENS_E2E_VOLUNTEER=1 npm run e2e -- study.spec.ts`. For the unpacked test archive, also set `DAYLENS_E2E_APP` to its executable. Run `npm run app:build` for the ordinary edition again.
+
 ### Crash reports and usage in personal Daylens
 
 | Sent to | What | When |

@@ -1,5 +1,6 @@
 // Settings' reads and actions: what is kept out, how long history is kept, login and appearance.
 import type { AppTime } from './types.ts'
+import type { StudyAction } from './study.ts'
 
 /** Where "Share crash reports and usage" starts, in setup and for someone who already has Daylens. Nothing is sent until they have seen it. */
 export const SHARE_BY_DEFAULT = true
@@ -75,6 +76,7 @@ export type SettingsAction =
   | { a: 'history_preview'; folder: boolean }
   | { a: 'history_cancel'; token: string }
   | { a: 'history_import'; token: string }
+  | StudyAction
   | { a: 'export_previous'; id: number }
   | { a: 'remove_previous'; id: number }
   | { a: 'browser_hosts_retry' }

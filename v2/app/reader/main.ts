@@ -29,7 +29,7 @@ import { ReaderSync, type SyncRequest } from './sync.ts'
 import { today } from './today.ts'
 
 // A firm's Daylens comes with a port to its server, for Chat, and the AI the firm picked, if any.
-type Init = { type: 'init'; dataDir: string; analytics?: Project; firmAi?: Cli }
+type Init = { type: 'init'; dataDir: string; volunteer?: boolean; analytics?: Project; firmAi?: Cli }
 type Parent = Init | { type: 'firm_ai'; ai?: Cli } | { type: 'quit' } | { type: 'activity' } | { type: 'port' } | { type: 'ai'; revision: number; key: string | null; unread?: boolean; off: boolean; claude?: string } | SyncRequest
 
 let track = productEvents('desktop')
@@ -41,6 +41,7 @@ let watcher: ChangeWatcher | null = null
 let queue: SyncQueue | null = null
 let sync: ReaderSync | null = null
 let chat: ChatHost | null = null
+let volunteer = false
 let firm: Post | null = null
 let firmAi: Cli | null = null
 let aiOff = false
@@ -140,6 +141,7 @@ function attach(port: MessagePortMain): void {
       )
     const t0 = performance.now()
     try {
+      if (data.query.q === 'sessions' && data.query.study && !volunteer) throw new Error('denied')
       if (isFirm(data.query) && !firm) throw new Error('denied')
       const run = handlers[data.query.q as keyof typeof handlers] as (src: Sources, q: Query) => unknown
       const result = isFirm(data.query) ? firmAnswer(data.query) : reader!.read(() => run({ record: reader!, finder: finder! }, data.query))
@@ -155,6 +157,7 @@ function attach(port: MessagePortMain): void {
 process.parentPort.on('message', (e: { data: Parent; ports: MessagePortMain[] }) => {
   const msg = e.data
   if (msg.type === 'init') {
+    volunteer = msg.volunteer === true && !e.ports[0]
     track = productEvents('desktop', msg.analytics)
     if (e.ports[0]) firm = askOver(e.ports[0])
     firmAi = msg.firmAi ?? null

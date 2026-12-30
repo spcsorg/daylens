@@ -26,6 +26,7 @@ export interface TimeCorrection extends Interval {
 }
 
 export interface SessionView extends Interval {
+  studyReady?: boolean
   recorded?: Interval
   // Time recorded in it, so a break inside leaves it shorter than its two ends; null when only browser history knows it.
   ms: number | null
@@ -93,7 +94,7 @@ export interface SessionDetail {
   edit_id: number | null
 }
 
-export type SessionsQuery = { q: 'sessions'; date: string; times?: TimeCorrection[] } | { q: 'sessions_week'; start: string; times?: TimeCorrection[] } | { q: 'session'; start_ms: number; end_ms: number; apps?: string[] }
+export type SessionsQuery = { q: 'sessions'; date: string; times?: TimeCorrection[]; study?: boolean } | { q: 'sessions_week'; start: string; times?: TimeCorrection[] } | { q: 'session'; start_ms: number; end_ms: number; apps?: string[] }
 
 export interface SessionsResults {
   sessions: DaySessions

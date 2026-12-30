@@ -144,6 +144,7 @@ export type InstallFailure = 'offline' | 'unavailable' | 'refused' | 'incomplete
 export type InstallStep = { step: 'download'; percent: number } | { step: 'check' } | { step: 'install' }
 
 export interface ShellState {
+  study?: import('./study.ts').StudyStatus
   workAccount?: { member: WorkMember | null; error?: string; sync?: WorkSyncStatus }
   platform: string
   appProtection?: boolean

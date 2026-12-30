@@ -240,7 +240,7 @@ function FirstAi({ shell, choice, onDone }: { shell: ShellState | null; choice: 
         <div className="ob-actions" ref={next}>
           <OpenToday keep={share.keep} onDone={onDone} />
         </div>
-        {!ENTERPRISE && <ImportHistory setup />}
+        {!ENTERPRISE && import.meta.env.MODE !== 'volunteer' && <ImportHistory setup />}
       </div>
       <button type="button" className="ob-privacy" onClick={openPrivacy}>
         Privacy policy

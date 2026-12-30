@@ -1,0 +1,23 @@
+.study-ids {
+  font: var(--caption);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.study-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+.study-blocks {
+  overflow: auto;
+  max-height: 36vh;
+}
+
+.study-blocks .grow {
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

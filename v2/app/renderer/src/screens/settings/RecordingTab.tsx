@@ -16,6 +16,7 @@ import { Disclosure, Row, Section } from './Row.tsx'
 import { ImportHistory } from './ImportHistory.tsx'
 import { PreviousRecords } from './PreviousRecords.tsx'
 import { ShareRow } from './ShareUsage.tsx'
+import { StudyRow } from './Study.tsx'
 
 function names(list: string[]): string {
   return list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`
@@ -172,6 +173,7 @@ export function RecordingTab({ shell, rec, onImported, onDeleted }: { shell: She
           <p className="settings-disclosure-text">{WHAT_GOES_TO_AI}</p>
         </Disclosure>
         {shell && shell.sharing !== undefined && <ShareRow shell={shell} />}
+        {import.meta.env.MODE === 'volunteer' && shell?.study && <StudyRow study={shell.study} />}
         {/* The published policy is personal Daylens's. */}
         {!shell?.workAccount && (
           <Row label="Privacy policy">
@@ -180,7 +182,7 @@ export function RecordingTab({ shell, rec, onImported, onDeleted }: { shell: She
         )}
       </Section>
       <Section title="History">
-        {shell && !shell.workAccount && <ImportHistory onImported={onImported} />}
+        {shell && !shell.workAccount && import.meta.env.MODE !== 'volunteer' && <ImportHistory onImported={onImported} />}
         <PreviousRecords />
         <Row label="Keep history for">
           <KeepHistory rec={rec} privacy={privacy} firm={!!shell?.workAccount} />

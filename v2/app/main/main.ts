@@ -43,7 +43,8 @@ import { createTray } from './tray.ts'
 import { installUpdate, startUpdates, updatePrompt } from './updates.ts'
 import { shareUsage, type UsageDestination } from './usage.ts'
 import { DashboardConfigurationError } from './localDashboard.ts'
-import { enterpriseEdition, mode, openWorkEmail, workError } from './workAccount.ts'
+import { enterpriseEdition, mode, openWorkEmail, volunteerEdition, workError } from './workAccount.ts'
+import { openStudy } from './study.ts'
 import { WorkEmailError } from './workEmail.ts'
 import { daysOf, timesheetReminder } from './timesheetReminder.ts'
 import { addonOn, waylandDesktop } from './waylandWindows.ts'
@@ -140,7 +141,8 @@ function usageDestination(): UsageDestination | undefined {
     return undefined
   }
 }
-const usage = mode === 'personal' ? shareUsage({
+const study = volunteerEdition ? openStudy(app.getPath('userData')) : undefined
+const usage = mode === 'personal' && !study ? shareUsage({
   version: app.getVersion(),
   os: process.platform,
   destination: usageDestination,
@@ -263,7 +265,7 @@ function startReader(): void {
   reader = utilityProcess.fork(paths.reader, [], { serviceName: 'Daylens Reader', stdio: 'inherit' })
   const toFirm = work && new MessageChannelMain()
   if (toFirm) answerOver(toFirm.port2, firmChat)
-  reader.postMessage({ type: 'init', dataDir: dataDir(), analytics: auth?.analytics, firmAi: prefs.firmAi }, toFirm ? [toFirm.port1] : [])
+  reader.postMessage({ type: 'init', dataDir: dataDir(), volunteer: volunteerEdition, analytics: auth?.analytics, firmAi: prefs.firmAi }, toFirm ? [toFirm.port1] : [])
   configureReader()
   const { port1, port2 } = new MessageChannelMain()
   reader.postMessage({ type: 'port' }, [port1])
@@ -322,6 +324,7 @@ function shellState(): ShellState {
     appearance: prefs.appearance,
     onboarded: prefs.onboarded,
     ...(usage && { sharing: prefs.sharing ?? null }),
+    ...(study && { study: study.status() }),
     helper: capture.helper,
     capture: capture.state,
     capture_error: capture.error,
@@ -746,6 +749,7 @@ const ctx: Ctx = {
   icon: iconAt,
   savePrefs,
   share: usage?.share,
+  study,
   pushShell,
   sync: () => sync?.refresh(),
   quit: () => void quit(),
@@ -1103,6 +1107,6 @@ function startServices(): void {
     })
     // The tray end-to-end test opens this menu; a release build never exposes it.
     if (TEST_BUILD || !app.isPackaged) (globalThis as { daylensTray?: Tray }).daylensTray = tray
-    if (mode === 'personal') watchUpdates()
+    if (mode === 'personal' && !study) watchUpdates()
   }
 }
