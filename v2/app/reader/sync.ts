@@ -24,6 +24,7 @@ export class ReaderSync {
   private readonly onClients: () => void
   private full = true
   private dirty = new Set<string>()
+  private released = new Set<string>()
   private today = ''
 
   /** `onClients`: the firm's clients changed, and with them what it gets. */
@@ -183,8 +184,9 @@ export class ReaderSync {
     const saved = this.queue.config()
     const config = (request.type === 'sync' && request.config) || saved
     if (!config) throw new Error('sync_config_unavailable')
-    if (request.type === 'sync-ack') this.queue.ack(request.blocks, request.held)
-    else {
+    if (request.type === 'sync-ack') {
+      for (const day of this.queue.ack(request.blocks, request.held)) this.released.add(day)
+    } else {
       if (JSON.stringify(config) !== JSON.stringify(saved)) {
         this.queue.setConfig(config)
         this.onClients()
@@ -205,7 +207,13 @@ export class ReaderSync {
     }
 
     catchUp()
-    while (this.full || this.dirty.size) {
+    for (;;) {
+      // Wait for all pieces of a split to arrive before rebuilding their parent.
+      if (this.released.size && !this.queue.hasPending()) {
+        for (const day of this.released) this.dirty.add(day)
+        this.released.clear()
+      }
+      if (!this.full && !this.dirty.size) break
       // Derivation clears its mark with the last intervals. Keep the full scan pending for the next retry.
       if (this.full && this.reader.db.prepare(`SELECT 1 FROM meta WHERE key IN ('derive_from', 'derive_backfill_from') LIMIT 1`).get()) {
         throw new Error('sync_derivation_pending')

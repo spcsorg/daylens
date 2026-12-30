@@ -89,6 +89,8 @@ function names(id: string) {
   return all;
 }
 
+const anonymousWork = (x: Block) => !x.deleted && x.kind === "work" && x.label === null && !x.clientId;
+
 async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Policy, retention: Org["retention"], batch: Batch) {
   const { platform, appVersion } = batch;
   const deviceId = batch.deviceId.toLowerCase();
@@ -99,7 +101,7 @@ async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Policy, retent
   if (!device) throw new SyncError("invalid_batch");
   // Dropped, not refused: the desktop reads any refusal as access denied.
   const kept = dayStart(monthsBefore(localDate(Date.now(), policy.timeZone), retention.activityMonths), policy.timeZone);
-  const blocks = batch.blocks.filter((x) => x.deleted || x.endMs > kept);
+  const blocks = batch.blocks.filter((x) => x.deleted || x.endMs > kept || anonymousWork(x));
   if (!blocks.length) return;
 
   // Desktop IDs may contain activity timestamps. Keep only a device-specific digest on the server.
@@ -152,6 +154,8 @@ async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Policy, retent
     const removed = { ...key, deleted: true, start: new Date(0), end: new Date(0), kind: "away" as const };
     const old = stored.get(id);
     if (deleted) return old && lost(old) && stillThere(old) ? { ...old, revision } : removed;
+    // A privacy edit may leave only an expired prefix of a block that crosses the cutoff.
+    if (endMs <= kept) return removed;
     if ((clientId && !clients.some((c) => c.id === clientId)) || (projectId && !projects.some((p) => p.id === projectId && p.clientId === clientId))) {
       throw new SyncError("invalid_attribution");
     }
@@ -213,17 +217,16 @@ export async function desktopSync(scope: Scope, input?: unknown) {
     if (!input) return { ...(await catalog(tx, scope, policy.timeZone)), timesheet: await reminder(tx, scope, policy) };
     await upload(tx, scope, policy, retention, input);
     // A migrated queue knows the time but not the former client. Confirm only what's still held, including on replay.
-    const anonymous = input.blocks.filter((x) => !x.deleted && x.kind === "work" && x.label === null && !x.clientId);
+    const anonymous = input.blocks.filter(anonymousWork);
     if (!anonymous.length) return { ok: true };
     const deviceId = input.deviceId.toLowerCase();
     const ids = new Map(anonymous.map((x) => [createHash("sha256").update(deviceId).update(x.id).digest("hex"), x]));
     const receipts = await tx.select({ id: b.id, start: b.start, end: b.end, revision: b.revision }).from(b).where(and(
       eq(b.orgId, scope.orgId), eq(b.memberId, scope.memberId), eq(b.deviceId, deviceId), eq(b.deleted, false), isNotNull(b.clientId), inArray(b.id, [...ids.keys()]),
     ));
-    const held = receipts.flatMap((r) => {
-      const block = ids.get(r.id)!;
-      return block.revision === r.revision ? [{ id: block.id, startMs: +r.start, endMs: +r.end }] : [];
-    });
-    return held.length ? { ok: true, held } : { ok: true };
+    // An older replay cannot say what the server kept for a different revision.
+    if (receipts.some((r) => ids.get(r.id)!.revision !== r.revision)) return { ok: true };
+    const held = receipts.map((r) => ({ id: ids.get(r.id)!.id, startMs: +r.start, endMs: +r.end }));
+    return { ok: true, held };
   });
 }
