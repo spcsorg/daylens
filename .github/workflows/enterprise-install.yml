@@ -1,0 +1,56 @@
+name: Enterprise standard Windows account
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [enterprise-wip]
+    paths:
+      - '.github/workflows/enterprise-install.yml'
+      - 'v2/e2e/standard-user.ps1'
+      - 'v2/e2e/installed-launch.ps1'
+      - 'v2/app/**'
+      - 'v2/package*.json'
+      - 'v2/native/windows/**'
+      - 'v2/capture/**'
+      - 'v2/storage/**'
+      - 'v2/scripts/**'
+      - 'v2/tools/**'
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: v2
+    env:
+      VITE_DAYLENS_ENTERPRISE: '1'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: v2/package-lock.json
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: 10.0.x
+      - run: npm ci
+      - run: npm run build:sqlite
+      - name: Package with no hosted account or publishing credentials
+        env:
+          DAYLENS_LOCAL_DASHBOARD: '1'
+        run: |
+          npm run app:package -- --dir
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node app/package/checkRelease.ts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run app:package -- --prepackaged
+      - name: Install and uninstall as a new standard Windows user
+        run: ./e2e/standard-user.ps1
