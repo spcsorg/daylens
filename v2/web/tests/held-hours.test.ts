@@ -5,7 +5,9 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { daySnapshot } from "../../app/main/attributeWork.ts";
 import { publicSpans, SyncQueue } from "../../app/main/syncQueue.ts";
-import { approveTimesheets, updateClient } from "@/lib/data";
+import { approveTimesheets, getTimesheetReview, setClientArchived, updateClient, ValidationError } from "@/lib/data";
+import { editDirectory } from "@/lib/data/directory";
+import { getSetup, setPersonTeam } from "@/lib/data/setup";
 import { getMyWeek, saveMyWeek } from "@/lib/data/my-week";
 import { connect as connectOdoo, saveOdoo, sendToOdoo } from "@/lib/data/odoo";
 import * as schema from "@/lib/db/schema";
@@ -494,6 +496,7 @@ it.skipIf(!realOdoo)("records five days, submits edits and retries an approved w
     const scope = { orgId, memberId: staffId };
     const teamId = randomUUID(), nextTeam = randomUUID();
     const owner = { memberId: ownerId };
+    const manager = { memberId: randomUUID() };
     const staff = { name: "Fixture Staff", email: "staff@odoo-fixture.example" };
     const weekStart = "2026-11-16";
     const { days, projects } = fixtureWeek();
@@ -504,10 +507,14 @@ it.skipIf(!realOdoo)("records five days, submits edits and retries an approved w
     });
     await db.insert(schema.members).values([
       { id: ownerId, orgId: orgId, name: "Fixture Owner", email: "owner@odoo-fixture.example", title: "", role: "owner", status: "active" },
+      { id: manager.memberId, orgId, name: "Fixture Manager", email: "manager@odoo-fixture.example", title: "", role: "approver", status: "active" },
       { id: staffId, orgId: orgId, ...staff, title: "", role: "employee", status: "active" },
     ]);
     await db.insert(schema.teams).values([{ id: teamId, orgId, name: "Survey team" }, { id: nextTeam, orgId, name: "Planning team" }]);
-    await db.insert(schema.teamMembers).values({ ...scope, teamId });
+    await setPersonTeam(owner, staffId, teamId, db);
+    await editDirectory(owner, { kind: "approver", memberId: staffId, approverId: manager.memberId }, db);
+    const setup = await getSetup(owner, db);
+    expect(setup.people.find((p) => p.id === staffId)).toMatchObject({ teamId, approverId: manager.memberId });
     await db.insert(schema.clients).values(projects.map((p, i) => ({
       id: p.clientId, orgId, name: "Fixture client " + i, code: "CLIENT" + i, aliases: [], domains: [], billable: true,
     })));
@@ -543,8 +550,9 @@ it.skipIf(!realOdoo)("records five days, submits edits and retries an approved w
       expect((await getMyWeek(scope, weekStart, db)).lines).toEqual(lines);
       const submitted = await saveMyWeek(scope, { weekStart, submit: true, version: saved.version, lines }, db);
       expect(submitted.status).toBe("submitted");
-      await pool.query("update clients set archived_at = now() where id = $1", [projects[0]!.clientId]);
-      await pool.query("update team_members set team_id = $1 where member_id = $2", [nextTeam, staffId]);
+      await setClientArchived(owner, projects[0]!.clientId, true, db);
+      expect((await getSetup(owner, db)).clients.map((c) => c.id)).toEqual([projects[1]!.clientId]);
+      await setPersonTeam(owner, staffId, nextTeam, db);
       const updated = await desktopSync(scope);
       if (!("clients" in updated)) throw new Error("Missing refreshed catalog");
       expect(updated.projects).toHaveLength(0);
@@ -586,7 +594,21 @@ it.skipIf(!realOdoo)("records five days, submits edits and retries an approved w
     const send = () => sendToOdoo(owner, { weekStart }, db);
     expect(await send()).toEqual({ sent: [], skipped: [] });
     expect(await read()).toEqual(initial);
-    await approveTimesheets(owner, [sheet!], db);
+    const review = await getTimesheetReview(manager, sheet!.id, db);
+    expect(review).toMatchObject({
+      status: "submitted", member: { id: staffId, teams: ["Planning team"] },
+      claimed: [8, 8, 8, 8, 8], trackedSeconds: days.map((day) => day.hours * 3600),
+    });
+    expect(review.rows).toMatchObject(projects.map((project) => ({
+      projectId: project.id, project: { name: project.name, code: project.code, clientId: project.clientId },
+      hours: days.map((day) => day.project.id === project.id ? 8 : 0),
+    })));
+    expect(JSON.stringify(review)).not.toContain("private appointment");
+    await expect(approveTimesheets(manager, [{ id: review.id, version: review.version - 1 }], db)).rejects.toThrow(ValidationError);
+    expect(await send()).toEqual({ sent: [], skipped: [] });
+    expect(await read()).toEqual(initial);
+    expect(await approveTimesheets(manager, [{ id: review.id, version: review.version }], db)).toBe(1);
+    expect(await getTimesheetReview(manager, review.id, db)).toMatchObject({ status: "approved", approved: { by: "you" } });
     const duplicate = await call("hr.employee", "create", [{ name: "Fixture alternate", work_email: staff.email }]) as number;
     expect(await send()).toEqual({ sent: [], skipped: [{ name: staff.name, reason: `Multiple active employees in Odoo use ${staff.email}.` }] });
     expect(await read()).toEqual(initial);
