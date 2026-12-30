@@ -707,6 +707,38 @@ test('a work record takes no agent session from before Start Daylens', async () 
   }
 })
 
+test('two recorders on one computer: the second refuses to start, records nothing, and starts once the first has stopped', async () => {
+  const [personal, enterprise] = [setup(), setup()]
+  const shared = path.join(personal.work, 'shared')
+  const as = (edition: string) => ['--turn-dir', shared, '--edition', edition]
+  const started = (s: { log: () => string }) => waitFor(() => s.log().includes('[capture] started'), 20_000)
+  const first = startService(personal.dataDir, personal.work, {}, as('personal'))
+  try {
+    await started(first)
+    const second = startService(enterprise.dataDir, enterprise.work, {}, as('enterprise'))
+    const [code] = await once(second.proc, 'exit') as [number]
+    assert.notEqual(code, 0)
+    assert.match(second.log(), /another capture service/)
+    assert.deepEqual(helperPids(enterprise.work), [], 'its helper never ran')
+  } finally {
+    await stopService(first.proc)
+  }
+  const third = startService(enterprise.dataDir, enterprise.work, {}, as('enterprise'))
+  try {
+    await started(third)
+    const db = new Database(path.join(enterprise.dataDir, DB_FILE), { readonly: true })
+    try {
+      const { since, until } = db.prepare('SELECT since_wall_ms AS since, until_wall_ms AS until FROM pauses').get() as { since: number; until: number }
+      assert.equal(since, 0)
+      assert.ok(Date.now() - until < 60_000, 'nothing from before it took over joins its record')
+    } finally {
+      db.close()
+    }
+  } finally {
+    await stopService(third.proc)
+  }
+})
+
 test('with no helper, --init-only creates and migrates an empty store the reader opens, then exits without capturing', async () => {
   const { dataDir } = setup()
   let log = ''

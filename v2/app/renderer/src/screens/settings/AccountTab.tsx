@@ -53,7 +53,7 @@ export function AccountTab({ work }: { work: NonNullable<ShellState['workAccount
   )
 }
 
-function List({ items }: { items: typeof FIRM_SEES | typeof FIRM_NEVER_SEES }) {
+export function List({ items }: { items: typeof FIRM_SEES | typeof FIRM_NEVER_SEES }) {
   return (
     <ul className="settings-list">
       {items.map(([icon, text]) => (

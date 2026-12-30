@@ -9,6 +9,8 @@ import path from 'node:path'
 import Database from 'better-sqlite3'
 import { DB_FILE } from '../capture/store.ts'
 import { FROM_KEY, HistoryReader, historyCopyDir, historyProfiles, readVisits, snapshot, STATUS_KEY, windowsHistoryBrowsers } from '../capture/history.ts'
+import type { Edition } from '../app/shared/edition.ts'
+import { takeTurn } from '../capture/turn.ts'
 import { Reader } from '../app/reader/queries.ts'
 import { month } from '../app/reader/month.ts'
 import * as today from '../app/reader/today.ts'
@@ -283,6 +285,46 @@ test('a work record takes no page from before Start Daylens, or from while its p
   r.clock.t = NOON + HOUR + 2 * MIN
   await reader().readAll()
   assert.deepEqual(visits().map(v => v.title), ['After Start', 'Still recording', 'Back'])
+})
+
+test('with both on one computer, a page opened while one is closed never joins its record', async t => {
+  const home = tmpDir()
+  chromeHome(home, ['Default'])
+  const hist = chromiumHistory(chromeFile(home))
+  t.after(() => hist.close())
+  const opened = tmpDir()
+  const records = { personal: tmpDir(), enterprise: tmpDir() }
+  const visit = (title: string, at: number) => chromiumVisit(hist, { url: `https://${title.replaceAll(' ', '-')}.example/`, title, at })
+
+  // Opens one at `from`, as its recorder does, and closes it at `to`. The answer is every page its record then holds.
+  const use = async (me: Edition, from: number, to: number) => {
+    const r = rig(records[me])
+    r.clock.t = from
+    const end = takeTurn(opened, me, () => r.storage.recordFrom(from))
+    r.storage.start()
+    const reader = new HistoryReader(r.store, { home, copyDir: path.join(records[me], 'history-copy'), intervalMs: 60_000, now: () => r.clock.t })
+    await reader.readAll()
+    r.clock.t = to
+    await reader.readAll()
+    const titles = r.q<{ title: string }>("SELECT title FROM observations WHERE kind = 'visit' ORDER BY event_wall_ms").map(v => v.title)
+    r.close()
+    end()
+    return titles
+  }
+
+  visit('garden plan', NOON + 10 * MIN)
+  assert.deepEqual(await use('personal', NOON, NOON + 20 * MIN), ['garden plan'])
+  visit('between the two', NOON + 21 * MIN)
+  visit('kestrel payroll', NOON + 30 * MIN)
+  assert.deepEqual(await use('enterprise', NOON + 22 * MIN, NOON + 40 * MIN), ['kestrel payroll'])
+  visit('seed shop', NOON + 50 * MIN)
+  assert.deepEqual(await use('personal', NOON + 42 * MIN, NOON + 60 * MIN), ['garden plan', 'seed shop'])
+  visit('kestrel invoices', NOON + 70 * MIN)
+  assert.deepEqual(await use('enterprise', NOON + 62 * MIN, NOON + 80 * MIN), ['kestrel payroll', 'kestrel invoices'])
+
+  // Closed and opened again with the other never opened between, it still catches up on its own time.
+  visit('kestrel rota', NOON + 85 * MIN)
+  assert.deepEqual(await use('enterprise', NOON + 90 * MIN, NOON + 95 * MIN), ['kestrel payroll', 'kestrel invoices', 'kestrel rota'])
 })
 
 test('review left paused overnight starts the first browser read at Resume', async t => {

@@ -6,7 +6,9 @@ import type { FirmPage } from '../../../shared/firm.ts'
 import { Icon, type IconName } from '../ui/Icon.tsx'
 import { PausedNotice } from '../ui/status.tsx'
 
-export type Screen = 'today' | 'apps' | 'chat' | 'settings' | 'my-week' | 'approvals' | 'clients' | 'people' | 'reports'
+const SCREENS = ['today', 'apps', 'chat', 'settings', 'my-week', 'approvals', 'clients', 'people', 'reports'] as const
+export type Screen = (typeof SCREENS)[number]
+export const isScreen = (s: string): s is Screen => (SCREENS as readonly string[]).includes(s)
 
 const FIRM = { 'my-week': ['calendar', 'My timesheet'], approvals: ['timesheets', 'Approvals'], clients: ['clients', 'Clients'], people: ['directory', 'People'], reports: ['reports', 'Reports'] } as const
 type FirmScreen = keyof typeof FIRM

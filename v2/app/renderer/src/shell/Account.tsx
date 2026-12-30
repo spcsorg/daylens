@@ -24,7 +24,7 @@ export function useSignOut(): [busy: boolean, signOut: () => void] {
 
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('')
 
-export function Account({ member, current, onSettings }: { member: WorkMember; current: boolean; onSettings: (tab?: SettingsTab) => void }) {
+export function Account({ member, current, onSettings, onSwitch }: { member: WorkMember; current: boolean; onSettings: (tab?: SettingsTab) => void; onSwitch?: () => void }) {
   const [open, setOpen] = useState(false)
   const [busy, signOut] = useSignOut()
   const button = useRef<HTMLButtonElement>(null)
@@ -65,6 +65,7 @@ export function Account({ member, current, onSettings }: { member: WorkMember; c
         <div role="menu" aria-label="Account">
           {item('settings', 'Settings', () => onSettings(), true)}
           {item('directory', firmSees(member.orgName), () => onSettings('account'))}
+          {onSwitch && item('today', 'Open personal Daylens', onSwitch)}
           <div className="menu-sep" />
           {item('arrow-right', 'Sign out', signOut)}
         </div>

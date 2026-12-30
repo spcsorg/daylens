@@ -24,6 +24,7 @@ async function persist(weekStart: string) {
 
 const drafts = new Map<string, Draft>()
 const saving = new Map<string, 'save' | 'send'>()
+export const sending = () => saving.size > 0 || writing.size > 0 || trouble.size > 0
 const watching = new Set<() => void>()
 let seen = 0
 

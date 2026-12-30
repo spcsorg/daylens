@@ -6,7 +6,7 @@ RUN npm ci --no-audit --no-fund
 COPY web/next.config.ts web/tsconfig.json web/proxy.ts web/instrumentation*.ts ./
 COPY web/app ./app
 COPY web/lib ./lib
-COPY app/shared/bucket.ts app/shared/crashReports.ts app/shared/productEvents.ts app/shared/workRelease.ts /build/app/shared/
+COPY app/shared/bucket.ts app/shared/crashReports.ts app/shared/enterpriseRelease.ts app/shared/productEvents.ts app/shared/workRelease.ts /build/app/shared/
 COPY app/renderer/src/styles /build/app/renderer/src/styles
 COPY app/renderer/src/fonts /build/app/renderer/src/fonts
 COPY app/renderer/src/screens/ask /build/app/renderer/src/screens/ask

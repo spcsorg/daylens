@@ -2,8 +2,8 @@
 // in their own processes, and routes the interface's actions. It never opens the database.
 // First, so the environment and the clock are settled before any other module reads them.
 import { TEST_BUILD, testOffsetMs } from './testEnv.ts'
-import { BrowserWindow, Menu, MessageChannelMain, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, net, powerMonitor, protocol, safeStorage, session, shell, utilityProcess, type UtilityProcess } from 'electron'
-import { execFile } from 'node:child_process'
+import { BrowserWindow, Menu, MessageChannelMain, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, net, powerMonitor, protocol, safeStorage, screen, session, shell, utilityProcess, type UtilityProcess } from 'electron'
+import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -12,13 +12,13 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { registerMacBrowserHosts } from '../../capture/browserHosts.ts'
 import { keyStore } from '../../retrieval/apiKey.ts'
 import { resumeClis, stopClis } from '../../retrieval/cliProcess.ts'
-import { enterprise } from '../package/windowsEnterprise.ts'
+import { enterprise as windowsEnterprise } from '../package/windowsEnterprise.ts'
 import { crashReporter, type Failure } from '../shared/crashReports.ts'
 import type { WorkAction, WorkMember } from '../shared/onboarding.ts'
 import type { AssistantRequest } from '../shared/assistants.ts'
 import type { TimesheetUnsent } from '../shared/desktopSync.ts'
 import { REVIEW_EXCLUSIONS } from '../shared/settings.ts'
-import type { Action, ActionResult, DayView, Query, RecordingView, ShellState } from '../shared/types.ts'
+import type { Action, ActionResult, DayView, InstallFailure, InstallStep, Place, Query, RecordingView, ShellState } from '../shared/types.ts'
 import { describeRequest, runsWithoutAsking } from '../../storage/assistantRequests.ts'
 import { AssistantRequests } from './assistantRequests.ts'
 import { Capture } from './capture.ts'
@@ -29,7 +29,11 @@ import { act } from './ipc/index.ts'
 import { savingWeek } from './ipc/firm.ts'
 import { clearPages } from './ipc/pages.ts'
 import type { Ctx } from './ipc/context.ts'
-import { openedAtLogin, opensAtLogin } from './loginItem.ts'
+import { createHandOver } from './handOver.ts'
+import { createEnterpriseInstall, type InstallOptions } from './installEnterprise.ts'
+import { FIRST_VERSION, INSTALL_SOURCE, MAC_REQUIREMENT, RELEASE_KEYS } from '../shared/enterpriseRelease.ts'
+import type { Exclusion } from '../shared/settings.ts'
+import { openedAtLogin, opensAtLogin, setOpensAtLogin } from './loginItem.ts'
 import { isDaylens } from './ownApp.ts'
 import { closeGuide } from './macAccess.ts'
 import { appData, dataDir, MOVE_FIRST, PACKAGED_HELPER, paths, selectWorkMember, STORE } from './paths.ts'
@@ -74,8 +78,8 @@ const log = (line: string) => process.stderr.write(`${line}\n`)
 
 // macOS also names the key that encrypts the saved sign-in after the app.
 const ownApp = process.platform !== 'linux' && app.isPackaged && !STORE && !TEST_BUILD && !!work
-app.setName(ownApp ? enterprise.productName : 'Daylens')
-if (process.platform === 'win32' && app.isPackaged && !STORE) app.setAppUserModelId(ownApp ? enterprise.appId : 'com.daylens.desktop')
+app.setName(ownApp ? windowsEnterprise.productName : 'Daylens')
+if (process.platform === 'win32' && app.isPackaged && !STORE) app.setAppUserModelId(ownApp ? windowsEnterprise.appId : 'com.daylens.desktop')
 const shellName = BENCH ? 'Daylens V2 Dev Shell Bench' : work ? `${paths.shellName} Enterprise` : paths.shellName
 const shellDir = process.env.DAYLENS_SHELL_DIR
 app.setPath('userData', shellDir ? (work ? path.join(shellDir, 'Enterprise') : shellDir) : path.join(appData(), shellName))
@@ -84,6 +88,37 @@ if (work) selectWorkMember(null)
 if (!BENCH && !app.requestSingleInstanceLock()) app.exit(0)
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'daylens-icon', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
+
+// Only installed apps share a computer: a test says where its two meet.
+const installed = app.isPackaged && !TEST_BUILD && !STORE && !BENCH && process.platform !== 'linux'
+const turnDir = process.env.DAYLENS_SWITCH_DIR ?? (installed ? path.join(appData(), 'Daylens Open') : null)
+const switchDir = MOVE_FIRST ? null : turnDir
+const edition = work ? 'enterprise' : 'personal'
+const handOver = createHandOver({
+  dir: switchDir,
+  me: edition,
+  self: process.platform === 'darwin' ? path.resolve(process.execPath, '..', '..', '..') : process.execPath,
+  log,
+})
+// A test build can name its own source and key; a release build drops the variable (testEnv.ts).
+const testInstall = (!app.isPackaged || TEST_BUILD ? JSON.parse(process.env.DAYLENS_TEST_INSTALL ?? '{}') : {}) as Partial<InstallOptions>
+const enterprise = !work && switchDir && !STORE && (process.platform === 'darwin' || process.platform === 'win32')
+  ? createEnterpriseInstall({
+    platform: process.platform,
+    source: INSTALL_SOURCE,
+    keys: RELEASE_KEYS,
+    floor: FIRST_VERSION,
+    folders: process.platform === 'darwin' ? ['/Applications', path.join(os.homedir(), 'Applications')] : [path.join(process.env.LOCALAPPDATA ?? '', 'Programs', 'daylens-enterprise')],
+    requirement: MAC_REQUIREMENT,
+    notarized: true,
+    fetch: ((url: string, init?: RequestInit) => net.fetch(url, init)) as typeof fetch,
+    log,
+    ...testInstall,
+  })
+  : null
+let installState: { step?: InstallStep; failed?: InstallFailure } = {}
+// No window or record of this one before the other has stopped.
+let arrived = false
 
 let prefs: Prefs = work ? { onboarded: false, appearance: 'system' } : loadPrefs()
 function savePrefs(next: Partial<Prefs>): void {
@@ -162,6 +197,7 @@ const capture = new Capture({
   // A work record has no path until the server has verified the member.
   get dataDir() { return dataDir() },
   get recordFrom() { return prefs.recordFrom },
+  ...(turnDir && { turn: { dir: turnDir, me: edition } }),
   v1AppData: !work && app.isPackaged && !TEST_BUILD ? appData() : undefined,
   log,
 })
@@ -292,6 +328,10 @@ function shellState(): ShellState {
     browser_host_error: browserHostError,
     wayland_addon: waylandAddon(),
     bench: BENCH,
+    other_app: !!handOver.other(),
+    connecting: !!work?.member && !!prefs.onboarded && !started,
+    ...(enterprise && { enterprise_install: { offered: (testInstall.keys ?? RELEASE_KEYS).length > 0 || !!enterprise.installed(), ...installState } }),
+    ...(handOver.switched() && prefs.place && { place: prefs.place }),
   }
 }
 
@@ -304,7 +344,16 @@ function pushShell(): void {
   win?.webContents.send('shell', shellState())
 }
 
+/** Where the other Daylens's window was, unless its screen has gone. */
+function inPlace() {
+  const b = handOver.bounds()
+  if (!b) return
+  const { x, y, width, height } = screen.getDisplayMatching(b).workArea
+  return b.x < x + width && b.x + b.width > x && b.y >= y && b.y < y + height ? b : undefined
+}
+
 function createWindow(): BrowserWindow {
+  const place = inPlace()
   const w = new BrowserWindow({
     width: 1120,
     height: 720,
@@ -312,6 +361,7 @@ function createWindow(): BrowserWindow {
     minHeight: 560,
     show: false,
     title: app.name,
+    ...(place && { x: place.x, y: place.y, width: place.width, height: place.height }),
     ...(at !== 'hidden' && at),
     ...chrome(enterpriseEdition, prefs.onboarded),
     webPreferences: { preload: paths.preload, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: !at, additionalArguments: testOffsetMs ? [`${OFFSET_ARG}${testOffsetMs}`] : [] },
@@ -321,7 +371,9 @@ function createWindow(): BrowserWindow {
     app.exit(65)
   })
   w.once('ready-to-show', () => {
+    if (place?.maximized) w.maximize()
     if (!BENCH || process.env.DAYLENS_BENCH_SHOW === '1') w.show()
+    handOver.shown()
   })
   w.webContents.on('will-navigate', (e) => e.preventDefault())
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -353,7 +405,7 @@ function createWindow(): BrowserWindow {
 
 // A window still loading gets the message once it has loaded; the preload holds it until the page listens.
 function showAndNavigate(to: 'today' | 'search' | 'search-toggle' | 'settings' | `my-week:${string}`): void {
-  if (quitting) return
+  if (quitting || !arrived) return
   if (!win) win = createWindow()
   win.show()
   win.focus()
@@ -575,11 +627,16 @@ async function workAction(action: WorkAction): Promise<ActionResult> {
   if (action.a === 'work_start') {
     if (!work.member) return { ok: false, error: 'denied' }
     try {
-      savePrefs({ sawFirm: true, ...(!started && { recordFrom: Date.now() }) })
+      // Chosen in personal Daylens before the move. The excluded apps and sites are taken up by the recorder.
+      const carried = handOver.carried<{ appearance?: unknown; openAtLogin?: unknown }>()
+      const appearance = carried?.appearance === 'light' || carried?.appearance === 'dark' ? carried.appearance : undefined
+      if (appearance) nativeTheme.themeSource = appearance
+      if (carried?.openAtLogin === true) setOpensAtLogin(true)
+      savePrefs({ sawFirm: true, ...(!started && { recordFrom: Date.now() }), ...(appearance && { appearance }) })
     } catch {
       return { ok: false, error: 'save_failed' }
     }
-    if (!started) startServices()
+    if (!started && !await beginWork()) return { ok: false, error: 'save_failed' }
     pushShell()
     return { ok: true }
   }
@@ -692,6 +749,9 @@ const ctx: Ctx = {
   pushShell,
   sync: () => sync?.refresh(),
   quit: () => void quit(),
+  switchApp,
+  installEnterprise,
+  cancelEnterpriseInstall,
   requests,
 }
 
@@ -732,9 +792,96 @@ function canQuit(): boolean {
 async function quit(): Promise<void> {
   if (!canQuit()) return
   await prepareToQuit()
+  // Someone who came from personal Daylens and quits at sign-in goes back to it, so that something records again.
+  const back = work && handOver.switched() && !started && handOver.mine() && !handOver.cancel() ? handOver.other() : null
+  if (back) await openOther(back).catch((err) => log(`hand-over: ${err}`))
+  exit()
+}
+
+function exit(): void {
   // Everything is saved. On a busy Mac app.exit() waits, sometimes for good, for Chromium's lowest-priority startup work.
   if (process.platform === 'darwin' && !BENCH) process.kill(process.pid, 'SIGKILL')
   app.exit(0)
+}
+
+const openOther = (to: string) => new Promise<void>((resolve, reject) => {
+  if (to.endsWith('.app')) return void execFile('/usr/bin/open', [to], (err) => (err ? reject(err) : resolve()))
+  spawn(to, { detached: true, stdio: 'ignore' }).once('error', reject).once('spawn', resolve).unref()
+})
+
+let switching = false
+async function switchApp(place: Place, waitMs?: number): Promise<ActionResult> {
+  if (quitting || switching || !handOver.other()) return { ok: false, error: 'missing' }
+  if (handOver.waiting()) {
+    await quit()
+    return { ok: true }
+  }
+  if (started) savePrefs({ place })
+  const from = win ? { ...win.getNormalBounds(), maximized: win.isMaximized() } : undefined
+  switching = true
+  if (!work) {
+    const settings = await query<{ exclusions: Exclusion[] }>({ q: 'privacy' }).catch(() => null)
+    const excluded = settings?.exclusions.map(({ match, value, label }) => ({ match, value, label }))
+    if (!excluded || !handOver.carry({ appearance: prefs.appearance, openAtLogin: opensAtLogin() === true, excluded })) {
+      switching = false
+      if (waitMs) { installState = { failed: 'failed' }; pushShell() }
+      return { ok: false, error: 'failed' }
+    }
+    const moved = await handOver.leave(from, openOther, waitMs, () => win?.hide())
+    if (quitting) return { ok: false, error: 'busy' }
+    if (moved) {
+      await prepareToQuit()
+      exit()
+    } else {
+      switching = false
+      installState = {}
+      handOver.discardCarry()
+      const cancelled = handOver.cancelled()
+      await handOver.arrive(false)
+      handOver.watch(() => void quit())
+      if (win) { win.show(); win.focus() }
+      else showToday()
+      pushShell()
+      if (waitMs && !cancelled) await dialog.showMessageBox({ type: 'error', message: 'Daylens Enterprise didn’t open.', detail: 'Try opening it from your applications.' })
+      return cancelled ? { ok: true } : { ok: false, error: 'missing' }
+    }
+    return { ok: true }
+  }
+  await prepareToQuit()
+  if (await handOver.leave(from, openOther, waitMs)) exit()
+  else {
+    // The other never came, so this one opens again.
+    reopen()
+  }
+  return { ok: true }
+}
+
+async function installEnterprise(place: Place): Promise<ActionResult> {
+  if (!enterprise || quitting || installState.step) return { ok: false, error: 'busy' }
+  const show = (next: typeof installState) => {
+    installState = next
+    pushShell()
+  }
+  const fail = (why: InstallFailure): ActionResult => {
+    show({ failed: why })
+    return { ok: false, error: why }
+  }
+  show({ step: { step: 'download', percent: 0 } })
+  const result = await enterprise.install((step) => show({ step }))
+  if ('failed' in result) {
+    if (result.failed !== 'cancelled') return fail(result.failed)
+    show({})
+    return { ok: false, error: 'cancelled' }
+  }
+  if (!handOver.found(result.app)) return fail('failed')
+  // A new app's first launch is checked by the system and can take a while.
+  return switchApp(place, 120_000)
+}
+
+function cancelEnterpriseInstall(): void {
+  if (installState.step) return enterprise?.cancel()
+  installState = {}
+  pushShell()
 }
 
 async function restartToUpdate(): Promise<void> {
@@ -783,7 +930,11 @@ app.on('before-quit', (e) => {
   void quit()
 })
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  if (!await handOver.arrive(app.isPackaged && openedAtLogin())) return app.exit(0)
+  if (quitting) return
+  arrived = true
+  handOver.watch(() => void quit())
   // Chromium can download a dictionary even when spelling is disabled in every window.
   session.defaultSession.setSpellCheckerLanguages([])
   nativeTheme.themeSource = prefs.appearance
@@ -796,7 +947,7 @@ app.whenReady().then(() => {
     return icon ? new Response(icon.bytes, { headers: { 'content-type': icon.type, 'access-control-allow-origin': '*', 'cache-control': work || url.host === 'site' ? 'no-store' : 'max-age=86400' } }) : new Response(null, { status: 404 })
   })
   ipcMain.handle('action', (_event, a: Action) => {
-    if (quitting || typeof a?.a !== 'string' || (work && !started && !a.a.startsWith('work_'))) return { ok: false, error: 'denied' }
+    if (quitting || typeof a?.a !== 'string' || (work && !started && !a.a.startsWith('work_') && a.a !== 'switch_app')) return { ok: false, error: 'denied' }
     // A firm's people sign in to the AI it picked, and set up no other.
     const signsIn = (a.a === 'ai_login' || a.a === 'ai_login_cancel') && !!prefs.firmAi && a.provider === prefs.firmAi
     if (work && ((a.a.startsWith('ai_') && !signsIn) || ['assistant_apps', 'assistant_connect', 'assistant_test', 'assistant_copy_setup'].includes(a.a))) return { ok: false, error: 'denied' }
@@ -829,6 +980,13 @@ app.whenReady().then(() => {
   }
 })
 
+async function beginWork(): Promise<boolean> {
+  if (handOver.waiting() && !await handOver.ready()) return false
+  if (quitting) return false
+  if (!started) startServices()
+  return true
+}
+
 function startRecording(): void {
   capture.start()
   // In a firm's Daylens no AI writes the hours.
@@ -859,7 +1017,9 @@ function signedIn(member: WorkMember, from?: number, saved = false): void {
   paint()
   watchUpdates()
   // Pressing Start Daylens holds even if the app closed before setup was finished.
-  if (agreed) startServices()
+  if (agreed) void beginWork().then((ok) => {
+    if (!ok && !quitting) void dialog.showMessageBox({ type: 'error', message: 'Daylens couldn’t start recording.', detail: 'Open Daylens Enterprise again to try again.' })
+  })
   if (prefs.onboarded) return
   if (win) pushShell()
   else win = createWindow()
@@ -889,6 +1049,7 @@ function startServices(): void {
     aiUnavailable(provider, reason, revision)
     reportOnline('AiFailed', reason)
   })
+  capture.on('carry_failed', () => void dialog.showMessageBox({ type: 'warning', message: 'Daylens is paused.', detail: 'Your excluded apps and sites couldn’t be brought over from personal Daylens. Add them under Never record in Settings, then resume.' }))
   capture.on('privacy_import_failed', async () => {
     const { response } = await dialog.showMessageBox({
       type: 'warning', message: 'Recording is off.', detail: REVIEW_EXCLUSIONS,

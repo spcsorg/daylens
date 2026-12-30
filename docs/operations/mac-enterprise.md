@@ -1,6 +1,6 @@
 # Daylens Enterprise on a Mac
 
-Daylens Enterprise is its own app beside [personal Daylens](../../README.md): `Daylens Enterprise.app`, with app ID `com.daylens.enterprise` and its own menu bar icon in `build/enterprise/`. Both use the icon in `build/`. The two can run at the same time.
+Daylens Enterprise is its own app beside [personal Daylens](../../README.md): `Daylens Enterprise.app`, with app ID `com.daylens.enterprise` and its own menu bar icon in `build/enterprise/`. Both use the icon in `build/`. Only one records at a time, and [each keeps its own record](../system-design.md#personal-and-enterprise-on-one-computer).
 
 | | Personal | Enterprise |
 |---|---|---|

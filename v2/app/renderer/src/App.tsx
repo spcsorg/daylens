@@ -1,7 +1,7 @@
 // The app shell: the sidebar, the screen beside it and Search over both. Each screen owns its folder under screens/.
 import type { PageUnit } from '../../shared/page.ts'
 import type { FirmPage as FirmPlace } from '../../shared/firm.ts'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { act, bridge, query, useQuery, useShell } from './lib/api.ts'
 import { useFirmPages } from './lib/firm.ts'
 import { addDays, dateKey } from './lib/format.ts'
@@ -15,8 +15,10 @@ import { MyTimesheet } from './screens/firm/MyTimesheet.tsx'
 import type { FirmNav } from './screens/firm/parts.tsx'
 import { People } from './screens/firm/People.tsx'
 import { Reports } from './screens/firm/Reports.tsx'
+import { sending } from './screens/firm/week.ts'
 import { Onboarding } from './screens/onboarding/Onboarding.tsx'
 import { PersonalStart } from './screens/onboarding/PersonalStart.tsx'
+import { InstallEnterprise } from './screens/search/InstallEnterprise.tsx'
 import { SearchOverlay } from './screens/search/Search.tsx'
 import { opensSearch } from './screens/search/shortcut.ts'
 import { Settings, type SettingsTab } from './screens/settings/Settings.tsx'
@@ -24,8 +26,9 @@ import { ShareNotice } from './screens/settings/ShareUsage.tsx'
 import { forgetDeleted } from './screens/today/corrections.ts'
 import { Today, type TodayNav } from './screens/today/Today.tsx'
 import { Account } from './shell/Account.tsx'
-import { isFirmScreen, Sidebar, type Screen } from './shell/Sidebar.tsx'
+import { isFirmScreen, isScreen, Sidebar, type Screen } from './shell/Sidebar.tsx'
 import { Topbar, TopbarSlot } from './shell/Topbar.tsx'
+import { Button } from './ui/controls.tsx'
 import { ToastHost, useToast } from './ui/overlays.tsx'
 
 // Daylens Enterprise is its own build, whose first shell state says who is signed in: nothing is asked for before it.
@@ -60,12 +63,12 @@ function Shell() {
   }, [screen])
   const [finished, setFinished] = useState(false)
   const work = shell?.workAccount
-  const loading = ENTERPRISE && !shell
+  const loading = (ENTERPRISE && !shell) || !!shell?.connecting
   // Nothing can be asked for or opened until the person has pressed Start Daylens and finished setup.
   const signedOut = !!work && (!work.member || !shell.onboarded)
   const [todayNav, setTodayNav] = useState<TodayNav>({ date: dateKey(new Date()), scope: 'day', openHour: null })
   const [firmNav, setFirmNav] = useState<Partial<Record<Screen, FirmNav>>>({})
-  const { pages, chat: firmChat, ai: firmAi, firm } = useFirmPages(signedOut ? undefined : work?.member?.memberId)
+  const { pages, chat: firmChat, ai: firmAi, firm } = useFirmPages(loading || signedOut ? undefined : work?.member?.memberId)
   // A firm's Daylens has Chat once the firm has picked an AI or its server can answer.
   const chats = !work || !!firmAi || firmChat
   // Search asks without opening Chat first.
@@ -78,6 +81,15 @@ function Shell() {
     if (gone) setScreen('today')
   }, [gone])
   const [appsNav, setAppsNav] = useState<AppsNav>({ date: dateKey(new Date()), scope: 'day', app: null })
+  const place = signedOut ? undefined : shell?.place
+  const back = useRef(false)
+  // Coming back from the other Daylens on this computer, to where they were.
+  useLayoutEffect(() => {
+    if (!place || back.current) return
+    back.current = true
+    if (isScreen(place.screen)) setScreen(place.screen)
+    setTodayNav({ date: place.date, scope: place.scope as TodayNav['scope'], openHour: null })
+  }, [place])
   const { data: rec } = useQuery(loading || signedOut ? null : { q: 'recording' }, { live: true })
   const toast = useToast()
   const benchRan = useRef(false)
@@ -148,7 +160,25 @@ function Shell() {
     void runBench({ setScreen, setTodayNav })
   }, [shell?.bench])
 
-  if (!shell) return <div className="window" />
+  const switchApp = async () => {
+    if (sending()) return toast({ text: 'Your timesheet is still being saved. Try again in a moment.', error: true })
+    const r = await act({ a: 'switch_app', place: { screen, date: todayNav.date, scope: todayNav.scope } }).catch(() => null)
+    if (!r?.ok) toast({ text: 'The other Daylens couldn’t be opened.', error: true })
+  }
+  const [installing, setInstalling] = useState(false)
+  const install = shell?.enterprise_install
+  const installEnterprise = () => void act({ a: 'install_enterprise', place: { screen, date: todayNav.date, scope: todayNav.scope } }).then((r) => {
+    if (r.ok || r.error === 'missing') setInstalling(false)
+  }).catch(() => toast({ text: 'Daylens Enterprise didn’t open.', error: true }))
+  const toOther = shell?.other_app ? () => { setSearch(false); void switchApp() } : install?.offered ? () => (setSearch(false), setInstalling(true)) : undefined
+  // The way back from the firm's sign-in, for someone who hasn't signed in.
+  const leave = work && toOther && (
+    <Button kind="quiet" className="back-to-personal" onClick={toOther}>
+      Open personal Daylens
+    </Button>
+  )
+
+  if (!shell || loading) return <div className="window" />
   if ((work && !work.member) || (!shell.onboarded && !shell.bench && !finished)) {
     const steps = <Onboarding shell={shell} onDone={() => setFinished(true)} />
     return (
@@ -156,6 +186,7 @@ function Shell() {
         <main className="main">
           {ENTERPRISE || work ? steps : <PersonalStart>{steps}</PersonalStart>}
         </main>
+        {!work?.member && leave}
       </div>
     )
   }
@@ -198,7 +229,7 @@ function Shell() {
       <Topbar collapsed={railCollapsed} onToggle={() => collapseRail(!railCollapsed)} onSearch={() => setSearch(true)} slot={setNavSlot} />
       <TopbarSlot value={navSlot}>
         <div className="shell-body">
-          <Sidebar screen={screen} onScreen={go} paused={!!rec?.pause} collapsed={railCollapsed} chat={chats} firm={pages} approvals={firm?.waiting ?? 0} account={work?.member && <Account member={work.member} current={screen === 'settings'} onSettings={openSettings} />} />
+          <Sidebar screen={screen} onScreen={go} paused={!!rec?.pause} collapsed={railCollapsed} chat={chats} firm={pages} approvals={firm?.waiting ?? 0} account={work?.member && <Account member={work.member} current={screen === 'settings'} onSettings={openSettings} onSwitch={toOther} />} />
           <div className="sheet">
             <main className="main">
               {screen === 'today' && <Today nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onAsk={chats ? askInChat : undefined} onMark={onMark} />}
@@ -214,7 +245,10 @@ function Shell() {
           </div>
         </div>
       </TopbarSlot>
-      {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} onOpenDate={openDate} chat={chats ? { show: () => setScreen('chat'), ask: askInChat } : undefined} />}
+      {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} onOpenDate={openDate} chat={chats ? { show: () => setScreen('chat'), ask: askInChat } : undefined} other={toOther && { word: work ? 'personal' : 'enterprise', open: toOther }} />}
+      {install && (installing || install.step) && (
+        <InstallEnterprise install={install} onInstall={installEnterprise} onClose={() => (setInstalling(false), void act({ a: 'cancel_enterprise_install' }))} />
+      )}
       <AssistantRequests />
       {!shell.bench && <ShareNotice shell={shell} />}
     </div>
