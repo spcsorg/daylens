@@ -3,10 +3,10 @@ import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import { loadAssignments, loadOrg } from "../db/store";
 import { same, teamInUse } from "../domain/lists";
-import { SETUP_STEPS, type AccessLevel, type Client, type SetupStep, type Tables } from "../domain/model";
+import { SETUP_STEPS, type AccessLevel, type Client, type Member, type Org, type SetupStep, type Tables } from "../domain/model";
 import { roleNameOf, roleOf, type GivenRole } from "../domain/roles";
 import { dashboardAccess, type Access, type Session } from "./access";
-import { localDate } from "../domain/time";
+import { addDays, isoWeekday, localDate } from "../domain/time";
 import { addClient, addProject as insertProject, asEditor, asWriter, audit, changeClient, createProject, putTeamsOn, validDate, ValidationError } from "./catalog";
 import { inviteMember } from "./invite";
 import { requireOwner, setAccess, updateMember } from "./settings";
@@ -85,6 +85,8 @@ export function setup(t: Tables, session: Session) {
       /** The teams whose weeks they approve because they see everything there. */
       leads: m.role === "admin" && m.canApprove ? t.accessGrants.flatMap((g) => (g.memberId === m.id && g.level === "everything" && g.teamId ? [g.teamId] : [])) : [],
     })).sort(byName),
+    /** Whoever couldn't fill in a week on the first day. */
+    withoutProject: withoutProject(t, org.id, firstWorkDay(org)).map((m) => ({ name: m.name, email: m.email.trim().toLowerCase() })),
     checksAccess: othersSee(t),
     /** Whoever sees others' hours because the owner said so, and what they see. */
     seers: active.filter((m) => m.role === "admin").map((m) => ({ id: m.id, name: m.name, role: roleOf(t, m), roleName: roleNameOf(t, m), ...levelsOf(t, m.id) })).sort(byName),
@@ -277,16 +279,61 @@ async function fillGaps(tx: Tx, t: Tables, access: Access) {
     if (!t.projects.some((p) => p.clientId === c.id && !p.archivedAt)) await project(c.id, DEFAULT_PROJECT, `${c.code} work`, c.billable);
     await putTeamsOn(tx, t, access, c);
   }
-  if (t.clients.some((c) => isOwnWork(t, c))) return;
+  if (t.clients.some((c) => isOwnWork(t, c))) return openOwnWork(tx, t, access);
   const name = `${org.shortName}’s own work`;
-  const [{ id }] = (await tx.insert(s.clients).values({ orgId, name, code: freeCode(`${org.shortName.slice(0, 20)} own`, codes(t.clients)), billable: false, aliases: [], domains: [], emailDomains: [] }).returning({ id: s.clients.id })) as [{ id: string }];
+  const code = freeCode(`${org.shortName.slice(0, 20)} own`, codes(t.clients));
+  const [{ id }] = (await tx.insert(s.clients).values({ orgId, name, code, billable: false, aliases: [], domains: [], emailDomains: [] }).returning({ id: s.clients.id })) as [{ id: string }];
   await audit(tx, access, "client.created", `client:${id}`);
   const projectId = await project(id, name, `${org.shortName.slice(0, 20)} own`, false);
   for (const team of t.teams.filter((x) => !x.leadId)) {
     await tx.insert(s.assignments).values({ orgId, projectId, teamId: team.id });
     await audit(tx, access, "assignment.created", `project:${projectId}/team:${team.id}`);
   }
+  t.clients.push({ id, orgId, name, code, billable: false, aliases: [], domains: [], emailDomains: [] });
+  await openOwnWork(tx, t, access);
 }
+
+const teamless = (t: Tables, m: Member) => !t.teamMembers.some((r) => r.memberId === m.id);
+
+/** The firm's own work is for everyone, so whoever is in no team goes on it by name. Someone taken off it stays off. */
+async function openOwnWork(tx: Tx, t: Tables, access: Access) {
+  const orgId = access.org.id;
+  const people = t.members.filter((m) => m.orgId === orgId && m.status === "active" && teamless(t, m));
+  const open = t.projects.filter((p) => !p.archivedAt && t.clients.some((c) => c.id === p.clientId && !c.archivedAt && !c.private && isOwnWork(t, c)));
+  if (!people.length || !open.length) return;
+  const { rows } = await tx.execute<{ target: string }>(sql`select target from audit_log where org_id = ${orgId} and action = 'assignment.removed'`);
+  const removed = new Set(rows.map((r) => r.target));
+  for (const p of open) for (const m of people) {
+    const target = `project:${p.id}/member:${m.id}`;
+    if (removed.has(target) || t.assignments.some((a) => a.projectId === p.id && a.memberId === m.id)) continue;
+    await tx.insert(s.assignments).values({ orgId, projectId: p.id, memberId: m.id });
+    await audit(tx, access, "assignment.created", target);
+  }
+}
+
+/** The same once a list of people has been added after the firm's own work. */
+export function openOwnWorkToAll(session: Session, db: Db = appDb()) {
+  return asWriter(session, db, async (tx, t, access) => {
+    requireOwner(access);
+    await loadAssignments(tx, t, access.org.id);
+    await openOwnWork(tx, t, access);
+  }, "clients");
+}
+
+/** Who couldn't add a line to their timesheet on this day, because no open project has them on it. Needs loadAssignments first. */
+export function withoutProject(t: Tables, orgId: string, day: string) {
+  const open = new Set(t.projects.filter((p) => p.orgId === orgId && !p.archivedAt && t.clients.some((c) => c.id === p.clientId && !c.archivedAt)).map((p) => p.id));
+  const now = t.assignments.filter((a) => open.has(a.projectId) && (!a.startsAt || a.startsAt <= day) && (!a.endsAt || a.endsAt >= day));
+  return t.members.filter((m) => m.orgId === orgId && m.status === "active" && !now.some((a) => a.memberId === m.id || t.teamMembers.some((r) => r.memberId === m.id && r.teamId === a.teamId)));
+}
+/** The day people start, or the next one the firm works. */
+function firstWorkDay({ policy, setup }: Org) {
+  let day = localDate(Date.now(), policy.timeZone);
+  if (setup?.firstDay && setup.firstDay > day) return setup.firstDay;
+  do day = addDays(day, 1); while (policy.workingDays.length && !policy.workingDays.includes(isoWeekday(day)));
+  return day;
+}
+const NO_PROJECT = (names: string[]) => `${names.join(", ")} ${names.length === 1 ? "has" : "have"} no project for their timesheet. Add one in Clients.`;
 
 async function markDone(tx: Tx, access: Access, step: SetupStep) {
   if (access.org.setup?.done.includes(step)) return;
@@ -297,6 +344,14 @@ export function finishStep(session: Session, step: SetupStep, db: Db = appDb()) 
   return asWriter(session, db, async (tx, t, access) => {
     requireOwner(access);
     if (step === "clients") await fillGaps(tx, t, access);
+    if (step === "share") {
+      await loadAssignments(tx, t, access.org.id);
+      await openOwnWork(tx, t, access);
+      t.assignments = [];
+      await loadAssignments(tx, t, access.org.id);
+      const left = withoutProject(t, access.org.id, firstWorkDay(access.org));
+      if (left.length) throw new ValidationError({ form: NO_PROJECT(left.map((m) => m.name)) });
+    }
     await markDone(tx, access, step);
     // With nobody but the owner seeing anyone's hours, there's nothing to check about who sees whom.
     if (step === "people" && !othersSee(t)) await markDone(tx, access, "access");
@@ -370,6 +425,13 @@ export function markSetUp(db: Db, name: string, { apply = false } = {}) {
     if (rows.length !== 1) throw new ValidationError({ name: rows.length ? `${rows.length} firms are named “${name}”. Rename one first.` : `No firm is named “${name}”.` });
     const { id, done } = rows[0]!;
     const left = SETUP_STEPS.filter((x) => !done.includes(x));
+    if (left.length) {
+      const { rows: idle } = await tx.execute<{ name: string }>(sql`select m.name from members m where m.org_id = ${id} and m.status = 'active' and not m.support and not exists (
+        select 1 from assignments a join projects p on p.id = a.project_id join clients c on c.id = p.client_id
+        where a.org_id = m.org_id and p.archived_at is null and c.archived_at is null and (a.ends_at is null or a.ends_at >= current_date)
+          and (a.member_id = m.id or a.team_id in (select r.team_id from team_members r where r.member_id = m.id))) order by m.name`);
+      if (idle.length) throw new ValidationError({ people: NO_PROJECT(idle.map((m) => m.name)) });
+    }
     if (apply && left.length) {
       await tx.update(s.orgs).set({ setup: sql`jsonb_set(${s.orgs.setup}, '{done}', ${JSON.stringify(SETUP_STEPS)}::jsonb)` }).where(eq(s.orgs.id, id));
       await tx.insert(s.auditLog).values({ orgId: id, action: "org.set_up", target: `org:${id}`, detail: left.join(", ") });

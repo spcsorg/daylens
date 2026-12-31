@@ -89,6 +89,10 @@ List each project under its client. In `projectAssignments`, match that client a
 
 The check rejects reporting loops, missing references and duplicate assignments. Reruns skip deactivated people, archived work and previously removed assignments. A conflicting manager stops the import. Migrate an older database before checking an existing firm.
 
+A firm needs one client for its own work, so everyone has somewhere to put hours that aren't a client's: `{ "name": "Larchmont", "billable": false, "projects": ["Internal"] }`. With no `departments` it's for the whole firm. The check says the firm isn't ready while anyone has no project; add `--who` to see their names.
+
+A director can run more than one department: `"department": "Audit", "alsoDirects": ["Tax"]`.
+
 A role is `staff` (the default), `approver`, `director`, `admin` or `hr`. A director needs a department. `chat` is what firm Chat may cost in US dollars a month; leave it out to keep Chat off. A client can also be `"private": true` or `"billable": false`.
 
 ```sh
