@@ -24,10 +24,11 @@ test('an update says what’s new once, waits for Later, and is in Settings unti
     await expect(dialog).toHaveCount(0)
     await window.keyboard.press('Escape')
     // The app says how it is whenever the recorder changes, and from source that has no update in it.
-    await expect.poll(async () => {
+    const comes = () => expect.poll(async () => {
       if (!await dialog.count()) await update(d, ready)
       return dialog.count()
     }, { intervals: [1500] }).toBe(1)
+    await comes()
     await expect(dialog.getByRole('listitem')).toHaveText(ready.notes)
     await expect(dialog.getByRole('button', { name: 'Later' })).toBeFocused()
     // Tab goes round the two buttons and never behind them.
@@ -39,6 +40,13 @@ test('an update says what’s new once, waits for Later, and is in Settings unti
       await window.emulateMedia({ colorScheme })
       await window.screenshot({ path: info.outputPath(`update-${colorScheme}.png`), animations: 'disabled' })
     }
+    // Search opens over it, takes the keys, and leaves it as it was.
+    await openSearch(d)
+    await window.keyboard.type('invoice')
+    await expect(window.getByRole('textbox', { name: 'Search everything you saw' })).toHaveValue('invoice')
+    await window.keyboard.press('Escape')
+    await expect(window.getByRole('dialog', { name: 'Search' })).toHaveCount(0)
+    await comes()
     await dialog.getByRole('button', { name: 'Later' }).click()
     await expect(dialog).toHaveCount(0)
     await window.reload()

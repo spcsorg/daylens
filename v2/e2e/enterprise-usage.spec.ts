@@ -44,6 +44,7 @@ test('signing in, the first hour and a failure are counted, once, with nothing o
     if (live) await d.window.waitForTimeout(8_000)
     await d.app.close()
 
+    // An older copy left no word of its install.
     d = await open(d.world)
     await fakeServices(d)
     await keep(d)

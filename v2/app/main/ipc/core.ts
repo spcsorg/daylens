@@ -42,7 +42,7 @@ export const core: ActionHandlers<CoreAction> = {
   report_problem: async () => {
     const system = `${{ win32: 'Windows', darwin: 'macOS' }[process.platform as string] ?? 'Linux'} ${process.getSystemVersion()}`
     const about = `${app.name} ${versionName(app.getVersion())}, ${system}`
-    await shell.openExternal(`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('A problem in Daylens')}&body=${encodeURIComponent(`\n\n\n${about}`)}`).catch(() => {})
+    await shell.openExternal(`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('A problem in Daylens')}&body=${encodeURIComponent(`\n\n\n${about}`)}`)
     return { ok: true }
   },
   open_app: async (ctx, a) => {

@@ -1,5 +1,6 @@
 import { CLAUDE_FIRST } from '../../../../shared/firm.ts'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import type { PageUnit } from '../../../../shared/page.ts'
 import type { FoundHour, FoundItem, SearchResults, SearchTime } from '../../../../shared/search.ts'
 import { siteName } from '../../../../shared/sites.ts'
@@ -273,7 +274,8 @@ export function SearchOverlay({ onClose, onOpenHour, onOpenDate, chat, other }: 
     return <SearchResult key={r.key} icon={icon} title={name} meta={sub} end={end} {...pick} onClick={() => void open(r)} />
   }
 
-  return (
+  // Beside the page: a dialog may be holding that still.
+  return createPortal(
     <div className={`scrim search-scrim${closing ? ' closing' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div className="search-panel" role="dialog" aria-modal="true" aria-label="Search" onKeyDown={onPanelKey}>
         <div className="search-field">
@@ -365,6 +367,7 @@ export function SearchOverlay({ onClose, onOpenHour, onOpenDate, chat, other }: 
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

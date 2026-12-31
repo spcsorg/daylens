@@ -68,7 +68,14 @@ export function GeneralTab({ shell }: { shell: ShellState | null }) {
       </Section>
       <Section title="Help">
         <Row label="Something wrong?" detail={`Write to ${CONTACT_EMAIL}`}>
-          <Button onClick={() => void act({ a: 'report_problem' })}>Report a problem</Button>
+          <Button
+            onClick={async () => {
+              const r = await act({ a: 'report_problem' })
+              if (!r.ok) toast({ text: `Couldn’t open your email app. Write to ${CONTACT_EMAIL}`, error: true })
+            }}
+          >
+            Report a problem
+          </Button>
         </Row>
       </Section>
     </>

@@ -1078,11 +1078,13 @@ app.whenReady().then(async () => {
     }
     reportWork = crashReporter(auth.sentryDsn, app.getVersion())
     watchFailures(reportWork)
-    void countInstall()
     // Their day is on this computer, so it opens and records at once, and the server is asked behind it.
     const known = auth.saved()
-    if (known) signedIn(known, undefined, true)
-    else work.error = ['removed', 'denied'].find((reason) => process.argv.includes(ENDED + reason))
+    if (known) {
+      signedIn(known, undefined, true)
+      hadBefore()
+    } else void countInstall()
+    if (!known) work.error = ['removed', 'denied'].find((reason) => process.argv.includes(ENDED + reason))
     if (interactive && !win) win = createWindow()
     void resumeWork()
   } else {
@@ -1152,15 +1154,26 @@ async function watchFirstHour(): Promise<void> {
   else if (await auth?.track('first_hour_recorded')) savePrefs({ firstHour: true })
 }
 
-/** Once on this computer, before anyone has signed in. */
-async function countInstall(): Promise<void> {
-  const counted = path.join(app.getPath('userData'), 'installed')
-  if (!auth?.analytics || existsSync(counted) || !await auth.track('installed')) return
+const installCounted = () => path.join(app.getPath('userData'), 'installed')
+
+function rememberInstall(): void {
   try {
-    writeFileSync(counted, '')
+    writeFileSync(installCounted(), '')
   } catch (err) {
     log(`Remembering the install failed: ${err}`)
   }
+}
+
+/** Once on this computer, before anyone has signed in. */
+async function countInstall(): Promise<void> {
+  if (auth?.analytics && !existsSync(installCounted()) && await auth.track('installed')) rememberInstall()
+}
+
+/** Someone signed in since before installs were counted isn't a new one, and had their first hour long ago. */
+function hadBefore(): void {
+  if (existsSync(installCounted())) return
+  rememberInstall()
+  savePrefs({ firstHour: true })
 }
 
 function watchUpdates(): void {

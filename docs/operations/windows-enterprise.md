@@ -57,10 +57,10 @@ Installers made before 27 December 2026 have no updater. Install the current one
 
 | What someone says | What it is | What to do |
 |---|---|---|
-| “Windows protected your PC”, with no Run anyway | Smart App Control is on. It refuses unsigned apps, and can’t allow one | Nothing in Daylens gets past it. Turn it off in Windows Security › App & browser control, which the firm’s IT decides, or wait for a signed installer |
+| Windows blocked it, with no Run anyway | Smart App Control is on, or the firm’s own policy allows only known apps. Neither can let one unsigned app through from that box | The firm’s IT decides: turn Smart App Control off in Windows Security › App & browser control, allow the installer by its SHA-256 in the policy, or wait for a signed installer. Try it on one of the firm’s laptops first |
 | The antivirus removed or held Daylens | An unsigned app that watches the window in front | Allow the installer by its SHA-256 and the folder `%LOCALAPPDATA%\Programs\daylens-enterprise` |
 | “It asks for an administrator” | Not Daylens: it installs for one person | Check that they opened the file from `/start` |
-| “Daylens can’t save what it records” | The disk is full. A little waits in memory, then is lost | Free some space. The message goes by itself |
+| “Daylens can’t save what it records” | Usually the disk is full. A little waits in memory, then is lost | Free some space. The message goes by itself |
 | Hours missing after lunch or overnight | Asleep, locked or away isn’t work | Add an entry in My timesheet |
 | “Offline” in Settings › Account | No way to the dashboard | Work is kept and sent later. A firewall must allow the dashboard, Clerk and the installer bucket over HTTPS |
 | A new laptop | The record stays on the old one | Install from `/start` and sign in. Weeks already sent, and work already matched to clients, are on the dashboard |

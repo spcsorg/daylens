@@ -136,7 +136,7 @@ export function StatusNotice({ shell, rec }: { shell: ShellState | null; rec: Re
     const text = shell?.capture_error === 'another_writer' ? 'Another copy of Daylens is recording, so this one isn’t.' : since ? `Daylens stopped recording at ${clock(since)}.` : 'Daylens stopped recording.'
     return <Notice kind="problem" text={text} action="Restart" request={{ a: 'restart_capture' }} />
   }
-  if (shell?.not_saving) return <Notice kind="problem" text="Daylens can’t save what it records. Free up some space on this computer." />
+  if (shell?.not_saving) return <Notice kind="problem" text="Daylens can’t save what it records. If this computer’s disk is full, free up some space." />
   if (seesNoWindows(shell))
     return shell?.wayland_addon?.on === false ? <Notice kind="problem" text={noWindowsText(shell)} action="Turn on" request={{ a: 'wayland_addon', on: true }} /> : <Notice kind="problem" text={noWindowsText(shell)} />
   // Allow starts the recorder again, and what is left to do stays up meanwhile.

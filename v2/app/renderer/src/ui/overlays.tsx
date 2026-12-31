@@ -21,21 +21,26 @@ let dialogs = 0
 export function Dialog({ children, onClose, label }: { children: ReactNode; onClose: () => void; label: string }) {
   // One opened from Search sits over it, and gives the focus back to it; one Search was opened over stays under.
   useDimmed()
+  const box = useRef<HTMLDivElement>(null)
   const [over] = useState(() => !!document.querySelector('.search-scrim'))
   const [before] = useState(() => document.activeElement as HTMLElement | null)
   // Tab stays in the dialog, and whatever opened it has the focus again afterwards.
   useEffect(() => {
     const page = document.getElementById('root')!
+    const search = document.querySelector<HTMLElement>('.search-scrim')
     dialogs++
     page.inert = true
+    if (search) search.inert = true
     return () => {
+      if (search) search.inert = false
       page.inert = --dialogs > 0
       if (!page.inert && before?.isConnected) before.focus()
     }
   }, [before])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      // With Search or another dialog opened over it, the key is theirs.
+      if (e.key === 'Escape' && [...document.querySelectorAll('[aria-modal="true"]')].at(-1) === box.current) onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -43,7 +48,7 @@ export function Dialog({ children, onClose, label }: { children: ReactNode; onCl
   // At the top level: inside a moved or animated card the scrim would cover only the card.
   return createPortal(
     <div className="scrim" data-over={over || undefined} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog" role="dialog" aria-modal="true" aria-label={label}>
+      <div ref={box} className="dialog" role="dialog" aria-modal="true" aria-label={label}>
         {children}
       </div>
     </div>,
@@ -120,7 +125,8 @@ export function ToastHost({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={show}>
       {children}
-      {toast && (
+      {/* Beside the page, so its Undo still works while a dialog holds the page still. */}
+      {toast && createPortal(
         <div key={toast.n} ref={box} className={`toast${toast.error ? ' error' : ''}${toast.rises ? ' risen' : ''}`} role="status">
           <Icon name={toast.error ? 'alert' : 'check'} />
           {toast.text}
@@ -136,7 +142,8 @@ export function ToastHost({ children }: { children: ReactNode }) {
               {toast.action.label}
             </button>
           )}
-        </div>
+        </div>,
+        document.body,
       )}
     </ToastContext.Provider>
   )
