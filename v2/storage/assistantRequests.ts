@@ -14,7 +14,7 @@ export type RequestChange =
   | { kind: 'resume' }
   | { kind: 'exclude'; match: 'app_id' | 'site'; value: string; label: string }
   | { kind: 'unexclude'; match: 'app_id' | 'site'; value: string; label: string }
-  | { kind: 'correct'; hour_id: number; hour_start_wall_ms: number; title?: string; summary?: string }
+  | { kind: 'correct'; hour_id: number | null; hour_start_wall_ms: number; title?: string; summary?: string }
   | { kind: 'delete'; what: { kind: 'last'; ms: number } | { kind: 'range'; from_wall_ms: number; to_wall_ms: number } | { kind: 'app'; app_id: string; label: string; from_wall_ms?: number; to_wall_ms?: number } | { kind: 'site'; site: string; from_wall_ms?: number; to_wall_ms?: number } | { kind: 'everything' } }
   | { kind: 'retention'; days: number | null }
 

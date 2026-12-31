@@ -4,6 +4,7 @@ import { clients as clientRows, orgs } from "../db/schema";
 import { emptyTables, loadOrg, loadRollups, splitClientTime } from "../db/store";
 import type { Org } from "../domain/model";
 import { addDays, datesBetween, isoWeekday, localDate, mondayOf } from "../domain/time";
+import { roundHours } from "../format";
 import { pages } from "../pages";
 import { getMe, getReviewer, getTimesheetReview, getTimesheets } from ".";
 import { AccessError, membersInScope, requireAdmin, type Session } from "./access";
@@ -26,7 +27,7 @@ export type WorkTool = {
 };
 
 const MOST_DAYS = 62;
-const hours = (seconds: number) => Math.round(seconds / 36) / 100;
+const hours = roundHours;
 const lower = (s: string) => s.trim().toLowerCase();
 const WEEK = { type: "string", format: "date", description: "Any day of the week, YYYY-MM-DD. Leave it out for this week" };
 const FROM = { type: "string", format: "date", description: "First day, YYYY-MM-DD" };

@@ -34,10 +34,8 @@ function steps(c: RequestChange): (Action | Record<string, unknown>)[] {
     case 'retention':
       return [{ a: 'retention', days: c.days }]
     case 'correct':
-      return [
-        ...(c.title !== undefined ? [{ op: 'correct', hour_id: c.hour_id, field: 'title', text: c.title }] : []),
-        ...(c.summary !== undefined ? [{ op: 'correct', hour_id: c.hour_id, field: 'summary', text: c.summary }] : []),
-      ]
+      // One edit, as the person's own is, so Undo edit takes all of it back.
+      return [{ op: 'edit_hour', start_ms: c.hour_start_wall_ms, ...(c.title !== undefined && { title: c.title }), ...(c.summary !== undefined && { summary: c.summary }) }]
   }
 }
 
