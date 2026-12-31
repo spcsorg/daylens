@@ -266,7 +266,10 @@ function checkEarlierRecord(): void {
 
 test('an update downloads by itself and is in place after Quit, or at once from Restart to Update', async ({}, info) => {
   const next = readdirSync(NEXT!).find((f) => f.endsWith('-win-x64.exe'))!
+  // Beta 3 asked in a box of Windows' own; later ones ask in their window.
+  const inWindow = !versionOf(INSTALLER!).endsWith('-beta.3')
   const served: string[] = []
+  const ranges: string[] = []
   let interrupt = true
   let interrupted = false
   const server = createServer((q, r) => {
@@ -278,8 +281,11 @@ test('an update downloads by itself and is in place after Quit, or at once from 
       createReadStream(file, { end: 32767 }).pipe(r).on('finish', () => { interrupted = true })
       return
     }
-    r.writeHead(200, { 'content-length': statSync(file).size })
-    createReadStream(file).pipe(r).on('finish', () => served.push(name))
+    const size = statSync(file).size
+    const from = Number(/^bytes=(\d+)-$/.exec(q.headers.range ?? '')?.[1] ?? 0)
+    if (from) ranges.push(name)
+    r.writeHead(from ? 206 : 200, { 'content-length': size - from, ...(from && { 'content-range': `bytes ${from}-${size - 1}/${size}` }) })
+    createReadStream(file, { start: from }).pipe(r).on('finish', () => served.push(name))
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const feed = () => {
@@ -289,6 +295,12 @@ test('an update downloads by itself and is in place after Quit, or at once from 
   }
   const versions = () => state().installed.map((i) => i.version)
   const choose = async (button: string) => {
+    if (inWindow) {
+      const dialog = browser!.contexts()[0]!.pages()[0]!.getByRole('dialog', { name: /is ready$/ })
+      await expect(dialog).toBeVisible({ timeout: 120_000 })
+      shot(info, `update-${button}`)
+      return dialog.getByRole('button', { name: button, exact: true }).click()
+    }
     await expect.poll(() => desk<boolean>('update'), { timeout: 120_000 }).toBe(true)
     shot(info, `update-${button}`)
     expect(desk('update', button)).toBe(true)
@@ -311,6 +323,7 @@ test('an update downloads by itself and is in place after Quit, or at once from 
     await reopened()
     await expect.poll(() => served, { timeout: 120_000 }).toContain(next)
     await choose('Later')
+    if (inWindow) expect(ranges, 'what had arrived isn’t fetched again').toContain(next)
     await quit()
     await expect.poll(versions, { timeout: 120_000 }).toEqual([versionOf(next)])
     await expect.poll(() => existsSync(EXE)).toBe(true)
@@ -324,8 +337,14 @@ test('an update downloads by itself and is in place after Quit, or at once from 
     expect(spawnSync(INSTALLER!, ['/S']).status).toBe(0)
     expect(versions()).toEqual([versionOf(INSTALLER!)])
     feed()
-    await reopened()
-    await choose('Restart to Update')
+    const again = await reopened()
+    if (inWindow) {
+      // Said once already, so now it waits in Settings.
+      await screen(again, 'Settings')
+      await again.getByRole('tab', { name: 'General' }).click()
+      await again.getByRole('button', { name: 'Update…' }).click({ timeout: 120_000 })
+      await choose('Restart to update')
+    } else await choose('Restart to Update')
     await browser?.close()
     await expect.poll(versions, { timeout: 120_000 }).toEqual([versionOf(next)])
     await expect.poll(() => state().windows, { timeout: 60_000 }).toContain('Daylens')
@@ -343,7 +362,7 @@ test('an update downloads by itself and is in place after Quit, or at once from 
     expect(state().windows).toEqual([])
     expect(desk('update')).toBe(false)
     await tray('Open Today')
-    await choose('Later')
+    if (!inWindow) await choose('Later')
     const opened = await attach()
     await shows(opened.getByRole('main'), ['Wrote up the menu tasting'])
     expect(state().run).toBe(`"${EXE}" --at-login`)
