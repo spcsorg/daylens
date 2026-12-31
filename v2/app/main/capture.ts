@@ -136,8 +136,11 @@ export class Capture extends EventEmitter {
       this.deletions.get(msg.id)?.(String(msg.state))
       if (msg.state !== 'done') this.deletions.delete(msg.id)
     } else if (msg.op === 'helper_status') {
+      const stopped = this.helper.running && !msg.running && !this.stopping
       this.helper = { running: Boolean(msg.running), accessibility: (msg.accessibility as string) ?? null, titles: (msg.titles as string) ?? null, windows: typeof msg.windows === 'boolean' ? msg.windows : null }
       this.emit('helper')
+      // Stopped by a restart Daylens asked for, it hasn't failed.
+      if (stopped) this.emit('helper_stopped')
     } else if (msg.op === 'activity') {
       this.emit('activity')
     } else if (msg.op === 'capture_health') {

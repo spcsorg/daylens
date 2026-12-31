@@ -7,7 +7,7 @@ import { beforeEach, test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 
 const STOP_MS = 50
-const world = { alive: 0, started: 0, refuse: false, fork }
+const world = { alive: 0, started: 0, refuse: false, fork, child: undefined as undefined | { stdout: PassThrough } }
 ;(globalThis as { recorders?: typeof world }).recorders = world
 function fork() {
   if (world.refuse) throw new Error('no process')
@@ -20,12 +20,14 @@ function fork() {
     postMessage(message: string) {
       if (JSON.parse(message).op !== 'stop' || ending) return
       ending = true
+      child.stdout.write('{"op":"helper_status","running":false}\n')
       setTimeout(() => {
         world.alive--
         child.emit('exit', 0)
       }, STOP_MS)
     },
   })
+  world.child = child
   return child
 }
 const electron = 'export const utilityProcess = { fork: () => globalThis.recorders.fork() }'
@@ -70,5 +72,20 @@ test('a recorder that can’t start again says so, and the next restart starts i
   world.refuse = false
   capture.restart()
   assert.equal(world.alive, 1)
+  await capture.stop()
+})
+
+test('a recorder stopped to start again hasn’t failed, and one that stops by itself has', async () => {
+  const capture = recording()
+  let failed = 0
+  capture.on('helper_stopped', () => failed++)
+  world.child!.stdout.write('{"op":"helper_status","running":true}\n')
+  await wait(5)
+  capture.restart()
+  await wait(STOP_MS * 4)
+  assert.equal(failed, 0)
+  world.child!.stdout.write('{"op":"helper_status","running":true}\n{"op":"helper_status","running":false}\n')
+  await wait(5)
+  assert.equal(failed, 1)
   await capture.stop()
 })

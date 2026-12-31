@@ -999,8 +999,8 @@ function watchFailures(report?: (failure: Failure, reason?: string) => Promise<u
   app.on('web-contents-created', (_event, contents) => {
     contents.on('preload-error', () => { void report('PreloadFailed') })
   })
-  capture.on('helper', () => {
-    if (!quitting && capture.state === 'running' && !capture.helper.running) void report('HelperStopped')
+  capture.on('helper_stopped', () => {
+    if (!quitting) void report('HelperStopped')
   })
 }
 
