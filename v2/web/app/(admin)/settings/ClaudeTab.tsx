@@ -25,7 +25,7 @@ export function ClaudeTab({ connected, address, waiting }: { connected: boolean;
         <div className="settings-row">
           <div className="settings-row-text">
             <span className="settings-row-label">{connected ? "Claude is connected" : "Connect Claude"}</span>
-            <span className="settings-row-detail">Claude can see your team and client names, and send you a list to check.</span>
+            <span className="settings-row-detail">Claude sees what you can see in Daylens, and can send you a list of clients to check. It can’t change or approve hours.</span>
           </div>
           {connected ? (
             <span className="toolbar">

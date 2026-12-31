@@ -15,11 +15,11 @@ function check(params: Params) {
   return { origin, asked };
 }
 
-export async function allow(params: Params, shownMember: string, purpose: "changes" | "clients") {
+export async function allow(params: Params, shownMember: string, purpose: "changes" | "clients" | "work") {
   const { origin, asked } = check(params);
   const session = await requireSession();
   if (session.memberId !== shownMember || session.visit) redirect(`/oauth/authorize?${new URLSearchParams(params)}`);
-  const code = await allowClaude(session, asked, undefined, purpose === "changes");
+  const code = await allowClaude(session, asked, undefined, purpose === "changes", purpose === "work");
   redirect(backToClaude(asked, origin, { code }));
 }
 

@@ -45,15 +45,15 @@ export function ClaudeRequests({ origin, connected, memberId }: { origin: string
   const add = "https://claude.ai/customize/connectors?" + new URLSearchParams({ modal: "add-custom-connector", connectorName: "Daylens", connectorUrl: url });
   return (
     <details className="week-claude">
-      <summary>{connected ? "Claude is connected for change requests" : "Request changes through Claude"}</summary>
-      <p>Give Claude the Monday of your week and the correction you need. It can ask your reviewer to return the week. It can’t read or change your hours.</p>
+      <summary>{connected ? "Claude is connected" : "Connect Claude"}</summary>
+      <p>Claude sees what you can see in Daylens, and can ask your reviewer to send a week back. It can’t change or approve hours.</p>
       {connected ? (
         <button className="btn secondary small" disabled={busy} onClick={() => start(async () => {
           setError(false);
           try { await disconnectRequests(memberId); } catch { setError(true); }
-        })}>{busy ? "Disconnecting…" : "Disconnect requests"}</button>
+        })}>{busy ? "Disconnecting…" : "Disconnect"}</button>
       ) : <>
-        <p>Add <code>{url}</code> in Claude and choose “Allow timesheet requests” when you sign in.</p>
+        <p>Add <code>{url}</code> in Claude.</p>
         <a className="btn secondary small" href={add} target="_blank" rel="noreferrer">Connect Claude</a>
       </>}
       {error && <p role="alert">Couldn’t disconnect Claude. Try again.</p>}
