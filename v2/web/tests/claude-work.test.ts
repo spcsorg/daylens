@@ -67,7 +67,6 @@ it("answers what someone did for a client, and whether their week is ready, from
   expect(truth.length).toBeGreaterThan(3);
   expect(mine.recorded_hours).toBeCloseTo(truth.reduce((n, r) => n + r.hours, 0), 1);
   for (const r of truth.filter((x) => x.client !== "No client")) expect(mine.work.find((w) => w.client === r.client && w.project === r.project)?.recorded_hours, r.project).toBeCloseTo(r.hours, 1);
-  expect(mine.work.filter((w) => w.not_on_this_project).map((w) => w.client)).toContain("Kestrel & Vale (internal)");
   for (const name of new Set(truth.map((r) => r.client).filter((x) => x !== "No client"))) {
     const one = await time({ client: name.toUpperCase() });
     expect(new Set(one.work.map((w) => w.client))).toEqual(new Set([name]));
@@ -80,6 +79,11 @@ it("answers what someone did for a client, and whether their week is ready, from
   expect(after.recorded_hours).toBeGreaterThan(before);
   expect(after.work.map((w) => w.project)).toContain("No project");
   expect((await time()).recorded_hours).toBeCloseTo(mine.recorded_hours, 1);
+  // With nothing saved, the week is filled in from projects she's on, and what she isn't on is said and still counted.
+  await q("delete from timesheets where member_id = $1", [grace.id]);
+  const open = await time();
+  expect(open.recorded_hours).toBeCloseTo(mine.recorded_hours, 1);
+  expect(open.work.filter((w) => w.not_on_this_project).map((w) => w.client)).toContain("Kestrel & Vale (internal)");
   const ready = (await ask("Grace Mukamana", "my_week", { week })).structuredContent;
   expect(ready).toMatchObject({ week_start: week, status: expect.any(String), entered_hours: expect.any(Number), working_days_with_nothing_entered: expect.any(Array) });
   expect(JSON.stringify([mine, ready])).not.toMatch(/Patrick|Diane|Tomás/);

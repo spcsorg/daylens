@@ -214,7 +214,7 @@ it("gives everyone somewhere to put hours, in a department or not, and refuses t
   expect((await setUpFirm(whole, env.db, { apply: true })).withoutProject).toEqual(["Sonia Uwase"]);
 });
 
-it("adds projects to clients the firm already has, private only while nobody could be on them, and brings nothing back", async () => {
+it("adds projects to clients the firm already has, for nobody yet and private only when the file says so, and brings nothing back", async () => {
   const kivu: FirmFile = {
     name: "Kivu Partners", domains: ["kivu.example"], timeZone: "Africa/Kigali", owner: { name: "Aline Keza", email: "aline@kivu.example" }, departments: ["Audit"],
     clients: [{ name: "Kivu Partners", billable: false, projects: ["Internal"] }, { name: "Rubavu Press", departments: ["Audit"] }],
@@ -237,8 +237,8 @@ it("adds projects to clients the firm already has, private only while nobody cou
     const { rows: [m] } = await env.pool.query("select id from members where email = $1", [email]);
     return (await getMyWeek({ memberId: m.id }, "2031-01-06", env.db)).projects.map((p) => p.name).sort();
   };
-  expect(await sees("jean@kivu.example")).toEqual(["Audit 2031", "Client work", "Internal", "Payroll"]);
-  expect(await sees("grace@kivu.example")).toEqual(["Client work", "Internal", "Payroll"]);
+  expect(await sees("jean@kivu.example")).toEqual(["Audit 2031", "Client work", "Internal"]);
+  expect(await sees("grace@kivu.example"), "Payroll waits for someone to be put on it").toEqual(["Client work", "Internal"]);
   await env.pool.query("update projects set archived_at = now() where org_id = $1 and name = 'Tax return'", [org]);
   expect((await setUpFirm(more, env.db, { apply: true })).added).toEqual({ departments: 0, clients: 0, people: 0, reportingLines: 0, assignments: 0 });
 });

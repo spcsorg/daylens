@@ -147,7 +147,7 @@ export async function addProject(session: Session, clientId: string, name: strin
   return createProject(session, { clientId, name, code, billable, keywords: [] }, db);
 }
 
-export type NewClient = { name: string; code: string; billable: boolean; private: boolean; teamIds: string[]; projects: string[] };
+export type NewClient = { name: string; code: string; billable: boolean; private: boolean; teamIds: string[]; projects: string[]; /** Leaves its new projects for someone to put people on. */ nobody?: boolean };
 
 /**
  * Adds a checked list: all of it or none. A client the firm has gets the teams and projects it lacks, a removed one
@@ -158,7 +158,7 @@ export function addClients(session: Session, rows: NewClient[], db: Db = appDb()
     const orgId = access.org.id;
     const taken = codes(t.projects);
     await loadAssignments(tx, t, orgId);
-    for (const { projects, ...fields } of rows) {
+    for (const { projects, nobody, ...fields } of rows) {
       const { name, billable } = fields;
       let client = t.clients.find((c) => same(c.name, name.trim()));
       if (!client) client = await addClient(tx, t, access, { ...fields, aliases: [], domains: [], emailDomains: [] });
@@ -192,7 +192,7 @@ export function addClients(session: Session, rows: NewClient[], db: Db = appDb()
           had.archivedAt = undefined;
         }
       }
-      await putTeamsOn(tx, t, access, client, joining);
+      if (!nobody) await putTeamsOn(tx, t, access, client, joining);
     }
   }, "clients");
 }
@@ -284,29 +284,25 @@ async function fillGaps(tx: Tx, t: Tables, access: Access) {
   const code = freeCode(`${org.shortName.slice(0, 20)} own`, codes(t.clients));
   const [{ id }] = (await tx.insert(s.clients).values({ orgId, name, code, billable: false, aliases: [], domains: [], emailDomains: [] }).returning({ id: s.clients.id })) as [{ id: string }];
   await audit(tx, access, "client.created", `client:${id}`);
-  const projectId = await project(id, name, `${org.shortName.slice(0, 20)} own`, false);
-  for (const team of t.teams.filter((x) => !x.leadId)) {
-    await tx.insert(s.assignments).values({ orgId, projectId, teamId: team.id });
-    await audit(tx, access, "assignment.created", `project:${projectId}/team:${team.id}`);
-  }
+  await project(id, name, `${org.shortName.slice(0, 20)} own`, false);
   t.clients.push({ id, orgId, name, code, billable: false, aliases: [], domains: [], emailDomains: [] });
   await openOwnWork(tx, t, access);
 }
 
-const teamless = (t: Tables, m: Member) => !t.teamMembers.some((r) => r.memberId === m.id);
-
-/** The firm's own work is for everyone, so whoever is in no team goes on it by name. Someone taken off it stays off. */
+/** The firm's own work is for everyone: each department, and by name whoever is in none. One taken off it stays off. */
 async function openOwnWork(tx: Tx, t: Tables, access: Access) {
   const orgId = access.org.id;
-  const people = t.members.filter((m) => m.orgId === orgId && m.status === "active" && teamless(t, m));
+  const people = t.members.filter((m) => m.orgId === orgId && m.status === "active" && !t.teamMembers.some((r) => r.memberId === m.id));
+  const everyone = [...t.teams.filter((x) => x.orgId === orgId && !x.leadId).map((x) => ({ teamId: x.id })), ...people.map((m) => ({ memberId: m.id }))];
   const open = t.projects.filter((p) => !p.archivedAt && t.clients.some((c) => c.id === p.clientId && !c.archivedAt && !c.private && isOwnWork(t, c)));
-  if (!people.length || !open.length) return;
+  if (!open.length) return;
   const { rows } = await tx.execute<{ target: string }>(sql`select target from audit_log where org_id = ${orgId} and action = 'assignment.removed'`);
   const removed = new Set(rows.map((r) => r.target));
-  for (const p of open) for (const m of people) {
-    const target = `project:${p.id}/member:${m.id}`;
-    if (removed.has(target) || t.assignments.some((a) => a.projectId === p.id && a.memberId === m.id)) continue;
-    await tx.insert(s.assignments).values({ orgId, projectId: p.id, memberId: m.id });
+  for (const p of open) for (const who of everyone) {
+    const target = `project:${p.id}/${"teamId" in who ? `team:${who.teamId}` : `member:${who.memberId}`}`;
+    if (removed.has(target) || t.assignments.some((a) => a.projectId === p.id && ("teamId" in who ? a.teamId === who.teamId : a.memberId === who.memberId))) continue;
+    const [{ id }] = (await tx.insert(s.assignments).values({ orgId, projectId: p.id, ...who }).returning({ id: s.assignments.id })) as [{ id: string }];
+    t.assignments.push({ id, orgId, projectId: p.id, ...who });
     await audit(tx, access, "assignment.created", target);
   }
 }
@@ -347,8 +343,6 @@ export function finishStep(session: Session, step: SetupStep, db: Db = appDb()) 
     if (step === "share") {
       await loadAssignments(tx, t, access.org.id);
       await openOwnWork(tx, t, access);
-      t.assignments = [];
-      await loadAssignments(tx, t, access.org.id);
       const left = withoutProject(t, access.org.id, firstWorkDay(access.org));
       if (left.length) throw new ValidationError({ form: NO_PROJECT(left.map((m) => m.name)) });
     }
