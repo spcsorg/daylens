@@ -41,7 +41,7 @@ export async function Usage({ date }: { date?: string }) {
         </div>
         <div className="settings-row">
           <div className="settings-row-text">
-            <span className="settings-row-label">Current monthly cap</span>
+            <span className="settings-row-label">Monthly limit</span>
             <span className="settings-row-detail">{data.personal ? `${usd(data.personal / 100)} per person` : "No individual allowance"}</span>
           </div>
           <strong>{data.limit ? usd(data.limit / 100) : "Off"}</strong>

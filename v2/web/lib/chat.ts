@@ -159,9 +159,9 @@ export async function chatUse(db: Db, now = Date.now()): Promise<ChatUse[]> {
 
 function capInCents(firm: number, person: number) {
   const cents = [firm, person].map((dollars) => Math.round(dollars * 100));
-  if (cents.some((n) => !Number.isSafeInteger(n) || n < 0 || n > 1_000_000)) throw new ValidationError({ cap: "Give each cap in US dollars, from 0 to 10000." });
+  if (cents.some((n) => !Number.isSafeInteger(n) || n < 0 || n > 1_000_000)) throw new ValidationError({ cap: "Give each limit in US dollars, from 0 to 10,000." });
   const [firmCents, personCents] = cents as [number, number];
-  if (firmCents && personCents > firmCents) throw new ValidationError({ cap: "One person’s cap can’t be more than the firm’s." });
+  if (firmCents && personCents > firmCents) throw new ValidationError({ cap: "One person’s limit can’t be more than the firm’s." });
   return { firmCents, personCents };
 }
 
