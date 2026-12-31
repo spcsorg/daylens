@@ -49,7 +49,7 @@ function rows(r: SearchResults, t: SearchTime | null, limit: Limit): { found: Ro
  * opening the thing itself. Before anything is typed it offers where you left off, as Raycast and Linear offer recents.
  * With `chat`, a question is answered here: `ask` takes it to Chat when no AI has been chosen yet. `other`: typing its
  * word and pressing Enter opens the other Daylens on this computer. */
-export function SearchOverlay({ onClose, onOpenHour, onOpenDate, chat, other }: { other?: { word: string; open: () => void }; onClose: () => void; onOpenHour: (startMs: number) => void; onOpenDate: (unit: PageUnit, date: string) => void; chat?: { show: () => void; ask: (text: string) => void } }) {
+export function SearchOverlay({ onClose, onOpenHour, onOpenDate, chat, other }: { other: { word: 'enterprise' | 'individual'; open?: () => void }; onClose: () => void; onOpenHour: (startMs: number) => void; onOpenDate: (unit: PageUnit, date: string) => void; chat?: { show: () => void; ask: (text: string) => void } }) {
   const [text, setText] = useState('')
   const [limit, setLimit] = useState<Limit>({ things: FIRST, hours: FIRST })
   // The selection is a row, not a position: rows added above it by Show more leave it on the same result.
@@ -81,14 +81,18 @@ export function SearchOverlay({ onClose, onOpenHour, onOpenDate, chat, other }: 
   const stale = display !== null && results === null
   const { found, things, hours } = display ? rows(display.found, display.time, limit) : { found: [], things: [], hours: [] }
   const recents: Row[] = typed || asked !== null ? [] : (leftOff ?? []).map((s) => ({ key: `recent|${s.app.id}|${s.url ?? ''}|${s.title}`, recent: s }))
-  const ask: Row[] = chat && typed && display ? [{ key: 'ask', ask: typed }] : []
+  const word = typed.toLowerCase()
+  const edition = word === other.word || (other.word === 'individual' && word === 'personal')
+  const command = edition ? other.open : undefined
+  const missing = edition && !command
+  const ask: Row[] = chat && typed && display && !missing ? [{ key: 'ask', ask: typed }] : []
   // A question is asked first, unless the record answers it here.
   const askFirst = found.length === 0 && isQuestion(typed)
   const all = typed ? [...(askFirst ? ask : []), ...found, ...things, ...hours, ...(askFirst ? [] : ask)] : recents
   // What is left of the name being typed, kept while the next letter is looked up.
   const full = shown?.time?.full ?? ''
   const rest = typed && full.toLowerCase().startsWith(text.toLowerCase()) ? full.slice(text.length) : ''
-  const active = Math.max(0, all.findIndex((r) => r.key === activeKey))
+  const active = Math.max(missing ? -1 : 0, all.findIndex((r) => r.key === activeKey))
   // The clicked button goes away, so focus goes back to the field, where the keys work.
   const more = (group: keyof Limit) => {
     input.current?.focus()
@@ -201,12 +205,11 @@ export function SearchOverlay({ onClose, onOpenHour, onOpenDate, chat, other }: 
   }
 
   const last = aside.at(-1)
-  const command = other && (typed.toLowerCase() === other.word || (other.word === 'individual' && typed.toLowerCase() === 'personal')) ? other : undefined
   const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing) return
     if (command && e.key === 'Enter') {
       e.preventDefault()
-      if (!e.repeat) command.open()
+      if (!e.repeat) command()
       return
     }
     if (asked !== null) {
@@ -286,14 +289,14 @@ export function SearchOverlay({ onClose, onOpenHour, onOpenDate, chat, other }: 
           </span>
         </div>
         {command && <div className="search-results">
-          <SearchResult icon={tile(<Icon name="chevron-right" />)} title={command.word === 'individual' ? 'Switch to Individual' : 'Switch to Enterprise'} meta="Choose whether to bring your history" end={<kbd>Enter</kbd>} selected onHover={() => {}} onClick={command.open} />
+          <SearchResult icon={tile(<Icon name="chevron-right" />)} title={other.word === 'individual' ? 'Switch to Individual' : 'Switch to Enterprise'} meta="Choose whether to bring your history" end={<kbd>Enter</kbd>} selected onHover={() => {}} onClick={command} />
         </div>}
         {asked !== null && (
           <div className="search-answer">
             <Thread exchanges={aside} onOpenHour={(at) => (close(), onOpenHour(at))} />
           </div>
         )}
-        <div className={`search-results${stale ? ' stale' : ''}`} ref={list} hidden={asked !== null || !!command}>
+        <div className={`search-results${stale ? ' stale' : ''}`} ref={list} hidden={asked !== null || !!command} aria-busy={!!typed && !results && !error}>
           {highlight && <span className="search-highlight" style={{ transform: `translateY(${highlight.top}px)`, height: highlight.height }} />}
           {!typed && recents.length > 0 && (
             <div className="search-group">
@@ -302,7 +305,15 @@ export function SearchOverlay({ onClose, onOpenHour, onOpenDate, chat, other }: 
             </div>
           )}
           {typed && error && <p className="search-note">Search isn’t available right now. Try again in a moment.</p>}
-          {results && found.length + things.length + hours.length === 0 && !askFirst && (
+          {missing && (
+            <div className="search-none" role="status">
+              <p>{other.word === 'enterprise' ? 'Switch to Enterprise' : 'Switch to Individual'}</p>
+              <p className="search-note">{other.word === 'enterprise'
+                ? 'First, open Daylens Enterprise on this computer. Your firm can give you the download link.'
+                : 'First, open personal Daylens on this computer.'}</p>
+            </div>
+          )}
+          {!missing && results && found.length + things.length + hours.length === 0 && !askFirst && (
             <div className="search-none">
               <p>Nothing you saw matches “{typed}”.</p>
             </div>

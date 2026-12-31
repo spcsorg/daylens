@@ -250,11 +250,11 @@ function Shell() {
           </div>
         </div>
       </TopbarSlot>
-      {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} onOpenDate={openDate} chat={chats ? { show: () => setScreen('chat'), ask: askInChat } : undefined} other={toOther && { word: work ? 'individual' : 'enterprise', open: () => {
+      {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} onOpenDate={openDate} chat={chats ? { show: () => setScreen('chat'), ask: askInChat } : undefined} other={{ word: work ? 'individual' : 'enterprise', open: toOther && (() => {
         if (!shell.other_app) return toOther()
         setSearch(false)
         choose(true)
-      } }} />}
+      }) }} />}
       {choosing && <SwitchEdition work={!!work} onClose={() => choose(false)} onSwitch={switchApp} />}
       {review}
       {install && (installing || install.step) && (

@@ -66,6 +66,8 @@ test('with switching disabled Enterprise is only a search', async () => {
     await openSearch(d)
     const field = d.window.getByRole('dialog', { name: 'Search' }).getByRole('textbox')
     await field.fill('enterprise')
+    await expect(d.window.getByRole('dialog', { name: 'Search' })).toContainText('open Daylens Enterprise on this computer')
+    await expect(d.window.getByText('Ask “enterprise”')).toHaveCount(0)
     for (let i = 0; i < 4; i++) await field.press('Enter')
     await d.window.waitForTimeout(500)
     expect(await d.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)

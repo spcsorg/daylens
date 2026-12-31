@@ -1,7 +1,8 @@
 // A firm's Daylens, signed in: the same places as personal Daylens, with the person's own button in place of Settings.
 import { expect, test, type Locator } from '@playwright/test'
-import { close, launch, screen, sized, takeErrors, type Daylens } from './daylens.ts'
+import { close, launch, openSearch, screen, sized, takeErrors, type Daylens } from './daylens.ts'
 import { attach, fakeServices, member, returning, signIn } from './work.ts'
+import fixtures from './fixtures.json' with { type: 'json' }
 
 test.skip(process.env.VITE_DAYLENS_ENTERPRISE !== '1' || !!process.env.DAYLENS_E2E_APP, 'Enterprise source build only')
 
@@ -112,4 +113,39 @@ test('every screen opens in light and dark', async () => {
   }
   await d.window.emulateMedia({ colorScheme: null })
   console.log('DAYLENS_ENTERPRISE_PERF ' + JSON.stringify(ms))
+})
+
+test('a missing Individual edition explains how to switch without offering to send the command to Chat', async () => {
+  await screen(d.window, 'Today')
+  await d.window.locator('.session', { hasText: fixtures.hour.open }).click()
+  const card = d.window.locator('.session-card')
+  await card.getByRole('button', { name: 'Edit', exact: true }).click()
+  await card.getByLabel('What were you doing?').fill('Individual tax estimates')
+  await card.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(card).toContainText('Individual tax estimates')
+  await d.window.keyboard.press('Escape')
+  await expect(card).toHaveCount(0)
+  await openSearch(d)
+  const search = d.window.getByRole('dialog', { name: 'Search' })
+  const field = search.getByRole('textbox')
+  await field.fill(' Personal ')
+  await expect(search.getByRole('status')).toContainText('open personal Daylens on this computer')
+  await expect(search.locator('[aria-busy="false"]')).toBeVisible()
+  await expect(search).not.toContainText('Ask “Personal”')
+  await field.press('Enter')
+  await field.fill('personal work')
+  await expect(search).toContainText('Ask “personal work”')
+  await field.fill('Individual')
+  await expect(search).toContainText('Individual tax estimates')
+  await expect(search.getByRole('status')).toContainText('open personal Daylens on this computer')
+  await attach(d, 'individual-unavailable')
+  await expect(search).not.toContainText('Ask “Individual”')
+  await field.press('Enter')
+  await expect(search.locator('[aria-selected="true"]')).toHaveCount(0)
+  await field.press('ArrowDown')
+  await expect(search.locator('[aria-selected="true"]')).toContainText('Individual tax estimates')
+  await field.press('Enter')
+  await expect(card).toContainText('Individual tax estimates')
+  expect(await service.evaluate(s => s.asked)).toEqual([])
+  await d.window.keyboard.press('Escape')
 })
