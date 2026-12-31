@@ -27,6 +27,8 @@ export interface Firm {
   // An owner's or admin's own rights; null for everyone else.
   me: object | null
   timeZone: string | null
+  // Where the person adds Daylens to their own Claude, and whether they have. A server from before it leaves it out.
+  claude?: { url: string; connected: boolean }
 }
 
 /** A choice this version doesn't know counts as none. */

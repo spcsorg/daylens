@@ -2,6 +2,8 @@
 import { useState } from 'react'
 import type { ShellState, WorkSyncStatus } from '../../../../shared/types.ts'
 import { clock, dateKey, dayMonth } from '../../lib/format.ts'
+import { act } from '../../lib/api.ts'
+import { useFirmPages } from '../../lib/firm.ts'
 import { useSignOut } from '../../shell/Account.tsx'
 import { Button } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
@@ -30,6 +32,7 @@ export function AccountTab({ work }: { work: NonNullable<ShellState['workAccount
   const { member, sync } = work
   // The AI the firm picked, signed in to on this computer.
   const ai = useChat().harnesses?.find((h) => h.id !== 'daylens')
+  const claude = useFirmPages(work.member?.memberId).firm?.claude
   if (!member) return null
   return (
     <>
@@ -50,6 +53,11 @@ export function AccountTab({ work }: { work: NonNullable<ShellState['workAccount
         {ai && (
           <Row label="Chat" value={ai.state === 'ready' ? NAME[ai.id] : undefined} detail={ai.state === 'ready' ? ai.account : NAME[ai.id]}>
             <Fix h={ai} />
+          </Row>
+        )}
+        {claude && (
+          <Row label="Claude" value={claude.connected ? 'Connected' : undefined} detail="Sees what you can see at your firm. It can’t change or approve hours.">
+            {!claude.connected && <Button onClick={() => void act({ a: 'open_url', url: claude.url })}>Connect</Button>}
           </Row>
         )}
       </Section>

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useTransition } from "react";
 import { ToastView, useToast } from "../../ui/controls";
+import { addToClaude } from "@/lib/claude-link";
 import { disconnect } from "./actions";
 
 const MESSAGE = "Look at the clients I serve, from the reports I review or have sent and the people I email. Make a list of 10 to 20 clients. Show me the list and wait for me to say which ones are right. Then send those to Daylens.";
@@ -13,7 +14,7 @@ export function ClaudeTab({ connected, address, waiting }: { connected: boolean;
   const [busy, run] = useTransition();
   const [toast, notify] = useToast();
   if (!address) return <p className="empty">Claude isn’t set up here.</p>;
-  const add = `https://claude.ai/customize/connectors?${new URLSearchParams({ modal: "add-custom-connector", connectorName: "Daylens", connectorUrl: address })}`;
+  const add = addToClaude(address.replace(/\/mcp$/, ""));
   const end = () =>
     run(async () => {
       const r = await disconnect().catch(() => ({ ok: false as const, message: "Couldn’t disconnect Claude: Daylens didn’t answer. Try again." }));
@@ -25,7 +26,7 @@ export function ClaudeTab({ connected, address, waiting }: { connected: boolean;
         <div className="settings-row">
           <div className="settings-row-text">
             <span className="settings-row-label">{connected ? "Claude is connected" : "Connect Claude"}</span>
-            <span className="settings-row-detail">Claude can see your team and client names, and send you a list to check.</span>
+            <span className="settings-row-detail">Claude sees what you can see in Daylens, and can send you a list of clients to check. It can’t change or approve hours.</span>
           </div>
           {connected ? (
             <span className="toolbar">

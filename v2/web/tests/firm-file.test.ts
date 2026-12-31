@@ -4,10 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { getDirectory } from "@/lib/data";
-import { getMyWeek } from "@/lib/data/my-week";
-import { unassign } from "@/lib/data/catalog";
-import { getSetup } from "@/lib/data/setup";
+import { getDirectory, unassign } from "@/lib/data";
+import { getMyWeek, saveMyWeek } from "@/lib/data/my-week";
+import { finishStep, getSetup, markSetUp } from "@/lib/data/setup";
 import { firmFaults, setUpFirm, type FirmFile } from "@/lib/data/firm-file";
 import { seededDatabase } from "./db";
 
@@ -59,7 +58,7 @@ it("names every fault by its place in the file, never by what it says", () => {
 });
 
 it("sets up a whole firm once, says what it would do first, and finishes a run that stopped halfway", async () => {
-  expect(await setUpFirm(file, env.db)).toEqual({ applied: false, created: false, added: { departments: 2, clients: 2, people: 4 } });
+  expect(await setUpFirm(file, env.db)).toEqual({ applied: false, created: false, added: { departments: 2, clients: 2, people: 4 }, withoutProject: ["Solange Mutesi", "Sonia Uwase"] });
   expect(await firm()).toEqual([]);
   expect(users.createUser).not.toHaveBeenCalled();
 
@@ -70,8 +69,8 @@ it("sets up a whole firm once, says what it would do first, and finishes a run t
   });
   await expect(setUpFirm(file, env.db, { apply: true })).rejects.toThrow();
   users.createUser.mockImplementation(make);
-  expect(await setUpFirm(file, env.db, { apply: true })).toEqual({ applied: true, created: false, added: { departments: 0, clients: 0, people: 2 } });
-  expect(await setUpFirm(file, env.db, { apply: true })).toEqual({ applied: true, created: false, added: { departments: 0, clients: 0, people: 0 } });
+  expect(await setUpFirm(file, env.db, { apply: true })).toEqual({ applied: true, created: false, added: { departments: 0, clients: 0, people: 2 }, withoutProject: expect.arrayContaining(["Solange Mutesi", "Sonia Uwase"]) });
+  expect(await setUpFirm(file, env.db, { apply: true })).toEqual({ applied: true, created: false, added: { departments: 0, clients: 0, people: 0 }, withoutProject: expect.arrayContaining(["Solange Mutesi", "Sonia Uwase"]) });
 
   const [{ id }] = await firm();
   const { rows: [owner] } = await env.pool.query("select id from members where org_id = $1 and role = 'owner'", [id]);
@@ -99,13 +98,19 @@ it("sets up a whole firm once, says what it would do first, and finishes a run t
 
 it("the script prints counts and never a name, and refuses a file inside the checkout", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "daylens-firm-"));
-  const run = (target: string) => promisify(execFile)("npx", ["tsx", "--conditions=react-server", "scripts/set-up-firm.ts", "--file", target], { shell: process.platform === "win32", env: { ...process.env, DATABASE_URL: env.url } })
+  const run = (target: string, ...more: string[]) => promisify(execFile)("npx", ["tsx", "--conditions=react-server", "scripts/set-up-firm.ts", "--file", target, ...more], { shell: process.platform === "win32", env: { ...process.env, DATABASE_URL: env.url } })
     .then(({ stdout, stderr }) => ({ code: 0, out: stdout + stderr }), (e) => ({ code: e.code as number, out: `${e.stdout}${e.stderr}` }));
   try {
     const outside = path.join(dir, "firm.json");
-    await writeFile(outside, JSON.stringify({ ...file, domains: ["other.example"], owner: { name: "Aline Karenzi", email: "aline@other.example" }, people: [] }));
+    const other = { ...file, domains: ["other.example"], owner: { name: "Aline Karenzi", email: "aline@other.example" }, people: [] };
+    await writeFile(outside, JSON.stringify(other));
+    const idle = await run(outside);
+    expect(idle).toEqual({ code: 1, out: expect.stringContaining("Not ready: 1 person has no project to put hours on.") });
+    expect(idle.out).not.toMatch(/Aline/);
+    expect((await run(outside, "--who")).out).toContain("no project to put hours on: Aline Karenzi.");
+    await writeFile(outside, JSON.stringify({ ...other, clients: [...file.clients!, { name: "Other", billable: false, projects: ["Internal"] }] }));
     const dry = await run(outside);
-    expect(dry).toEqual({ code: 0, out: expect.stringContaining("It would add 2 departments, 2 clients and 0 people.") });
+    expect(dry).toEqual({ code: 0, out: expect.stringContaining("It would add 2 departments, 3 clients and 0 people.") });
     expect(dry.out).not.toMatch(/Aline|other\.example|Akagera/);
     const inside = await run("package.json");
     expect(inside.code).toBe(1);
@@ -167,4 +172,94 @@ it("links people after creation and only assigns the named private project, even
   const inactive = { ...linked, projectAssignments: [{ client: "Second", project: "Audit", assignedPeople: ["staff@north.example"] }] };
   expect((await setUpFirm(inactive, env.db, { apply: true })).added.assignments).toBe(0);
   expect(await read()).toEqual(saved.slice(1));
+});
+
+it("gives everyone somewhere to put hours, in a department or not, and refuses to call the firm ready while anyone has nowhere", async () => {
+  const [first, second, ...rest] = file.people!;
+  const nyungwe: FirmFile = {
+    ...file, name: "Nyungwe Partners", domains: ["nyungwe.example"], chat: undefined, owner: { name: "Alice Keza", email: "alice@nyungwe.example" },
+    clients: [{ name: "Rubavu Press", private: true, projects: ["Audit 2031"] }],
+    people: [{ ...first!, alsoDirects: ["Tax"] }, second!, ...rest].map((p) => ({ ...p, email: p.email.replace("imboni", "nyungwe") })),
+    projectAssignments: [{ client: "Rubavu Press", project: "Audit 2031", assignedPeople: ["kevin@nyungwe.example"] }],
+  };
+  const nowhere = ["Alice Keza", "Eric Mugabo", "Divine Ishimwe", "Sonia Uwase"];
+  expect((await setUpFirm(nyungwe, env.db)).withoutProject).toEqual(nowhere);
+  const run = await setUpFirm(nyungwe, env.db, { apply: true });
+  expect(run.withoutProject.sort()).toEqual([...nowhere].sort());
+  const { rows: [owner] } = await env.pool.query("select id from members where email = 'alice@nyungwe.example'");
+  const session = { memberId: owner.id as string };
+  await expect(finishStep(session, "share", env.db)).rejects.toMatchObject({ fields: { form: expect.stringMatching(/Eric Mugabo.*no project for their timesheet/) } });
+  await expect(markSetUp(env.db, "Nyungwe Partners", { apply: true })).rejects.toMatchObject({ fields: { people: "4 people have no project to put hours on. Add --who to see who." } });
+  await expect(markSetUp(env.db, "Nyungwe Partners", { who: true })).rejects.toMatchObject({ fields: { people: expect.stringContaining("Sonia Uwase") } });
+
+  const whole: FirmFile = { ...nyungwe, clients: [...nyungwe.clients!, { name: "Nyungwe", billable: false, projects: ["Internal"] }] };
+  expect((await setUpFirm(whole, env.db)).withoutProject).toEqual([]);
+  expect((await setUpFirm(whole, env.db, { apply: true })).withoutProject).toEqual([]);
+  // The first working day of a week nobody has opened yet: each of them, whatever they are, saves a line on it.
+  const { rows: people } = await env.pool.query<{ id: string; name: string }>("select m.id, m.name from members m join orgs o on o.id = m.org_id where o.name = 'Nyungwe Partners'");
+  expect(people).toHaveLength(5);
+  for (const p of people) {
+    const week = await getMyWeek({ memberId: p.id }, "2031-01-06", env.db);
+    const internal = week.projects.find((x) => x.name === "Internal");
+    expect(internal, p.name).toMatchObject({ clientName: "Nyungwe", billable: false });
+    const saved = await saveMyWeek({ memberId: p.id }, { weekStart: "2031-01-06", version: week.version, submit: true, lines: [{ date: "2031-01-07", projectId: internal!.id, hours: 8, description: "Planning" }] }, env.db);
+    expect(saved.status, p.name).not.toBe("draft");
+  }
+  const { rows: grants } = await env.pool.query("select t.name from access_grants g join teams t on t.id = g.team_id join members m on m.id = g.member_id where m.email = 'eric@nyungwe.example' and g.level = 'everything' order by 1");
+  expect(grants.map((g) => g.name)).toEqual(["Audit", "Tax"]);
+  await finishStep(session, "share", env.db);
+
+  // Someone the owner takes off it stays off, and the check says so.
+  const { rows: [on] } = await env.pool.query("select a.id from assignments a join members m on m.id = a.member_id where m.email = 'sonia@nyungwe.example'");
+  await unassign(session, on.id, env.db);
+  expect((await setUpFirm(whole, env.db, { apply: true })).withoutProject).toEqual(["Sonia Uwase"]);
+});
+
+it("adds projects to clients the firm already has, for nobody yet and private only when the file says so, and brings nothing back", async () => {
+  const kivu: FirmFile = {
+    name: "Kivu Partners", domains: ["kivu.example"], timeZone: "Africa/Kigali", owner: { name: "Aline Keza", email: "aline@kivu.example" }, departments: ["Audit"],
+    clients: [{ name: "Kivu Partners", billable: false, projects: ["Internal"] }, { name: "Rubavu Press", departments: ["Audit"] }],
+    people: [{ name: "Jean Mugisha", email: "jean@kivu.example", department: "Audit" }, { name: "Grace Uwera", email: "grace@kivu.example", department: "Audit" }],
+  };
+  await setUpFirm(kivu, env.db, { apply: true });
+  const [{ id: org }] = (await env.pool.query("select id from orgs where name = 'Kivu Partners'")).rows;
+  // As on a site where a list of clients was loaded with no projects at all.
+  await env.pool.query("insert into clients (id, org_id, name, code, aliases, domains, billable) values (gen_random_uuid(), $1, 'Nyungwe Lodge', 'NYU', '{}', '{}', true)", [org]);
+  const more: FirmFile = {
+    ...kivu,
+    clients: [...kivu.clients!, { name: "nyungwe lodge", private: true, projects: ["Audit 2031", "Tax return"] }].map((c) => c.name === "Rubavu Press" ? { ...c, private: true, departments: [], projects: ["Payroll"] } : c),
+    projectAssignments: [{ client: "Nyungwe Lodge", project: "Audit 2031", assignedPeople: ["jean@kivu.example"] }],
+  };
+  expect((await setUpFirm(more, env.db)).added).toEqual({ departments: 0, clients: 0, people: 0, projects: 3, reportingLines: 0, assignments: 1 });
+  expect((await setUpFirm(more, env.db, { apply: true })).added).toEqual({ departments: 0, clients: 0, people: 0, projects: 3, reportingLines: 0, assignments: 1 });
+  const { rows: clients } = await env.pool.query("select name, private from clients where org_id = $1 order by name", [org]);
+  expect(clients).toEqual([{ name: "Kivu Partners", private: false }, { name: "Nyungwe Lodge", private: true }, { name: "Rubavu Press", private: false }]);
+  const sees = async (email: string) => {
+    const { rows: [m] } = await env.pool.query("select id from members where email = $1", [email]);
+    return (await getMyWeek({ memberId: m.id }, "2031-01-06", env.db)).projects.map((p) => p.name).sort();
+  };
+  expect(await sees("jean@kivu.example")).toEqual(["Audit 2031", "Client work", "Internal"]);
+  expect(await sees("grace@kivu.example"), "Payroll waits for someone to be put on it").toEqual(["Client work", "Internal"]);
+  await env.pool.query("update projects set archived_at = now() where org_id = $1 and name = 'Tax return'", [org]);
+  expect((await setUpFirm(more, env.db, { apply: true })).added).toEqual({ departments: 0, clients: 0, people: 0, reportingLines: 0, assignments: 0 });
+});
+
+it("never puts the firm on unbilled work that is for one person, or gives a client back a department the owner took off", async () => {
+  const lodge: FirmFile = {
+    name: "Muhazi Partners", domains: ["muhazi.example"], timeZone: "Africa/Kigali", owner: { name: "Claire Uwase", email: "claire@muhazi.example" }, departments: ["Audit", "Tax"],
+    clients: [{ name: "Muhazi", billable: false, projects: ["Internal"] }, { name: "Rubavu Press", departments: ["Audit", "Tax"], projects: ["Books"] }],
+    people: [{ name: "Jean Mugisha", email: "jean@muhazi.example", department: "Audit" }],
+  };
+  await setUpFirm(lodge, env.db, { apply: true });
+  const { rows: [o] } = await env.pool.query("select id as owner, org_id as org from members where email = 'claire@muhazi.example'");
+  const { rows: [jean] } = await env.pool.query("select id from members where email = 'jean@muhazi.example'");
+  const on = async (client: string) => (await env.pool.query("select p.name as project, coalesce(t.name, m.name) as who from assignments a join projects p on p.id = a.project_id join clients c on c.id = p.client_id left join teams t on t.id = a.team_id left join members m on m.id = a.member_id where a.org_id = $1 and c.name = $2 order by 1, 2", [o.org, client])).rows.map((r) => r.project + ": " + r.who);
+  await env.pool.query("with c as (insert into clients (id, org_id, name, code, aliases, domains, billable) values (gen_random_uuid(), $1, 'School charity', 'SCH', '{}', '{}', false) returning id), p as (insert into projects (id, org_id, client_id, name, code, billable, keywords) select gen_random_uuid(), $1, id, 'Pro bono', 'SCHP', false, '{}' from c returning id) insert into assignments (org_id, project_id, member_id) select $1, id, $2 from p", [o.org, jean.id]);
+  const { rows: [tax] } = await env.pool.query("select t.id as team, c.id as client from teams t, clients c where t.org_id = $1 and t.name = 'Tax' and c.org_id = $1 and c.name = 'Rubavu Press'", [o.org]);
+  await env.pool.query("delete from client_teams where client_id = $1 and team_id = $2", [tax.client, tax.team]);
+  await env.pool.query("delete from assignments where team_id = $1 and project_id in (select id from projects where client_id = $2)", [tax.team, tax.client]);
+  await setUpFirm({ ...lodge, clients: lodge.clients!.map((c) => c.name === "Rubavu Press" ? { ...c, projects: ["Books", "Payroll"] } : c) }, env.db, { apply: true });
+  expect(await on("School charity")).toEqual(["Pro bono: Jean Mugisha"]);
+  expect(await on("Rubavu Press")).toEqual(["Books: Audit", "Payroll: Audit"]);
+  expect(await on("Muhazi")).toEqual(["Internal: Audit", "Internal: Claire Uwase", "Internal: Tax"]);
 });

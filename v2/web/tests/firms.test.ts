@@ -163,7 +163,7 @@ describe("while in a firm", () => {
     expect(await claudeSession("Bearer " + token, env.db)).toBeNull();
     await q("delete from claude_connections");
     await connection(owner().memberId);
-    expect(await claudeSession("Bearer " + token, env.db)).toEqual({ ...owner(), changesOnly: false });
+    expect(await claudeSession("Bearer " + token, env.db)).toEqual({ ...owner(), orgId: org().id, changesOnly: false, work: false });
     await q("delete from claude_connections");
   });
 

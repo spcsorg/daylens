@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import type { Setup } from "@/lib/data/setup";
@@ -33,6 +34,7 @@ export function ShareStep({ data, today, suggested, link }: { data: Setup; today
   const [edited, setEdited] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [done, setDone] = useState(false);
+  const [left, setLeft] = useState<string | null>(null);
   const [busy, start] = useTransition();
   const [toast, notify] = useToast();
   const message = edited ?? invitation({ day, link, from: data.you });
@@ -52,6 +54,7 @@ export function ShareStep({ data, today, suggested, link }: { data: Setup; today
     });
   };
   const carryOn = () => start(async () => {
+    setLeft(null);
     if (saved !== day) {
       const kept = await firstDay(day).catch(saveFailed);
       if (!kept.ok) return notify({ text: kept.message, error: true });
@@ -59,7 +62,7 @@ export function ShareStep({ data, today, suggested, link }: { data: Setup; today
     }
     const r = await finish("share").catch(saveFailed);
     if (r.ok) setDone(true);
-    else notify({ text: r.message, error: true });
+    else setLeft(r.message);
   });
 
   if (done) return (
@@ -97,6 +100,7 @@ export function ShareStep({ data, today, suggested, link }: { data: Setup; today
               </div>
             </Fold>
           </div>
+          {left && <p role="alert">{left} <Link href="/clients">Open Clients</Link></p>}
           <div className="wl-actions">
             <Back disabled={busy} onClick={() => router.push(data.checksAccess ? "/setup/access" : "/setup/people")} />
             {copied

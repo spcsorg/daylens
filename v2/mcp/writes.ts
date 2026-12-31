@@ -113,7 +113,7 @@ export const WRITE_TOOLS: readonly WriteTool[] = [
   {
     name: 'correct_hour',
     title: 'Correct an hour',
-    description: `Replace an hour's title or summary with the person's own words, as fixing an hour in Daylens does: the correction shows everywhere and survives rewrites. Give hour_id (from get_day), or date and hour (0-23), and title, summary or both. An hour can be corrected once get_day gives it an hour_id, written or not. Use the person's words, not your own. ${CONFIRMED} ${ONLY_WHEN_ASKED}`,
+    description: `Replace an hour's title or summary with the person's own words, as fixing an hour in Daylens does: the correction shows everywhere and survives rewrites. Give hour_id (from get_day), or date and hour (0-23), and title, summary or both. Any hour with something recorded can be corrected, written or not; use date and hour when it has no hour_id. Use the person's words, not your own. ${CONFIRMED} ${ONLY_WHEN_ASKED}`,
     inputSchema: {
       type: 'object',
       properties: { hour_id: { type: 'integer', minimum: 1 }, date: DATE, hour: { type: 'integer', minimum: 0, maximum: 23 }, title: { type: 'string', maxLength: 200 }, summary: { type: 'string', maxLength: 512 } },
@@ -121,6 +121,7 @@ export const WRITE_TOOLS: readonly WriteTool[] = [
     },
     change(args, ctx) {
       let id: number | null = null
+      let at: number | null = null
       if (args.hour_id !== undefined) {
         if (!Number.isInteger(args.hour_id)) throw new ToolInputError('hour_id must be a whole number')
         id = args.hour_id as number
@@ -129,9 +130,11 @@ export const WRITE_TOOLS: readonly WriteTool[] = [
         if (!m || !Number.isInteger(args.hour)) throw new ToolInputError('give hour_id, or date and hour')
         const start = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), args.hour as number).getTime()
         id = (ctx.reader.db.prepare('SELECT id FROM hours WHERE start_wall_ms = ?').pluck().get(start) as number | undefined) ?? null
-        if (id === null) throw new ToolInputError(`Daylens hasn't written the hour at ${localIso(start)} yet, so it can't be corrected`)
+        // Without an AI writing hours there is nothing written to correct, only what was recorded, which a person can name too.
+        if (id === null && !((ctx.reader.hourAt(start)?.recorded_ms ?? 0) > 0)) throw new ToolInputError(`Daylens recorded nothing in the hour at ${localIso(start)}, so it can't be corrected`)
+        at = start
       }
-      const hour = ctx.reader.writtenHour(id)
+      const hour = id === null ? { start_wall_ms: at! } : ctx.reader.writtenHour(id)
       if (!hour) throw new ToolInputError(`there is no hour ${id}`)
       if (args.title === undefined && args.summary === undefined) throw new ToolInputError('give title, summary or both')
       return {

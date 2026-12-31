@@ -9,6 +9,7 @@ import { McpServer } from '../../mcp/server.ts'
 import { describeRequest, pendingRequests, REQUEST_TTL_MS, type AssistantRequest } from '../../storage/assistantRequests.ts'
 import { HOUR, MIN, rig, T0 } from '../storage/support.ts'
 import { day } from '../retrieval/support.ts'
+import { app, focus, line } from '../support/lines.ts'
 
 process.env.TZ = 'Etc/GMT+5'
 
@@ -128,7 +129,37 @@ test('a correction, once confirmed, replaces the hour’s title everywhere', asy
   await marked
   assert.equal((await s.call('correct_hour', { date: '2026-10-16', hour: 1, title: '\u202E\u200B' })).error, true, 'a title of marks alone is refused')
   const facts = await s.call('correct_hour', { date: '2026-10-16', hour: 5, title: 'x' })
-  assert.deepEqual([facts.error, facts.text], [true, "Daylens hasn't written the hour at 2026-10-16T05:00:00-05:00 yet, so it can't be corrected"])
+  assert.deepEqual([facts.error, facts.text], [true, "Daylens recorded nothing in the hour at 2026-10-16T05:00:00-05:00, so it can't be corrected"])
+  s.close()
+})
+
+test('a correction can be undone in Daylens like the person’s own, and works on an hour no AI has written', async () => {
+  const s = setup()
+  s.watch()
+  const say = async (args: Record<string, unknown>) => {
+    const asked = s.call('correct_hour', { date: '2026-10-16', hour: 1, ...args })
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    const [r] = await s.pending()
+    assert.deepEqual(await s.app.decide(r!.id, true), { ok: true })
+    assert.match((await asked).text, /: Done\.$/)
+  }
+  const edit = () => s.r.q<{ id: number }>('SELECT max(edit_id) AS id FROM corrections WHERE undone_wall_ms IS NULL')[0]!.id
+  const was = s.r.storage.hourAt(T0)!
+  await say({ title: 'Planned the bakery budget', summary: 'Went through the costs with Dana.' })
+  assert.deepEqual([s.r.storage.hourAt(T0)!.title, s.r.storage.hourAt(T0)!.summary], ['Planned the bakery budget', 'Went through the costs with Dana.'])
+  s.r.storage.undoHourEdit(T0, edit())
+  assert.deepEqual([s.r.storage.hourAt(T0)!.title, s.r.storage.hourAt(T0)!.summary], [was.title, was.summary], 'one Undo takes back both')
+
+  // The hour after it has something recorded and nothing written, as every hour does for someone with no AI.
+  const next = T0 + HOUR
+  s.r.feed(line('session', { state: 'unlocked', snapshot: false }, next))
+  for (let m = 0; m < 6; m++) s.r.feed(focus(app('com.example.editor', { name: 'Editor' }), 'q4-budget.xlsx - Editor', next + m * MIN, m ? undefined : 'app_changed'))
+  s.r.store.flush()
+  assert.equal(s.r.storage.hourAt(next), null)
+  await say({ hour: 2, title: 'Planned the bakery budget' })
+  assert.equal(s.r.storage.hourAt(next)!.title, 'Planned the bakery budget')
+  s.r.storage.undoHourEdit(next, edit())
+  assert.equal(s.r.storage.hourAt(next)!.title, null)
   s.close()
 })
 

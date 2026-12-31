@@ -1,7 +1,7 @@
 import { SignOutButton } from "@clerk/nextjs";
 import { webIdentity } from "@/lib/auth";
 import { AccessError } from "@/lib/data/access";
-import { changeAccount, getClaude, onThisComputer, readRequest } from "@/lib/data/claude";
+import { changeAccount, onThisComputer, readRequest } from "@/lib/data/claude";
 import { requireSession } from "@/lib/session";
 import { webOrigin, webSignIn } from "@/lib/web-config";
 import { SignInShell } from "../../sign-in/SignInStage";
@@ -46,14 +46,11 @@ export default async function Authorize({ searchParams }: { searchParams: Promis
 
   const session = await requireSession();
   let account;
-  let clients = false;
   try {
     account = await changeAccount(session);
-    await getClaude(session);
-    clients = true;
   } catch (e) {
     if (!(e instanceof AccessError)) throw e;
-    if (!account) return <Message title="You can’t connect Claude" line="Use your own work account to connect Claude." />;
+    return <Message title="You can’t connect Claude" line="Use your own work account to connect Claude." />;
   }
   return (
     <Message
@@ -61,12 +58,8 @@ export default async function Authorize({ searchParams }: { searchParams: Promis
       line={`${account.email}. ${onThisComputer(asked.redirectUri) ? "Only continue if you just started Claude Code on this computer." : "You’ll go back to claude.ai."}`}
     >
       <form className="wl-content wl-actions">
-        <p>Claude can ask your reviewer to return one of your weeks and send the reason you give it. It can’t see your hours or edit them.</p>
-        <button className="btn primary small" formAction={allow.bind(null, params, session.memberId, "changes")}>Allow timesheet requests</button>
-        {clients && <>
-          <p>Or let Claude see team and client names and suggest clients for you to check. It can’t make timesheet requests with this connection.</p>
-          <button className="btn secondary small" formAction={allow.bind(null, params, session.memberId, "clients")}>Allow client lists</button>
-        </>}
+        <p>Claude will see what you can see in Daylens, and can ask your reviewer to send one of your weeks back. It can’t change or approve hours.</p>
+        <button className="btn primary small" formAction={allow.bind(null, params, session.memberId, "work")}>Allow</button>
         <button className="btn quiet small" formAction={cancel.bind(null, params)}>Cancel</button>
       </form>
     </Message>

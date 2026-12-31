@@ -44,9 +44,11 @@ Set `DATABASE_URL` to the migrated staging database, `DAYLENS_WEB_URL` to the HT
 
 ## Connect Claude
 
-Any active member can open **My week › Request changes through Claude**, add the dashboard's `/mcp` connector and choose **Allow timesheet requests**. That connection can ask a reviewer to return the person's own submitted or approved week. Give Claude the Monday and the correction to request. It cannot read hours, change them or access client lists. Disconnect it from My week. Existing client list connections keep their original permissions.
+Anyone active in the firm adds Daylens to their own Claude: **Connect** beside Claude in Settings › Account in the app, **My week › Connect Claude** on the web, or Settings › Claude for owners and admins. Claude's page opens with Daylens filled in; they add it, sign in with their work email and press **Allow**. It then works in Claude on the web, on a phone, in the Claude app and in Claude Code. On a Claude Team or Enterprise plan, an owner of that plan adds Daylens once with the address `https://<the dashboard>/mcp`, and each person then connects it.
 
-An owner, or an admin who may add clients, adds Daylens to their own Claude from Settings › Claude, or by adding a custom connector in Claude with the address `https://<the dashboard>/mcp`. Claude sees team and client names and sends lists of clients to check. It needs `DAYLENS_WEB_URL` set to an address Claude's servers can reach over HTTPS, so it doesn't work with a dashboard on `localhost`; Claude Code on the same computer does. How it works: [System design](../../docs/system-design.md#enterprise-admin-dashboard-and-org-database).
+Claude answers at the person's own level, checked again on every question: staff about their own weeks, reviewers also about the weeks sent to them, directors and admins about their people and clients, HR about who has joined and sent a week, and owners about all of it. It can't enter, send or approve hours. It can ask a reviewer to send a week back, after the person says yes, and owners and admins who may add clients can have it send a list of clients to check. The audit log says when someone read about other people through Claude. Connections made before this keep only what they were allowed.
+
+It needs `DAYLENS_WEB_URL` set to an address Claude's servers can reach over HTTPS, so it doesn't work with a dashboard on `localhost`; Claude Code on the same computer does. How it works: [System design](../../docs/system-design.md#enterprise-admin-dashboard-and-org-database).
 
 ## Turn on Chat for a firm
 
@@ -88,6 +90,10 @@ Use `reportsTo` on a person or the owner for their manager’s work email. Leave
 List each project under its client. In `projectAssignments`, match that client and project by name and list individual work emails from this file. Use `"private": true` to keep a project limited to named people. Assigning a department to a non-private client still includes the whole department. Review notes under `reviewOnly` never grant access.
 
 The check rejects reporting loops, missing references and duplicate assignments. Reruns skip deactivated people, archived work and previously removed assignments. A conflicting manager stops the import. Migrate an older database before checking an existing firm.
+
+A firm needs one client for its own work, so everyone has somewhere to put hours that aren't a client's: `{ "name": "Larchmont", "billable": false, "projects": ["Internal"] }`. With no `departments` it's for the whole firm. The check says the firm isn't ready while anyone has no project; add `--who` to see their names.
+
+A director can run more than one department: `"department": "Audit", "alsoDirects": ["Tax"]`.
 
 A role is `staff` (the default), `approver`, `director`, `admin` or `hr`. A director needs a department. `chat` is what firm Chat may cost in US dollars a month; leave it out to keep Chat off. A client can also be `"private": true` or `"billable": false`.
 
