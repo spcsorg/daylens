@@ -132,6 +132,7 @@ export async function setUpFirm(file: FirmFile, db: Db, { apply = false } = {}):
     return { applied: false, created: false, added, withoutProject: names };
   }
 
+  if (there) await openOwnWorkToAll(session, db);
   for (const name of departments) await editDirectory(session, { kind: "createTeam", name }, db);
   const { teams, clients: before, archived } = await getSetup(session, db);
   const team = (name: string) => teams.find((t) => same(t.name, name.trim()))!.id;
@@ -156,8 +157,7 @@ export async function setUpFirm(file: FirmFile, db: Db, { apply = false } = {}):
     });
   }
   if (hasLinks) Object.assign(added, await connectFirm(db, memberId, links, true));
-  const own = wanted.clients.find((c) => c.billable === false && !c.private && !c.departments?.length)?.name.trim() ?? null;
-  await openOwnWorkToAll(session, own, clients.some((c) => c.name.trim() === own), db);
+  await openOwnWorkToAll(session, db);
   if (file.chat) {
     const { rows: [org] } = await db.execute<{ id: string }>(sql`select org_id as id from members where id = ${memberId}`);
     const [cap] = await db.select().from(chatCaps).where(eq(chatCaps.orgId, org!.id));

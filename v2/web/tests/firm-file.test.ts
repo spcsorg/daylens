@@ -273,6 +273,8 @@ it("never puts the firm on unbilled work that is for one person, or gives a clie
     clients: [{ name: "Muhazi", billable: false, projects: ["Internal", "Training"] }, { name: "School charity", billable: false, projects: ["Pro bono", "School run"] }, { name: "Rubavu Press", projects: ["Books", "Payroll", "VAT"] }],
     people: [...lodge.people!, { name: "Paul Rukundo", email: "paul@muhazi.example", department: "Advisory" }, { name: "Lea Ingabire", email: "lea@muhazi.example" }],
   };
+  // As in a firm set up before its own work was remembered.
+  await env.pool.query("update orgs set setup = setup - 'ownWork' where id = $1", [o.org]);
   expect((await setUpFirm(later, env.db, { apply: true })).withoutProject).toEqual([]);
   expect(await on("School charity"), "its new project waits for someone").toEqual(["Pro bono: Jean Mugisha"]);
   expect(await on("Rubavu Press"), "Books stays empty").toEqual(["Payroll: Audit", "VAT: Audit"]);
@@ -280,6 +282,11 @@ it("never puts the firm on unbilled work that is for one person, or gives a clie
   expect(await on("Muhazi")).toEqual(["Internal", "Training"].flatMap((p) => all.map((who) => p + ": " + who)));
   await finishStep({ memberId: o.owner }, "share", env.db);
   expect(await on("School charity")).toEqual(["Pro bono: Jean Mugisha"]);
+
+  // More unbilled work never takes its place, and someone who joins later still gets it from a file that doesn't name it.
+  await setUpFirm({ ...later, clients: [{ name: "Church books", billable: false, projects: ["Books"] }], people: [{ name: "Ange Mutoni", email: "ange@muhazi.example" }] }, env.db, { apply: true });
+  expect(await on("Muhazi")).toContain("Internal: Ange Mutoni");
+  expect(await on("Church books")).not.toContain("Books: Ange Mutoni");
 });
 
 it("never guesses that one person's unbilled work is the firm's own", async () => {
@@ -293,4 +300,6 @@ it("never guesses that one person's unbilled work is the firm's own", async () =
   await unassign({ memberId: o.owner }, a.id, env.db);
   await expect(finishStep({ memberId: o.owner }, "share", env.db), "nor once that person is off it").rejects.toMatchObject({ fields: { people: expect.stringContaining("Jean Mugisha") } });
   expect(await on()).toBe(0);
+  await finishStep({ memberId: o.owner }, "clients", env.db);
+  expect(await on(), "Clients in setup leaves it empty too").toBe(0);
 });

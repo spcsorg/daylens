@@ -275,10 +275,11 @@ async function fillGaps(tx: Tx, t: Tables, access: Access) {
     return id;
   };
   await loadAssignments(tx, t, orgId);
+  const { emptied } = await takenOff(tx, orgId);
   for (const c of t.clients) {
     if (c.archivedAt) continue;
     if (!t.projects.some((p) => p.clientId === c.id && !p.archivedAt)) await project(c.id, DEFAULT_PROJECT, `${c.code} work`, c.billable);
-    await putTeamsOn(tx, t, access, c);
+    await putTeamsOn(tx, t, access, c, [], new Set(t.projects.flatMap((p) => (emptied.has(p.id) ? [] : [p.id]))));
   }
   if (t.clients.some((c) => isOwnWork(t, c))) return openOwnWork(tx, t, access);
   const name = `${org.shortName}’s own work`;
@@ -287,31 +288,35 @@ async function fillGaps(tx: Tx, t: Tables, access: Access) {
   await audit(tx, access, "client.created", `client:${id}`);
   await project(id, name, `${org.shortName.slice(0, 20)} own`, false);
   t.clients.push({ id, orgId, name, code, billable: false, aliases: [], domains: [], emailDomains: [] });
-  await openOwnWork(tx, t, access);
+  await openOwnWork(tx, t, access, { made: id });
+}
+
+/** Who was taken off which project by hand, and the projects that happened on. */
+async function takenOff(tx: Tx, orgId: string) {
+  const { rows } = await tx.execute<{ target: string }>(sql`select target from audit_log where org_id = ${orgId} and action = 'assignment.removed'`);
+  return { removed: new Set(rows.map((r) => r.target)), emptied: new Set(rows.map((r) => r.target.split("/")[0]!.replace("project:", ""))) };
 }
 
 /**
  * The firm's own work is for everyone: each department, and by name whoever is in none. One taken off it stays off.
  * Which client that is gets saved the first time it's sure, because unbilled work for one person looks the same later.
- * `named`: the only client it may be, when a file says so, and whether that run made it.
+ * `made`: the client setup just made for it. `staffed`: only one that already has the departments on it will do.
  */
-async function openOwnWork(tx: Tx, t: Tables, access: Access, named?: { name: string | null; made: boolean }) {
+async function openOwnWork(tx: Tx, t: Tables, access: Access, { made, staffed = false }: { made?: string; staffed?: boolean } = {}) {
   const { org } = access;
   const orgId = org.id;
-  const { rows } = await tx.execute<{ target: string }>(sql`select target from audit_log where org_id = ${orgId} and action = 'assignment.removed'`);
-  const removed = new Set(rows.map((r) => r.target));
-  const emptied = new Set(rows.map((r) => r.target.split("/")[0]));
+  const { removed, emptied } = await takenOff(tx, orgId);
   const departments = t.teams.filter((x) => x.orgId === orgId && !x.leadId);
   const projects = (id: string) => t.projects.filter((p) => p.clientId === id && !p.archivedAt);
   const could = t.clients.filter((c) => c.orgId === orgId && !c.archivedAt && !c.private && isOwnWork(t, c) && projects(c.id).length);
   const everyones = (id: string) => projects(id).every((p) => {
     const on = t.assignments.filter((a) => a.projectId === p.id);
-    if (!on.length) return !emptied.has(`project:${p.id}`);
+    if (!on.length) return !(staffed && departments.length) && !emptied.has(p.id);
     return on.some((a) => a.teamId) && departments.every((x) => on.some((a) => a.teamId === x.id) || removed.has(`project:${p.id}/team:${x.id}`));
   });
-  let own = could.find((c) => c.id === org.setup?.ownWork);
-  if (!org.setup?.ownWork) {
-    const sure = could.filter((c) => (!named || same(c.name, named.name ?? "")) && (named?.made || everyones(c.id)));
+  let own = could.find((c) => c.id === (made ?? org.setup?.ownWork));
+  if (made || !org.setup?.ownWork) {
+    const sure = made ? could.filter((c) => c.id === made) : could.filter((c) => everyones(c.id));
     if (sure.length !== 1) return;
     own = sure[0]!;
     await tx.update(s.orgs).set({ setup: sql`jsonb_set(${s.orgs.setup}, '{ownWork}', to_jsonb(${own.id}::text))` }).where(eq(s.orgs.id, orgId));
@@ -328,12 +333,12 @@ async function openOwnWork(tx: Tx, t: Tables, access: Access, named?: { name: st
   }
 }
 
-/** The same after a file was imported. `name`: the client the file gives for the firm's own work. */
-export function openOwnWorkToAll(session: Session, name: string | null, made: boolean, db: Db = appDb()) {
+/** The same around an import: before it, so a firm's own work is known by what's there now, and after it for whoever joined. */
+export function openOwnWorkToAll(session: Session, db: Db = appDb()) {
   return asWriter(session, db, async (tx, t, access) => {
     requireOwner(access);
     await loadAssignments(tx, t, access.org.id);
-    await openOwnWork(tx, t, access, { name, made });
+    await openOwnWork(tx, t, access, { staffed: true });
   }, "clients");
 }
 
