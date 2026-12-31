@@ -8,6 +8,7 @@ const names = [
   'reports_opened', 'reports_asked', 'report_exported',
   'member_provisioned', 'directory_updated',
   'week_submitted', 'week_approved', 'week_returned', 'week_reopened',
+  'signed_in', 'first_hour_recorded',
   'installed', 'setup_finished', 'first_day_recorded', 'first_chat_answered', 'active_day', 'updated', 'crashed', 'update_failed',
 ] as const
 

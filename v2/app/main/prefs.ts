@@ -21,6 +21,8 @@ export interface Prefs {
   recordFrom?: number
   /** Enterprise: the AI the firm last said its people use in Chat. */
   firmAi?: Cli
+  /** Enterprise: their first hour of work here has been counted. */
+  firstHour?: true
   /** Unset until the person has seen the choice. */
   sharing?: boolean
   usage?: UsageLog

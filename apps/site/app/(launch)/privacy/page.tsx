@@ -287,8 +287,8 @@ export default function PrivacyPage() {
 
           <h3>Crash reports and usage</h3>
           <p>
-            Daylens can tell us when part of it fails, and count a few moments: installed, setup finished, first day
-            recorded, first chat answered, updated, and each day it is used. We use this to fix problems and see whether
+            Daylens can tell us when part of it fails, and count a few moments: installed, setup finished, first hour
+            and first day recorded, first chat answered, updated, and each day it is used. We use this to fix problems and see whether
             Daylens is useful. The switch starts on, and nothing is sent until you&rsquo;ve seen it in setup and gone on. You can turn it off
             at any time in Settings › Recording &amp; privacy.
           </p>

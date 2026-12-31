@@ -5,7 +5,7 @@ import { TEST_BUILD, testOffsetMs } from './testEnv.ts'
 import { BrowserWindow, Menu, MessageChannelMain, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, net, powerMonitor, protocol, safeStorage, screen, session, shell, utilityProcess, type UtilityProcess } from 'electron'
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -702,6 +702,7 @@ async function workAction(action: WorkAction): Promise<ActionResult> {
             return { ok: true }
           } catch (err) {
             if (browserAttempt.signal.aborted) return { ok: false, error: 'cancelled' }
+            void auth.track('signed_in')
             throw err
           } finally {
             browserAttempt = undefined
@@ -722,6 +723,7 @@ async function workAction(action: WorkAction): Promise<ActionResult> {
       }
     }
     return { ok: true }
+        void auth.track('signed_in')
   } catch (err) {
     if (action.a !== 'work_sign_out') void auth.track('sign_in_failed')
     return { ok: false, error: workError(err) }
@@ -1069,6 +1071,7 @@ app.whenReady().then(async () => {
     startServices()
     if (interactive && !win) win = createWindow()
   }
+    void countInstall()
 })
 
 async function beginWork(): Promise<boolean> {
@@ -1129,6 +1132,30 @@ function watchUpdates(): void {
     },
     onFailed: (stage) => reportOnline('UpdateFailed', stage),
     ...(work && { latest: async () => work.member && auth && work.sync?.state !== 'denied' ? auth.latest(work.member) : null }),
+const FIRST_HOUR = 60 * 60_000
+let nextHourCheck = 0
+/** Counts the moment an hour of someone's work is first here: the first sign that Daylens works for them. */
+async function watchFirstHour(): Promise<void> {
+  if (Date.now() < nextHourCheck || (work ? !auth?.analytics || prefs.firstHour : !usage?.awaitsFirstHour())) return
+  nextHourCheck = Date.now() + 5 * 60_000
+  const day = await query<DayView>({ q: 'day', date: new Date().toLocaleDateString('en-CA') }).catch(() => null)
+  if (!day || day.total_ms < FIRST_HOUR) return
+  if (!work) usage?.reached('first_hour_recorded')
+  // Offline, it is tried again.
+  else if (await auth?.track('first_hour_recorded')) savePrefs({ firstHour: true })
+}
+
+/** Once on this computer, before anyone has signed in. */
+async function countInstall(): Promise<void> {
+  const counted = path.join(app.getPath('userData'), 'installed')
+  if (!auth?.analytics || existsSync(counted) || !await auth.track('installed')) return
+  try {
+    writeFileSync(counted, '')
+  } catch (err) {
+    log(`Remembering the install failed: ${err}`)
+  }
+}
+
   })
 }
 
@@ -1174,6 +1201,7 @@ function startServices(): void {
   if (loadedWindow) connectWindow(loadedWindow)
   void setupBrowserHosts()
   if (!BENCH) {
+    void watchFirstHour()
     tray = createTray({
       now: async () => {
         const day = await query<DayView>({ q: 'day', date: new Date().toLocaleDateString('en-CA') })

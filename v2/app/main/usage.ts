@@ -4,7 +4,7 @@ import { crashReporter, type Failure } from '../shared/crashReports.ts'
 import { productEvents, type Project } from '../shared/productEvents.ts'
 import type { Prefs } from './prefs.ts'
 
-const MILESTONES = ['installed', 'setup_finished', 'first_day_recorded', 'first_chat_answered'] as const
+const MILESTONES = ['installed', 'setup_finished', 'first_hour_recorded', 'first_day_recorded', 'first_chat_answered'] as const
 type Milestone = typeof MILESTONES[number]
 interface Waiting {
   event: Milestone | 'active_day' | 'updated'
@@ -90,6 +90,12 @@ export function shareUsage(o: {
 
   return {
     reached,
+
+    /** Whether its first hour is still to come. Someone past a first day before this was counted had it long ago. */
+    awaitsFirstHour(): boolean {
+      const done = o.prefs().usage?.done
+      return !!done && on() && !done.includes('first_hour_recorded') && !done.includes('first_day_recorded')
+    },
 
     share(sharing: boolean): void {
       const { usage, onboarded } = o.prefs()

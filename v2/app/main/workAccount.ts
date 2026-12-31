@@ -7,6 +7,7 @@ import { productEvents } from '../shared/productEvents.ts'
 import { dashboardSettings } from './localDashboard.ts'
 import { paths } from './paths.ts'
 import { TEST_BUILD, testOffsetMs } from './testEnv.ts'
+import type { UsageDestination } from './usage.ts'
 import { createWorkEmail, WorkEmailError } from './workEmail.ts'
 
 const config = path.join(path.dirname(paths.renderer), 'enterprise.json')
@@ -45,6 +46,7 @@ export function openWorkEmail() {
   const { publishableKey, server, analytics, sentryDsn } = mode === 'work-test' ? {
     publishableKey: 'pk_test_' + Buffer.from('clerk.example.com$').toString('base64url'),
     server: 'https://work.example.com',
+    ...JSON.parse(process.env.DAYLENS_TEST_USAGE ?? '{}') as UsageDestination,
   } : dashboardSettings(readFileSync(config, 'utf8'), readDesktop)
   const request: typeof fetch | undefined = mode === 'work-test' ? (input, init) => globalThis.fetch(input, init) : undefined
   return { ...createWorkEmail({ publishableKey, server, fetch: request, vault }), analytics, sentryDsn, track: productEvents('desktop', analytics) }
