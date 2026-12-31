@@ -53,6 +53,22 @@ Daylens asks the dashboard for a newer version ten seconds after sign-in and eve
 
 Installers made before 27 December 2026 have no updater. Install the current one over them once: the record, the sign-in and the settings stay.
 
+## Looking after the laptops
+
+| What someone says | What it is | What to do |
+|---|---|---|
+| “Windows protected your PC”, with no Run anyway | Smart App Control is on. It refuses unsigned apps, and can’t allow one | Nothing in Daylens gets past it. Turn it off in Windows Security › App & browser control, which the firm’s IT decides, or wait for a signed installer |
+| The antivirus removed or held Daylens | An unsigned app that watches the window in front | Allow the installer by its SHA-256 and the folder `%LOCALAPPDATA%\Programs\daylens-enterprise` |
+| “It asks for an administrator” | Not Daylens: it installs for one person | Check that they opened the file from `/start` |
+| “Daylens can’t save what it records” | The disk is full. A little waits in memory, then is lost | Free some space. The message goes by itself |
+| Hours missing after lunch or overnight | Asleep, locked or away isn’t work | Add an entry in My timesheet |
+| “Offline” in Settings › Account | No way to the dashboard | Work is kept and sent later. A firewall must allow the dashboard, Clerk and the installer bucket over HTTPS |
+| A new laptop | The record stays on the old one | Install from `/start` and sign in. Weeks already sent, and work already matched to clients, are on the dashboard |
+| Someone leaves | | Deactivate them in Settings › Members. Daylens signs them out when it next reaches the dashboard. Their record stays on the laptop until `%APPDATA%\Daylens V2 Shell Enterprise` is deleted |
+| Uninstalling | The app, its shortcuts and its startup entry go. The record stays, so installing again carries on | Delete that same folder to remove the record too |
+
+Settings › General names the version, which a report of a fault should give.
+
 ## Local Windows pilot
 
 ### Start the local dashboard

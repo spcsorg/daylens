@@ -43,6 +43,7 @@ export function Download({ name, firm, email, ask, platform }: { platform: WorkP
               <span className="start-mark">More info</span>
               <span className="start-mark start-run">Run anyway</span>
             </div>
+            No <b>Run anyway</b>? This computer only allows apps Windows knows. {ask ? `Tell ${ask}.` : "Tell whoever set up Daylens."}
           </li>
           <li>Daylens opens. Sign in with {email}.</li>
         </ol>
