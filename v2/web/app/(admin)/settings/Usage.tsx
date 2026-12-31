@@ -9,7 +9,10 @@ export async function Usage({ date }: { date?: string }) {
   const data = await getUsage(await requireSession(), date);
   const { month } = data;
   const link = (day: string) => `/settings?tab=usage&date=${day}`;
-  const enabled = data.hosted && data.limit > 0 && data.personal > 0;
+  const state = !(data.limit && data.personal) ? "Firm Chat is off."
+    : !chatKeyed() ? "Firm Chat waits for an AI key on the server."
+      : data.hosted ? "Firm Chat is on."
+        : "Firm Chat is off. To turn it on, choose Firm-hosted Claude in Policy.";
   return <div className="settings-stack">
     <section>
       <div className="settings-row">
@@ -23,19 +26,19 @@ export async function Usage({ date }: { date?: string }) {
         <Stat label="AI cost" value={usd(data.cost / 1e6)} />
       </div>
       <h2 className="settings-heading">Firm Chat</h2>
-      <p className="settings-lead">{!enabled ? "Firm Chat is off." : chatKeyed() ? "Firm Chat is on." : "Firm Chat waits for an AI key on the server."} Requests include confirmed charges and reservations. Personal subscriptions are separate.</p>
+      <p className="settings-lead">{state} What people pay for their own Claude or ChatGPT isn’t counted here.</p>
       <div className="settings-card">
         <div className="settings-row">
           <div className="settings-row-text">
-            <span className="settings-row-label">Confirmed charges</span>
+            <span className="settings-row-label">Spent</span>
             <span className="settings-row-detail">{data.users === 1 ? "1 person" : `${data.users} people`} used firm Chat in {month.label}.</span>
           </div>
           <strong>{usd(data.cost / 1e6)}</strong>
         </div>
         <div className="settings-row">
           <div className="settings-row-text">
-            <span className="settings-row-label">Reserved</span>
-            <span className="settings-row-detail">The most unconfirmed requests could cost. Each reservation counts toward the cap for its month.</span>
+            <span className="settings-row-label">Set aside</span>
+            <span className="settings-row-detail">The most that answers without a final price yet could cost. It counts toward the limit.</span>
           </div>
           <strong>{usd(data.pending / 1e6)}</strong>
         </div>

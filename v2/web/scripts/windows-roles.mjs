@@ -52,7 +52,7 @@ try {
       await page.evaluate(() => document.fonts.ready);
       const text = await page.locator("body").innerText();
       assert(text.length > 50 && !/Application error|Internal Server Error|couldn’t open this page/i.test(text), role + " " + path);
-      if (path === "settings?tab=usage") assert.match(text, /Confirmed charges/);
+      if (path === "settings?tab=usage") assert.match(text, /Set aside/);
       if (path === "roster") assert.match(text, /Missing/);
 
       const windowsStart = path === "start" && process.platform === "win32";
@@ -120,7 +120,7 @@ try {
       await page.waitForURL((u) => u.pathname === allowed[role]);
       await page.waitForLoadState("networkidle");
       if (allowed[role] === "/settings") await page.getByText("Policy", { exact: true }).first().waitFor();
-      assert.doesNotMatch(await page.locator("body").innerText(), /Confirmed charges|AI cost|Application error|Internal Server Error/i);
+      assert.doesNotMatch(await page.locator("body").innerText(), /Set aside|AI cost|Application error|Internal Server Error/i);
     }
     assert.deepEqual(errors, []);
     await page.context().close();
