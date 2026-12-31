@@ -178,8 +178,14 @@ function NoteWindowsVersion {
 }
 # Windows 11 opens Start by itself after a first sign-in, over whatever comes next.
 function CloseStart {
-  if (FindRead 'Search for apps, settings' $null) { Shot 'start-opened-by-itself'; Keys '{ESC}'; Start-Sleep 1; return $true }
-  return $false
+  for ($i = 0; $i -lt 6 -and (FindRead 'Search for apps, settings|Search the web' $null); $i++) {
+    if (!$i) { Shot 'start-opened-by-itself' }
+    # Escape first closes a folder inside Start; the Start button closes all of it.
+    $start = if ($i -ge 2) { FindControl '^Start$' (Panes 'explorer' | Where-Object { $_.Class -eq 'Shell_TrayWnd' } | Select-Object -First 1) }
+    if ($start) { [Hand]::Click($start.X, $start.Y); Note 'clicked Start to close it' } else { Keys '{ESC}' }
+    Start-Sleep 1
+  }
+  return $i -gt 0
 }
 # A new Windows account is asked about privacy once, over everything else. Answer it as offered, then clear the desk.
 function SettleDesktop {
