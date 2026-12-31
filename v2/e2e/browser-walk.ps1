@@ -91,6 +91,26 @@ function DownloadView {
   if (HardBlock $items) { throw 'Browser block: stopping here' }
   return $items
 }
+function ExpandOptions($items) {
+  if ($Browser -ne 'msedge' -or (Test-Path $download) -or !($items.Name -like "*$name*") -or
+      !($items.Name -match 'Make sure you trust') -or !($items.Name -match 'isn.t commonly downloaded') -or
+      (HardBlock $items) -or (Get-FileHash $file).Hash -ne $expected) { return $false }
+  $delete = @($items | Where-Object { $_.Name -eq 'Delete' -and $_.Type -match '\.(Button|SplitButton)$' })
+  if ($delete.Count -ne 1) { return $false }
+  $box = $delete[0].Rect
+  $expand = $null
+  if ($delete[0].Node.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$expand)) {
+    $expand.Expand()
+    Note 'Expanded the split menu'
+    return $true
+  }
+  $arrows = @($items | Where-Object {
+    $_.Type -match '\.(Button|SplitButton)$' -and $_.Rect.Left -gt $box.Left -and
+      $_.Rect.Left -le $box.Right+12 -and [Math]::Abs(($_.Rect.Top + $_.Rect.Height/2) - ($box.Top + $box.Height/2)) -le 8
+  })
+  Note "Adjacent menu controls: $($arrows.Count)"
+  return (Choose $arrows '^(More|More actions|More options|Show options|Show more options|Show more actions|Other actions|Open menu|Show menu|More choices|Additional options|Additional actions)$')
+}
 Note (Get-CimInstance Win32_OperatingSystem).Caption
 $exe = if ($Browser -eq 'msedge') { "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" } else { "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" }
 Note "$Browser $((Get-Item $exe).VersionInfo.ProductVersion)"
@@ -174,11 +194,12 @@ try {
     if (!(Test-Path $download) -and (Choose $items '^Keep$')) {
       Shot '08-keep'
       $items = @(DownloadView)
-      if (Choose $items '^(Show more|More details)$') {
+      if (ExpandOptions $items) {
+        Start-Sleep -Milliseconds 500
         Shot '09-details'
         $items = @(DownloadView)
+        if (($items.Name -like "*$name*") -and !(Test-Path $download) -and (Get-FileHash $file).Hash -eq $expected -and (Choose $items '^Keep anyway$')) { Shot '10-kept' }
       }
-      if (($items.Name -like "*$name*") -and !(Test-Path $download) -and (Choose $items '^Keep anyway$')) { Shot '10-kept' }
     }
   }
   Start-Sleep 3
