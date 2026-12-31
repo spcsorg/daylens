@@ -18,7 +18,8 @@ try {
   Start-Process $exe '--force-renderer-accessibility http://127.0.0.1:3259/' -WindowStyle Maximized
   Start-Sleep 10
   Shot 'chrome-opens'
-  for ($i = 0; $i -lt 6; $i++) {
+  for ($i = 0; $i -lt 8; $i++) {
+    [void](CloseStart)
     if (Find '^Download for Windows$' (Panes 'chrome')) { break }
     if (!(Press '^(Don.t sign in|Stay signed out|Use Chrome without an account|No thanks|Not now|Skip|Got it|Start browsing)$' (Panes 'chrome'))) { Start-Sleep 2 }
     Shot 'chrome-welcome'

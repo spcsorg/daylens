@@ -176,6 +176,11 @@ function NoteWindowsVersion {
   $s = Area
   Note "Screen $($s.Width)x$($s.Height); screen reading: $(if ($ocr) { $ocr.RecognizerLanguage.LanguageTag } else { 'none' })"
 }
+# Windows 11 opens Start by itself after a first sign-in, over whatever comes next.
+function CloseStart {
+  if (FindRead 'Search for apps, settings' $null) { Shot 'start-opened-by-itself'; Keys '{ESC}'; Start-Sleep 1; return $true }
+  return $false
+}
 # A new Windows account is asked about privacy once, over everything else. Answer it as offered, then clear the desk.
 function SettleDesktop {
   for ($i = 0; $i -lt 8; $i++) {
@@ -185,7 +190,7 @@ function SettleDesktop {
     Note "Windows' own first questions: $($button.Name)"
     Start-Sleep 2
   }
-  Start-Sleep 3
+  for ($i = 0; $i -lt 10; $i++) { if (CloseStart) { break }; Start-Sleep 1 }
   (New-Object -ComObject Shell.Application).MinimizeAll()
   Start-Sleep 1
   NoteWindows
@@ -198,7 +203,7 @@ function Until($ready, $seconds = 60) {
 function DaylensPanes { Panes '^Daylens Enterprise$' }
 function DaylensWindow { DaylensPanes | Where-Object { $_.Class -eq 'Chrome_WidgetWin_1' -and $_.Width -gt 500 } | Select-Object -First 1 }
 function MustPress($pattern, $seconds = 30, $panes = { DaylensPanes }) {
-  if (Until { Press $pattern (& $panes) } $seconds) { return }
+  if (Until { [void](CloseStart); Press $pattern (& $panes) } $seconds) { return }
   NoteWindows
   NoteWords
   throw "Nothing on the screen says $pattern"
