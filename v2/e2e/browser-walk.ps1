@@ -159,8 +159,15 @@ try {
     Hover $row
     Shot '06-hover'
     $items = @(DownloadView)
-    $near = @($items | Where-Object { $_.Rect.Bottom -gt ($row.Rect.Top-24) -and $_.Rect.Top -lt ($row.Rect.Bottom+40) })
-    if (Choose $near '^(More actions|More options|More actions for Daylens-.+|More options for Daylens-.+|More)$') {
+    $delete = @($items | Where-Object { $_.Name -eq 'Delete' -and $_.Type -eq 'ControlType.Button' })
+    $actions = @($items | Where-Object {
+      $y = $_.Rect.Top + $_.Rect.Height/2
+      $_.Name -eq 'More actions' -and $_.Type -eq 'ControlType.Button' -and
+        (($y -ge $row.Rect.Top -and $y -le $row.Rect.Bottom) -or
+         ($delete.Count -eq 1 -and [Math]::Abs($y - ($delete[0].Rect.Top + $delete[0].Rect.Height/2)) -le 20))
+    })
+    Note "Row buttons: $($delete.Count) Delete, $($actions.Count) More actions"
+    if ($Browser -eq 'msedge' -and !(Test-Path $download) -and (Choose $actions '^More actions$')) {
       Shot '07-menu'
       $items = @(DownloadView)
     }
