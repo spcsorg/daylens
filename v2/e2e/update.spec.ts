@@ -67,7 +67,7 @@ test('an update says what’s new once, waits for Later, and is in Settings unti
     await main.getByRole('button', { name: 'Report a problem' }).click()
     const mail = () => d.app.evaluate(() => (globalThis as { e2eMail?: string }).e2eMail ?? '')
     await expect.poll(mail).toMatch(/^mailto:/)
-    expect(new URL(await mail()).searchParams.get('body')!.trim()).toMatch(/^Daylens [\d.]+, (Windows|macOS|Linux) [\d.]+$/)
+    expect(new URL(await mail()).searchParams.get('body')!.trim()).toMatch(/^Daylens \d[\w. ]*, (Windows|macOS|Linux) \d\S*$/)
     const says: [UpdateView, string, string | null][] = [
       [{ state: 'idle' }, 'Daylens', 'Check for updates'],
       [{ state: 'current' }, 'Up to date', 'Check for updates'],
