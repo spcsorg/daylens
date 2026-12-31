@@ -62,7 +62,7 @@ it("answers what someone did for a client, and whether their week is ready, from
   const zone = "Africa/Kigali", client = env.tables.clients.find((c) => c.name === "Hillcrest Schools Trust")!;
   const recorded = async () => (await q<{ client: string; project: string; hours: number }>(`select coalesce(c.name, 'No client') as client, coalesce(p.name, 'No project') as project, sum(r.seconds)::float / 3600 as hours
     from daily_rollups r left join projects p on p.id = r.project_id left join clients c on c.id = p.client_id where r.member_id = $1 and r.date between $2 and $3 group by 1, 2`, [grace.id, span.from, span.to]));
-  const time = async (args = {}) => (await use("Grace Mukamana", "my_time", { ...span, ...args })).structuredContent as unknown as Mine;
+  const time = async (args = {}) => (await ask("Grace Mukamana", "my_time", { ...span, ...args })).structuredContent as unknown as Mine;
   const truth = await recorded(), mine = await time();
   expect(truth.length).toBeGreaterThan(3);
   expect(mine.recorded_hours).toBeCloseTo(truth.reduce((n, r) => n + r.hours, 0), 1);
@@ -80,47 +80,47 @@ it("answers what someone did for a client, and whether their week is ready, from
   expect(after.recorded_hours).toBeGreaterThan(before);
   expect(after.work.map((w) => w.project)).toContain("No project");
   expect((await time()).recorded_hours).toBeCloseTo(mine.recorded_hours, 1);
-  const ready = (await use("Grace Mukamana", "my_week", { week })).structuredContent;
+  const ready = (await ask("Grace Mukamana", "my_week", { week })).structuredContent;
   expect(ready).toMatchObject({ week_start: week, status: expect.any(String), entered_hours: expect.any(Number), working_days_with_nothing_entered: expect.any(Array) });
   expect(JSON.stringify([mine, ready])).not.toMatch(/Patrick|Diane|Tomás/);
 });
 
 it("shows a lead and a director only the people they answer for, and says nothing about the others", async () => {
-  const outside = await use("Diane Ingabire", "read_week", { person: "Tomás Herrera", week });
+  const outside = await ask("Diane Ingabire", "read_week", { person: "Tomás Herrera", week });
   expect(outside).toMatchObject({ isError: true });
   expect(outside.content![0]!.text).toBe("There’s no person by that name that you can see.");
-  expect((await use("Diane Ingabire", "read_week", { person: "Nobody Atall", week })).content![0]!.text).toBe(outside.content![0]!.text);
-  const people = (await use("Diane Ingabire", "people_time", span)).structuredContent as unknown as { people: { name: string }[] };
+  expect((await ask("Diane Ingabire", "read_week", { person: "Nobody Atall", week })).content![0]!.text).toBe(outside.content![0]!.text);
+  const people = (await ask("Diane Ingabire", "people_time", span)).structuredContent as unknown as { people: { name: string }[] };
   expect(people.people.length).toBeGreaterThan(3);
   expect(people.people.map((p) => p.name)).not.toContain("Tomás Herrera");
-  const firm = (await use("Paul Mwangi", "people_time", span)).structuredContent as unknown as typeof people;
+  const firm = (await ask("Paul Mwangi", "people_time", span)).structuredContent as unknown as typeof people;
   expect(firm.people.length).toBeGreaterThan(people.people.length);
-  const sent = (await use("Patrick Mugisha", "weeks_to_review", { week: addDays(week, -7) })).structuredContent as unknown as { people: { name: string }[] };
+  const sent = (await ask("Patrick Mugisha", "weeks_to_review", { week: addDays(week, -7) })).structuredContent as unknown as { people: { name: string }[] };
   const own = new Set((await q<{ name: string }>("select name from members where approver_id = $1", [member("Patrick Mugisha").id])).map((x) => x.name));
   expect(sent.people.length).toBeGreaterThan(0);
   for (const p of sent.people) expect(own.has(p.name), p.name).toBe(true);
-  const staff = JSON.stringify((await use("Zainab Bello", "staff_list")).structuredContent);
+  const staff = JSON.stringify((await ask("Zainab Bello", "staff_list")).structuredContent);
   expect(staff).toContain("Grace Mukamana");
   for (const c of env.tables.clients) expect(staff).not.toContain(c.name);
 });
 
 it("adds up one client's people to the client's own time", async () => {
-  const clients = ((await use("Paul Mwangi", "client_time", span)).structuredContent as unknown as { clients: { client: string; recorded_hours: number }[] }).clients;
+  const clients = ((await ask("Paul Mwangi", "client_time", span)).structuredContent as unknown as { clients: { client: string; recorded_hours: number }[] }).clients;
   const top = clients[0]!;
-  const { people } = (await use("Paul Mwangi", "people_time", { ...span, client: top.client })).structuredContent as unknown as { people: { recorded_hours: number }[] };
+  const { people } = (await ask("Paul Mwangi", "people_time", { ...span, client: top.client })).structuredContent as unknown as { people: { recorded_hours: number }[] };
   expect(people.reduce((n, p) => n + p.recorded_hours, 0)).toBeGreaterThanOrEqual(top.recorded_hours - 0.1);
 });
 
 it("logs that other people were read, and never the person's own week", async () => {
   await q("delete from audit_log where action = 'claude.read'");
-  await use("Grace Mukamana", "my_week");
-  await use("Paul Mwangi", "weeks_to_review", { week });
+  await ask("Grace Mukamana", "my_week");
+  await ask("Paul Mwangi", "weeks_to_review", { week });
   expect(await q("select actor_id, detail from audit_log where action = 'claude.read'")).toEqual([{ actor_id: member("Paul Mwangi").id, detail: "See weeks to review" }]);
 });
 
 it("turns away bad dates, long spans and anything it doesn't take", async () => {
   for (const args of [{ from: "yesterday", to: span.to }, { from: span.to, to: span.from }, { from: "2026-01-01", to: "2026-12-01" }, { ...span, memberId: member("Paul Mwangi").id }])
-    expect(await use("Grace Mukamana", "my_time", args)).toMatchObject({ isError: true });
+    expect(await ask("Grace Mukamana", "my_time", args)).toMatchObject({ isError: true });
 });
 
 it("ends for someone who has left, and follows a change of level at once", async () => {

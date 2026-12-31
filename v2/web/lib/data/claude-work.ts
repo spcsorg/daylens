@@ -200,7 +200,12 @@ function peopleOn(session: Session, { from, to }: { from: string; to: string }, 
     await loadRollups(tx, t, access.org.id, from, to, people.map((m) => m.id));
     await splitClientTime(tx, t, access.org, from, to);
     const clientOf = new Map(t.projects.map((p) => [p.id, p.clientId]));
-    return people.map((m) => ({ name: m.name, seconds: t.dailyRollups.filter((r) => r.memberId === m.id && r.date >= from && r.date <= to && (r.projectId ? clientOf.get(r.projectId) : r.clientId) === clientId).reduce((n, r) => n + r.seconds, 0) }));
+    const names = new Map(t.projects.map((p) => [p.id, p.name]));
+    return people.map((m) => {
+      const own = t.dailyRollups.filter((r) => r.memberId === m.id && r.seconds > 0 && (r.projectId ? clientOf.get(r.projectId) : r.clientId) === clientId);
+      const total = (rows: typeof own) => rows.reduce((n, r) => n + r.seconds, 0);
+      return { name: m.name, seconds: total(own), projects: [...Map.groupBy(own, (r) => r.projectId)].map(([id, rows]) => ({ project: (id && names.get(id)) ?? "No project", recorded_hours: hours(total(rows)) })) };
+    });
   });
 }
 
