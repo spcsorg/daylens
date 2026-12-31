@@ -176,3 +176,17 @@ function NoteWindowsVersion {
   $s = Area
   Note "Screen $($s.Width)x$($s.Height); screen reading: $(if ($ocr) { $ocr.RecognizerLanguage.LanguageTag } else { 'none' })"
 }
+# A new Windows account is asked about privacy once, over everything else. Answer it as offered, then clear the desk.
+function SettleDesktop {
+  for ($i = 0; $i -lt 8; $i++) {
+    $button = if (FindRead 'privacy settings|Microsoft puts you in control' $null) { FindRead '^(Next|Accept)$' $null }
+    if (!$button) { break }
+    [Hand]::Click($button.X, $button.Y)
+    Note "Windows' own first questions: $($button.Name)"
+    Start-Sleep 2
+  }
+  Start-Sleep 3
+  (New-Object -ComObject Shell.Application).MinimizeAll()
+  Start-Sleep 1
+  NoteWindows
+}

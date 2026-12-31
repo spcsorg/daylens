@@ -9,8 +9,7 @@ if ((Get-FileHash $file).Hash -ne $expected -or (Test-Path $download) -or (Test-
 NoteWindowsVersion
 $exe = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 Note "Chrome $((Get-Item $exe).VersionInfo.ProductVersion)"
-NoteWindows
-(New-Object -ComObject Shell.Application).MinimizeAll()
+SettleDesktop
 Shot 'desktop'
 $server = Start-Process (Get-Command node.exe).Source -ArgumentList "`"$PSScriptRoot\serve-pilot.mjs`" `"$file`"" -PassThru -WindowStyle Hidden
 function Warning { Panes | Where-Object { $_.Process -eq 'smartscreen' -or $_.Title -match 'protected your PC|SmartScreen|Open File - Security Warning' } | Select-Object -First 1 }
