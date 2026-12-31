@@ -111,6 +111,7 @@
 .firm-list li > button {
   width: 100%;
   text-align: left;
+  border-radius: var(--radius-sm);
 }
 
 .firm-list b,

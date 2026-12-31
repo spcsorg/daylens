@@ -54,6 +54,11 @@
   background: transparent;
 }
 
+/* The list scrolls, which would cut off a ring drawn outside the row. */
+.apps-list .app-row:focus-visible {
+  outline-offset: -2px;
+}
+
 .app-detail {
   flex: 1;
   min-width: 0;
