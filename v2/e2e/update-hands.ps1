@@ -5,7 +5,7 @@ $folder = Join-Path $env:LOCALAPPDATA 'Programs\daylens-enterprise'
 $exe = Join-Path $folder 'Daylens Enterprise.exe'
 $older = (Get-ChildItem 'earlier\Daylens-Enterprise-local-*-win-x64.exe').FullName
 $newer = (Get-ChildItem 'later\Daylens-Enterprise-local-*-win-x64.exe').FullName
-function Version { (Get-Item $exe).VersionInfo.ProductVersion }
+function Version { (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -like 'Daylens Enterprise*' } | Select-Object -First 1).DisplayVersion }
 function Look($label) { $w = DaylensWindow; if ($w) { Shot $label $w } else { Shot $label } }
 NoteWindowsVersion
 if (Test-Path $folder) { throw 'Expected a fresh Windows' }
@@ -20,11 +20,11 @@ try {
   Look 'older-sign-in'
   if (Find '^Use an email code instead$' (DaylensPanes)) { MustPress '^Use an email code instead$' }
   MustPress '^Work email$'
-  Type 'aline+clerk_test@hillgate.example.com'
+  EnterText 'aline+clerk_test@hillgate.example.com'
   Look 'older-email'
   MustPress '^Continue$'
   if (!(Until { FindRead 'Check your email' (DaylensWindow) } 40)) { throw 'The code step did not open' }
-  Type '424242'
+  EnterText '424242'
   Start-Sleep 6
   Look 'older-signed-in'
   for ($i = 0; $i -lt 10; $i++) {
@@ -43,7 +43,7 @@ try {
   Set-Content "$env:USERPROFILE\Documents\Lakeside Breweries March bookkeeping.txt" 'Invoices to enter'
   Start-Process notepad.exe "`"$env:USERPROFILE\Documents\Lakeside Breweries March bookkeeping.txt`""
   Start-Sleep 5
-  for ($i = 0; $i -lt 6; $i++) { Type 'Invoice entered. '; Start-Sleep 15 }
+  for ($i = 0; $i -lt 6; $i++) { EnterText 'Invoice entered. '; Start-Sleep 15 }
   Shot 'work-in-notepad'
   OpenTray
   Shot 'older-tray-menu'

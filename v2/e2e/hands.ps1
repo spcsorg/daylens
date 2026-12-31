@@ -208,11 +208,11 @@ function MustPress($pattern, $seconds = 30, $panes = { DaylensPanes }) {
   NoteWords
   throw "Nothing on the screen says $pattern"
 }
-function Type($text) { [System.Windows.Forms.SendKeys]::SendWait(($text -replace '([+^%~(){}\[\]])', '{$1}')); Note "typed $text"; Start-Sleep -Milliseconds 700 }
+function EnterText($text) { [System.Windows.Forms.SendKeys]::SendWait(($text -replace '([+^%~(){}\[\]])', '{$1}')); Note "typed $text"; Start-Sleep -Milliseconds 700 }
 function OpenFromStart {
   Keys '^{ESC}'
   Start-Sleep 2
-  Type 'Daylens Enterprise'
+  EnterText 'Daylens Enterprise'
   Start-Sleep 3
   Shot 'start-menu'
   Keys '{ENTER}'
