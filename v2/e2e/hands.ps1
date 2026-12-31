@@ -190,3 +190,49 @@ function SettleDesktop {
   Start-Sleep 1
   NoteWindows
 }
+function Until($ready, $seconds = 60) {
+  $end = [DateTime]::UtcNow.AddSeconds($seconds)
+  while ([DateTime]::UtcNow -lt $end) { $found = & $ready; if ($found) { return $found }; Start-Sleep -Milliseconds 700 }
+}
+# Daylens' own windows, newest in front. Its message boxes belong to the same process.
+function DaylensPanes { Panes '^Daylens Enterprise$' }
+function DaylensWindow { DaylensPanes | Where-Object { $_.Class -eq 'Chrome_WidgetWin_1' -and $_.Width -gt 500 } | Select-Object -First 1 }
+function MustPress($pattern, $seconds = 30, $panes = { DaylensPanes }) {
+  if (Until { Press $pattern (& $panes) } $seconds) { return }
+  NoteWindows
+  NoteWords
+  throw "Nothing on the screen says $pattern"
+}
+function Type($text) { [System.Windows.Forms.SendKeys]::SendWait(($text -replace '([+^%~(){}\[\]])', '{$1}')); Note "typed $text"; Start-Sleep -Milliseconds 700 }
+function OpenFromStart {
+  Keys '^{ESC}'
+  Start-Sleep 2
+  Type 'Daylens Enterprise'
+  Start-Sleep 3
+  Shot 'start-menu'
+  Keys '{ENTER}'
+  if (Until { DaylensWindow } 45) { return }
+  Shot 'start-menu-did-nothing'
+  Note 'Start search did not open Daylens; opening its Start menu shortcut instead'
+  Keys '{ESC}'
+  Start-Process (Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter 'Daylens Enterprise.lnk' | Select-Object -First 1).FullName
+  if (!(Until { DaylensWindow } 45)) { throw 'Daylens did not open' }
+}
+# The icon beside the clock, behind the arrow on a new Windows 11. Leaves its menu open.
+function OpenTray {
+  $bar = { Panes | Where-Object { $_.Class -in 'Shell_TrayWnd', 'TopLevelWindowForXamlOverflowWindow', 'NotifyIconOverflowWindow' } }
+  $icon = FindTray $bar
+  if (!$icon) {
+    $arrow = foreach ($pane in @(& $bar)) { FindControl 'hidden icons' $pane }
+    if (!$arrow) { foreach ($pane in @(& $bar)) { NoteControls $pane }; throw 'No arrow for hidden icons' }
+    [Hand]::Click(@($arrow)[0].X, @($arrow)[0].Y)
+    Start-Sleep 2
+    Shot 'hidden-icons'
+    $icon = FindTray $bar
+  }
+  if (!$icon) { foreach ($pane in @(& $bar)) { NoteControls $pane }; throw 'Daylens is not beside the clock' }
+  [Hand]::RightClick($icon.X, $icon.Y)
+  Note "right-clicked '$($icon.Name)' beside the clock"
+  Start-Sleep 2
+}
+function FindTray($bar) { foreach ($pane in @(& $bar)) { foreach ($c in @(Controls $pane)) { if ($c.Name -match '^Daylens' -and $c.Rect.Width -lt 60) { return [PSCustomObject]@{ Name = $c.Name; X = [int]($c.Rect.X + $c.Rect.Width / 2); Y = [int]($c.Rect.Y + $c.Rect.Height / 2) } } } } }

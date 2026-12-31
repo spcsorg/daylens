@@ -30,6 +30,80 @@ permissions:
   contents: read
 
 jobs:
+  postgres:
+    if: contains(fromJSON('["update","week"]'), inputs.hands) && github.ref == 'refs/heads/test/windows-11-hands'
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - name: Windows 11 has no Postgres. Borrow this image's
+        run: |
+          $pg = Get-ChildItem "$env:ProgramFiles\PostgreSQL\*\bin\initdb.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          $from = $pg.Directory.Parent.FullName
+          [void](New-Item -ItemType Directory pgsql)
+          foreach ($part in 'bin', 'lib', 'share') { Copy-Item "$from\$part" "pgsql\$part" -Recurse }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: pgsql
+          path: pgsql
+          retention-days: 1
+  update:
+    if: inputs.hands == 'update' && github.ref == 'refs/heads/test/windows-11-hands'
+    needs: postgres
+    strategy:
+      fail-fast: false
+      matrix:
+        route: [prompt, tray]
+    runs-on: windows-11-arm
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: pgsql
+          path: pgsql
+      - name: Beta 3, as main built it on 27 December
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: windows-enterprise-x64-local
+          path: earlier
+          github-token: ${{ github.token }}
+          run-id: 52082838495
+      - name: Beta 4, from the same commit as the one people download
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: windows-enterprise-x64-local
+          path: later
+          github-token: ${{ github.token }}
+          run-id: 52926653506
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: daylens-dashboard-windows-x64
+          path: dashboard
+          github-token: ${{ github.token }}
+          run-id: 53036244796
+      - run: npm ci
+        working-directory: v2/web
+      - name: A practice firm with a real sign-in
+        run: node v2/e2e/practice-site.mjs
+      - shell: powershell
+        timeout-minutes: 20
+        run: ./v2/e2e/update-hands.ps1 -Route ${{ matrix.route }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: Windows-11-update-${{ matrix.route }}
+          path: |
+            hosted/*.png
+            hosted/*.txt
+          retention-days: 1
   chrome:
     if: inputs.hands == 'chrome' && github.ref == 'refs/heads/test/windows-11-hands'
     runs-on: windows-11-arm

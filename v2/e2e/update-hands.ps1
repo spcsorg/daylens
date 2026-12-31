@@ -1,0 +1,118 @@
+# An older Daylens Enterprise on Windows 11, signed in and in use, becomes the newer one because the person pressed a button.
+param([Parameter(Mandatory)][ValidateSet('prompt', 'tray')]$Route)
+. "$PSScriptRoot\hands.ps1"
+$folder = Join-Path $env:LOCALAPPDATA 'Programs\daylens-enterprise'
+$exe = Join-Path $folder 'Daylens Enterprise.exe'
+$older = (Get-ChildItem 'earlier\Daylens-Enterprise-local-*-win-x64.exe').FullName
+$newer = (Get-ChildItem 'later\Daylens-Enterprise-local-*-win-x64.exe').FullName
+function Version { (Get-Item $exe).VersionInfo.ProductVersion }
+function Look($label) { $w = DaylensWindow; if ($w) { Shot $label $w } else { Shot $label } }
+NoteWindowsVersion
+if (Test-Path $folder) { throw 'Expected a fresh Windows' }
+SettleDesktop
+try {
+  Start-Process $older
+  Note "opened $(Split-Path -Leaf $older)"
+  if (!(Until { DaylensWindow } 150)) { throw 'The older Daylens did not open' }
+  $first = Version
+  Note "Daylens Enterprise $first is installed and open"
+  Start-Sleep 5
+  Look 'older-sign-in'
+  if (Find '^Use an email code instead$' (DaylensPanes)) { MustPress '^Use an email code instead$' }
+  MustPress '^Work email$'
+  Type 'aline+clerk_test@hillgate.example.com'
+  Look 'older-email'
+  MustPress '^Continue$'
+  if (!(Until { FindRead 'Check your email' (DaylensWindow) } 40)) { throw 'The code step did not open' }
+  Type '424242'
+  Start-Sleep 6
+  Look 'older-signed-in'
+  for ($i = 0; $i -lt 10; $i++) {
+    if (!(Press '^(Continue|Start Daylens|Later)$' (DaylensPanes))) { break }
+    Start-Sleep 2
+    Look 'older-welcome'
+  }
+  MustPress '^Settings$'
+  Start-Sleep 2
+  MustPress '^General$'
+  Start-Sleep 1
+  MustPress '^System$'
+  MustPress '^Dark$'
+  Start-Sleep 1
+  Look 'older-dark'
+  Set-Content "$env:USERPROFILE\Documents\Lakeside Breweries March bookkeeping.txt" 'Invoices to enter'
+  Start-Process notepad.exe "`"$env:USERPROFILE\Documents\Lakeside Breweries March bookkeeping.txt`""
+  Start-Sleep 5
+  for ($i = 0; $i -lt 6; $i++) { Type 'Invoice entered. '; Start-Sleep 15 }
+  Shot 'work-in-notepad'
+  OpenTray
+  Shot 'older-tray-menu'
+  MustPress '^Quit Daylens$'
+  if (!(Until { !(Get-Process 'Daylens Enterprise' -ErrorAction SilentlyContinue) } 40)) { throw 'Daylens did not quit' }
+  node "$PSScriptRoot\record-check.mjs" save | ForEach-Object { Note $_ }
+  if ($LASTEXITCODE) { throw 'There is no record to compare' }
+
+  node v2/app/package/publishEnterprise.ts $newer | ForEach-Object { Note $_ }
+  if ($LASTEXITCODE) { throw 'The newer version was not published to the practice firm' }
+  OpenFromStart
+  $opened = [DateTime]::UtcNow
+  Start-Sleep 4
+  Look 'older-reopened'
+  $old = @(Get-Process 'Daylens Enterprise').Id
+  # The person goes on working while it downloads. Notepad is in front when it finishes.
+  Start-Process notepad.exe
+  $served = { Select-String -Path (Join-Path $env:RUNNER_TEMP 'bucket.log') -Pattern "GET .*\.exe" -Quiet -ErrorAction SilentlyContinue }
+  if (!(Until $served 90)) { throw 'Daylens did not ask for the newer version' }
+  Note "Daylens fetched the newer version from the practice firm's bucket"
+  $box = { DaylensPanes | Where-Object { $_.Class -eq '#32770' } | Select-Object -First 1 }
+  if (Until $box 45) { Note 'The question came up over another app' } else { Note 'With another app in front, nothing asks to update yet' }
+  Shot 'while-working-elsewhere'
+  if (!(& $box)) {
+    $w = DaylensWindow
+    [Hand]::Click($w.X + [int]($w.Width / 2), $w.Y + 12)
+    Note 'clicked the top of the Daylens window'
+  }
+  $asked = Until $box 60
+  if (!$asked) { NoteWindows; Shot 'no-question'; throw 'Nothing asked to update after the person came back to Daylens' }
+  Shot 'update-question'
+  Shot 'update-question-close' $asked
+  NoteControls $asked
+  if ($Route -eq 'prompt') {
+    if (!(Press '^Restart to Update$' $asked)) { throw 'Restart to Update cannot be pressed' }
+  } else {
+    if (!(Press '^Later$' $asked)) { throw 'Later cannot be pressed' }
+    Start-Sleep 2
+    if ((& $box) -or (Version) -ne $first) { throw 'Later did not leave Daylens as it was' }
+    OpenTray
+    Shot 'tray-restart-to-update'
+    MustPress '^Restart to Update$'
+  }
+  $pressed = [DateTime]::UtcNow
+  if (!(Until { !(Get-Process -Id $old -ErrorAction SilentlyContinue) } 60)) { throw 'The older Daylens is still running' }
+  Note "The older Daylens closed after $([int]([DateTime]::UtcNow - $pressed).TotalSeconds) seconds"
+  Shot 'updating'
+  if (!(Until { DaylensWindow } 180)) { throw 'Daylens did not open again' }
+  Note "Daylens opened again after $([int]([DateTime]::UtcNow - $pressed).TotalSeconds) seconds, by itself"
+  Start-Sleep 12
+  Shot 'newer-open'
+  Look 'newer-window'
+  $windows = @(DaylensPanes | Where-Object { $_.Class -eq 'Chrome_WidgetWin_1' -and $_.Width -gt 500 }).Count
+  Note "Installed version: $first before, $(Version) after; Daylens windows open: $windows"
+  if ((Version) -eq $first -or $windows -ne 1) { throw 'Not one window of the newer version' }
+  NoteWords (DaylensWindow)
+  if (FindRead 'Sign in' (DaylensWindow)) { throw 'The person has to sign in again' }
+  node "$PSScriptRoot\record-check.mjs" compare | ForEach-Object { Note $_ }
+  if ($LASTEXITCODE) { throw 'The record is not as it was' }
+  MustPress '^Settings$'
+  Start-Sleep 2
+  Look 'newer-settings'
+  NoteWords (DaylensWindow)
+  if (Press '^General$' (DaylensPanes)) { Start-Sleep 1; Look 'newer-general'; NoteWords (DaylensWindow) }
+  if (Press '^Account$' (DaylensPanes)) { Start-Sleep 1; Look 'newer-account'; NoteWords (DaylensWindow) }
+  Note "Done: $Route"
+} catch {
+  Note "stopped: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
+  NoteWindows
+  Shot 'stopped'
+  throw
+}
