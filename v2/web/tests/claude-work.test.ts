@@ -73,7 +73,7 @@ it("answers what someone did for a client, and whether their week is ready, from
     expect(new Set(one.work.map((w) => w.client))).toEqual(new Set([name]));
     expect(one.recorded_hours, name).toBeGreaterThanOrEqual(truth.filter((r) => r.client === name).reduce((n, r) => n + r.hours, 0) - 0.02);
   }
-  const [loose] = await q<{ id: string }>("select id from blocks where member_id = $1 and project_id is null and client_id is null and kind = 'work' and not deleted and ("start" at time zone $2)::date between $3 and $4 order by "end" - "start" desc limit 1", [grace.id, zone, span.from, span.to]);
+  const [loose] = await q<{ id: string }>(`select id from blocks where member_id = $1 and project_id is null and client_id is null and kind = 'work' and not deleted and ("start" at time zone $2)::date between $3 and $4 order by "end" - "start" desc limit 1`, [grace.id, zone, span.from, span.to]);
   const before = (await time({ client: client.name })).recorded_hours;
   await q("update blocks set client_id = $1 where id = $2", [client.id, loose!.id]);
   const after = await time({ client: client.name });
