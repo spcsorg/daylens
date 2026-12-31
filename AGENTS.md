@@ -15,6 +15,22 @@ The app lives in `v2/`. Product decisions are in `docs/`.
 - Daylens talks like a person: group by the work, never by clock hour, and lead with the answer. Examples are in `docs/experience.md`.
 - Enterprise screens don't explain what the firm sees. Update Settings › Account, the privacy page and `/start` when what's sent changes.
 
+## Every brief
+
+Write this before anything big, and in the brief of every agent you start.
+
+1. **Goal:** what someone will do with it, clear enough to picture. Say what it does for them and what they can change.
+2. **How the best one does it:** open the real thing and describe it screen by screen.
+3. **Why it works,** and where Daylens can beat it.
+4. **Done when:** what a real person can do, and how it should feel. A different model tries to break it.
+
+## When a feature is done, show it
+
+- Before and after, side by side, with how each picture was made.
+- At least 3 real moments of it being used in the app, with invented people: an ordinary day, a tricky one, someone new.
+- Every word on those screens, listed, so it can be changed.
+- What's still rough, what wasn't checked, and where to look first.
+
 ## Ship
 
 - Before anyone gets a release, including beta testers, show me what changed, the proposed What's New text and pictures of the changes. Wait for my explicit yes before distributing it.
