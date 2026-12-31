@@ -17,10 +17,12 @@ import type { ReactNode } from 'react'
 const ENTERPRISE = import.meta.env.VITE_DAYLENS_ENTERPRISE === '1'
 
 /** Who a session's time is for at the firm, as its row says it. Time that matches no client says nothing. */
-function clientsOf({ state, clients }: FirmShare): string | null {
+function clientsOf({ state, clients, partial_ms }: FirmShare): string | null {
   if (state === 'private') return 'Private'
   const [a, b, ...more] = clients
-  return !a ? null : !b ? a : more.length ? `${a}, ${b} and ${more.length} more` : `${a} and ${b}`
+  if (!a) return null
+  const names = !b ? a : more.length ? `${a}, ${b} and ${more.length} more` : `${a} and ${b}`
+  return partial_ms ? `${duration(partial_ms)} · ${names}` : names
 }
 
 export function SessionDay({ day, nav, setNav, onAsk, onMark, notice }: { day: DaySessions; nav: TodayNav; setNav: (n: TodayNav) => void; onAsk?: (question: string) => void; onMark: (name: string) => void; notice: ReactNode }) {

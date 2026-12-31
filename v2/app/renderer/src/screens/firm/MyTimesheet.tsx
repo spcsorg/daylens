@@ -101,6 +101,8 @@ function state(week: MyWeek): string {
   if (week.changeRequest) return 'Your week stays locked until your reviewer sends it back.'
   if (week.status === 'submitted') return 'Waiting for approval'
   if (week.status === 'approved') return 'Approved'
+  if (week.reviewNote) return 'Draft'
+  if (week.status === 'rejected') return 'Sent back'
   return 'Not sent yet'
 }
 
@@ -151,7 +153,7 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
             {busy === 'send' ? 'Sending…' : check ? (
               <>Couldn’t confirm this week’s status. <Button kind="quiet" onClick={check}>Check status</Button></>
             ) : available?.size === 0 ? 'No projects are assigned to you this week. Ask your admin to assign one.'
-              : blank && !week.version ? 'Daylens adds matching client work here. You can also enter hours yourself.'
+              : blank && !week.version && !week.tracked.some((day) => day.seconds) ? 'Daylens adds matching client work here. You can also enter hours yourself.'
               : state(week)}
             {locked && !week.changeRequest && <Button kind="quiet" onClick={() => setRequesting(true)}>Request a change</Button>}
           </p>
@@ -223,7 +225,9 @@ function Day({ week, date, recorded, unassigned, recordedFor, here, lines, edita
     <section className="firm-day" aria-label={day}>
       <div className="firm-day-head">
         <h2>{day}</h2>
-        <span className="grow">{recorded > 0 && Math.abs(hours(own) - recorded) >= 450 && `${time(recorded)} recorded`}</span>
+        <span className="grow">{unassigned > 0 && editable
+          ? `${recorded > unassigned ? `${time(recorded)} recorded · ` : ''}${time(unassigned)} without a project`
+          : recorded > 0 && Math.abs(hours(own) - recorded) >= 450 && `${time(recorded)} recorded`}</span>
         {own.length > 0 && <b>{time(hours(own))}</b>}
         {editable && free.length > 0 && !own.some((l) => !l.projectId) && (
           !lines.length ? <Button kind="quiet" aria-label={`Add entry on ${day}`} onClick={add}><Icon name="plus" />Add entry</Button>

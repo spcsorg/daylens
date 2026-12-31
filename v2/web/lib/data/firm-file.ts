@@ -8,7 +8,7 @@ import { connectFirm, firmLinks, linkCounts } from "./firm-links";
 import { editDirectory } from "./directory";
 import { createOrg } from "./invite";
 import { setAccess } from "./settings";
-import { addClients, addPerson, getSetup } from "./setup";
+import { addClients, addPerson, getSetup, openOwnWorkToAll, setWhoSees } from "./setup";
 
 /**
  * A whole firm from one private file: the firm and its owner, its departments, clients, people and what Chat may cost.
@@ -23,7 +23,7 @@ export type FirmFile = {
   owner: { name: string; email: string; reportsTo?: string | null };
   departments?: string[];
   clients?: { name: string; departments?: string[]; projects?: string[]; billable?: boolean; private?: boolean }[];
-  people?: { name: string; email: string; role?: FileRole; department?: string; reportsTo?: string | null }[];
+  people?: { name: string; email: string; role?: FileRole; department?: string; alsoDirects?: string[]; reportsTo?: string | null }[];
   projectAssignments?: { client: string; project: string; assignedPeople: string[] }[];
   /** US dollars a month. */
   chat?: { firm: number; person: number };
@@ -31,7 +31,7 @@ export type FirmFile = {
 const ROLES = ["staff", "approver", "director", "admin", "hr"] as const;
 type FileRole = (typeof ROLES)[number];
 
-export type FirmCounts = { departments: number; clients: number; people: number; reportingLines?: number; assignments?: number };
+export type FirmCounts = { departments: number; clients: number; people: number; /** On clients the firm already has. */ projects?: number; reportingLines?: number; assignments?: number };
 
 /** Every fault in the file, named by its place in it and never by what it says, so the list can be shown to anyone. */
 export function firmFaults(value: unknown): string[] {
@@ -68,7 +68,9 @@ function checkFirm(value: unknown) {
     emails.push(email);
     if (p?.role !== undefined && !ROLES.includes(p.role)) faults.push(`people[${i}].role: needs ${ROLES.join(", ")}`);
     if (p?.department !== undefined) known(p.department, `people[${i}].department`);
-    else if (p?.role === "director") faults.push(`people[${i}].department: a director needs one`);
+    listOf(p?.alsoDirects, `people[${i}].alsoDirects`).forEach((d, n) => known(d, `people[${i}].alsoDirects[${n}]`));
+    if (p?.alsoDirects?.length && p.role !== "director") faults.push(`people[${i}].alsoDirects: only a director has these`);
+    if (p?.department === undefined && p?.role === "director") faults.push(`people[${i}].department: a director needs one`);
   });
   if (f.chat !== undefined) {
     const { firm, person } = f.chat ?? {};
@@ -77,7 +79,20 @@ function checkFirm(value: unknown) {
   return { faults, links: firmLinks(f, faults) };
 }
 
-export async function setUpFirm(file: FirmFile, db: Db, { apply = false } = {}): Promise<{ applied: boolean; created: boolean; added: FirmCounts }> {
+/** The people in the file it gives no project, so they couldn't add a line to a timesheet. A client for no department in particular is for all of them. */
+function idle(f: FirmFile) {
+  const shared = (f.clients ?? []).filter((c) => !c.private);
+  const all = shared.filter((c) => !c.departments?.length);
+  const named = new Set((f.projectAssignments ?? []).flatMap((p) => p.assignedPeople.map((x) => x.trim().toLowerCase())));
+  return [{ ...f.owner, department: undefined }, ...(f.people ?? [])].filter(({ email, department }) => {
+    const own = department?.trim();
+    if (named.has(email.trim().toLowerCase()) || (own && all.length)) return false;
+    // Outside every department, only the firm's own work reaches them.
+    return own ? !shared.some((c) => c.departments?.some((d) => same(d.trim(), own))) : !all.some((c) => c.billable === false);
+  }).map(({ name, email }) => ({ name, email: email.trim().toLowerCase() }));
+}
+
+export async function setUpFirm(file: FirmFile, db: Db, { apply = false } = {}): Promise<{ applied: boolean; created: boolean; added: FirmCounts; withoutProject: string[] }> {
   const { faults, links } = checkFirm(file);
   if (faults.length) throw new ValidationError({ file: faults.join("\n") });
   const hasLinks = links.reports.length || links.placements.length;
@@ -90,17 +105,31 @@ export async function setUpFirm(file: FirmFile, db: Db, { apply = false } = {}):
   let memberId = there?.owner;
   if (!memberId) {
     const plan = await createOrg({ name: file.name, shortName: file.shortName, domains, timeZone: file.timeZone, ownerName: file.owner.name, ownerEmail: file.owner.email }, db, { apply });
-    if (!plan.ownerId) return { applied: false, created: false, added: { departments: wanted.departments.length, clients: wanted.clients.length, people: wanted.people.length, ...linkCounts(links) } };
+    if (!plan.ownerId) return { applied: false, created: false, added: { departments: wanted.departments.length, clients: wanted.clients.length, people: wanted.people.length, ...linkCounts(links) }, withoutProject: idle(file).map((p) => p.name) };
     memberId = plan.ownerId;
   }
   const session = { memberId };
   const now = await getSetup(session, db);
   const departments = wanted.departments.map((d) => d.trim()).filter((d) => !now.teams.some((t) => same(t.name, d)));
   const clients = wanted.clients.filter((c) => ![...now.clients, ...now.archived].some((x) => same(x.name, c.name.trim())));
+  // A client the firm has gets the projects it never had, for the departments it's under now, or for nobody yet, whatever the file says.
+  // It turns private only when the file says so, and while nobody could have been working on it.
+  const { rows: had } = await db.execute<{ client: string; name: string }>(sql`select client_id as client, name from projects where org_id = (select org_id from members where id = ${memberId})`);
+  const grown = wanted.clients.flatMap((c) => {
+    const there = now.clients.find((x) => same(x.name, c.name.trim()));
+    const projects = there ? (c.projects ?? []).filter((p) => !had.some((x) => x.client === there.id && same(x.name, p.trim()))) : [];
+    return there && projects.length ? [{ name: there.name, code: there.code, billable: c.billable ?? there.billable, private: !!c.private && !there.projects.length, teamIds: [], projects, nobody: !!c.private || (!there.teamIds.length && !there.own) }] : [];
+  });
   const people = wanted.people.filter((p) => ![...now.emails, ...now.deactivatedEmails].includes(p.email.trim().toLowerCase()));
-  const added: FirmCounts = { departments: departments.length, clients: clients.length, people: people.length };
+  const added: FirmCounts = { departments: departments.length, clients: clients.length, people: people.length, ...(grown.length && { projects: grown.reduce((n, c) => n + c.projects.length, 0) }) };
   if (hasLinks) Object.assign(added, await connectFirm(db, memberId, links, false));
-  if (!apply) return { applied: false, created: false, added };
+  if (!apply) {
+    const left = idle(file), listed = [file.owner, ...wanted.people].map((p) => p.email.trim().toLowerCase());
+    const joining = new Set(people.map((p) => p.email.trim().toLowerCase()));
+    // Someone already in the firm may have a project there; someone who isn't in the file gets nothing from it.
+    const names = [...now.withoutProject.filter((m) => !listed.includes(m.email) || left.some((p) => p.email === m.email)), ...left.filter((p) => joining.has(p.email))].map((p) => p.name);
+    return { applied: false, created: false, added, withoutProject: names };
+  }
 
   for (const name of departments) await editDirectory(session, { kind: "createTeam", name }, db);
   const { teams, clients: before, archived } = await getSetup(session, db);
@@ -111,9 +140,14 @@ export async function setUpFirm(file: FirmFile, db: Db, { apply = false } = {}):
     codes.push(code);
     return { name: c.name.trim(), code, billable: c.billable ?? true, private: c.private ?? false, teamIds: (c.departments ?? []).map(team), projects: c.projects ?? [] };
   }), db);
-  for (const { name, email, role = "staff", department } of people) {
+  if (grown.length) await addClients(session, grown, db);
+  for (const { name, email, role = "staff", department, alsoDirects = [] } of people) {
     const person = { name, email, teamId: department ? team(department) : null };
-    if (role !== "hr") await addPerson(session, { ...person, role }, db);
+    if (alsoDirects.length) await db.transaction(async (tx) => {
+      const id = await addPerson(session, { ...person, role: "director" }, tx);
+      await setWhoSees(session, id, { teams: Object.fromEntries(alsoDirects.map((d) => [team(d), "everything" as const])) }, tx);
+    });
+    else if (role !== "hr") await addPerson(session, { ...person, role }, db);
     // Both or neither: someone left as staff here would be passed over by the next run.
     else await db.transaction(async (tx) => {
       const id = await addPerson(session, { ...person, role: "staff" }, tx);
@@ -121,10 +155,11 @@ export async function setUpFirm(file: FirmFile, db: Db, { apply = false } = {}):
     });
   }
   if (hasLinks) Object.assign(added, await connectFirm(db, memberId, links, true));
+  await openOwnWorkToAll(session, db);
   if (file.chat) {
     const { rows: [org] } = await db.execute<{ id: string }>(sql`select org_id as id from members where id = ${memberId}`);
     const [cap] = await db.select().from(chatCaps).where(eq(chatCaps.orgId, org!.id));
     if (!cap) await saveChatCap(session, file.chat, db);
   }
-  return { applied: true, created: !there, added };
+  return { applied: true, created: !there, added, withoutProject: (await getSetup(session, db)).withoutProject.map((p) => p.name) };
 }

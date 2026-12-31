@@ -423,7 +423,7 @@ export const desktopCodes = pgTable(
 /** One-time codes from the page that connects Claude, by hash. Each works once, for five minutes. */
 export const claudeCodes = pgTable(
   "claude_codes",
-  { codeHash: text().primaryKey(), orgId: orgId(), memberId: uuid().notNull(), changesOnly: boolean().notNull().default(false), redirectUri: text().notNull(), challenge: text().notNull(), expiresAt: at().notNull() },
+  { codeHash: text().primaryKey(), orgId: orgId(), memberId: uuid().notNull(), changesOnly: boolean().notNull().default(false), work: boolean().notNull().default(false), redirectUri: text().notNull(), challenge: text().notNull(), expiresAt: at().notNull() },
   (t) => [foreignKey({ columns: [t.orgId, t.memberId], foreignColumns: [members.orgId, members.id] }).onDelete("cascade")],
 );
 
@@ -435,6 +435,8 @@ export const claudeConnections = pgTable(
     orgId: orgId(),
     memberId: uuid().notNull(),
     changesOnly: boolean().notNull().default(false),
+    /** Allowed to answer about work, at the person's own level. Connections from before keep only what they were allowed. */
+    work: boolean().notNull().default(false),
     accessHash: text().notNull().unique(),
     accessExpires: at().notNull(),
     refreshHash: text().notNull().unique(),

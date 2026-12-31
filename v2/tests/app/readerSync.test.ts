@@ -236,6 +236,9 @@ test('only time matched to a client leaves, web work waits a day, and a private 
 
   assert.deepEqual(await send(), [[0, 20, 'Excel', null], [105, 115, 'Excel', 'Moved my own savings.']])
   assert.deepEqual(sync.days(day), [{ date: day, here_ms: 30 * MIN, waits_ms: 15 * MIN }])
+  assert.deepEqual(sync.share(nine, nine + 50 * MIN), { state: 'firm', clients: ['Pine Works'], waits: false, partial_ms: 20 * MIN })
+  assert.deepEqual(sync.share(nine + 15 * MIN, nine + 35 * MIN), { state: 'firm', clients: ['Pine Works'], waits: false, partial_ms: 5 * MIN })
+  assert.deepEqual(sync.share(nine + 30 * MIN, nine + 85 * MIN), { state: 'firm', clients: ['Pine Works'], waits: true, partial_ms: 15 * MIN })
   assert.deepEqual(sync.share(nine + 20 * MIN, nine + 50 * MIN), { state: 'here', clients: [], waits: false })
   assert.deepEqual(sync.share(nine + 70 * MIN, nine + 85 * MIN), { state: 'firm', clients: ['Pine Works'], waits: true })
   assert.deepEqual(sync.shares([[0, 20], [20, 50], [70, 85]].map(([a, b]) => ({ startMs: nine + a! * MIN, endMs: nine + b! * MIN })))!.map((x) => [x.state, x.clients, x.waits]),
@@ -285,6 +288,26 @@ function workday(t: TestContext, config = PINE, nine = T0 + 9 * HOUR) {
     },
   }
 }
+
+test('a pause between two stretches of client work is not private time', async t => {
+  const { nine, sync, excel, send } = workday(t)
+  excel(0, 20)
+  excel(30, 60)
+  await send()
+  assert.deepEqual(sync.share(nine, nine + HOUR), { state: 'firm', clients: ['Pine Works'], waits: false })
+})
+
+test('a mixed session counts held work once without naming it as a different client', async t => {
+  const { nine, sync, excel, notes, send } = workday(t)
+  excel(0, 20)
+  notes(20, 35)
+  await send()
+  const client = { id: 'other', name: 'Plans', code: 'PL', aliases: [], domains: [], emailDomains: [] }
+  const { blocks } = await sync.batch({ type: 'sync', config: { ...PINE, clients: [client] } }, () => {})
+  await sync.batch({ type: 'sync-ack', blocks }, () => {})
+  assert.deepEqual(sync.share(nine, nine + 35 * MIN), { state: 'firm', clients: [], waits: false })
+  assert.deepEqual(sync.share(nine + 20 * MIN, nine + 35 * MIN), { state: 'firm', clients: ['Plans'], waits: false })
+})
 
 test('unsent time follows firm midnight and Send now only releases the selected firm day', async t => {
   const nine = Date.parse('2027-01-03T09:00:00-05:00')

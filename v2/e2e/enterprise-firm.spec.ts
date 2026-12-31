@@ -76,6 +76,30 @@ test('an admin’s pages open at once while the server takes two seconds, in lig
   }
 })
 
+for (const setup of ['none', 'internal', 'client']) {
+  test(`client time without a project is visible with ${setup} assigned`, async () => {
+    const d = await launch({}, returning({ sawFirm: true }))
+    try {
+      const service = await fakeServices(d, false, { ...member, role: 'employee' })
+      const week = structuredClone(answers['my-week'] as MyWeek)
+      week.lines = []
+      week.projects = week.projects.filter(p => setup === 'client' || (setup === 'internal' && !p.billable))
+      week.tracked = week.tracked.map(({ date }, i) => ({ date, seconds: i === 1 ? 300 : 0, unassignedSeconds: i === 1 ? 300 : 0, projects: [] }))
+      await service.evaluate((s, firm) => void (s.firm = firm), { firm: firmOf('employee'), answers: { 'my-week': week } })
+      await sized(d, { width: 1280, height: 680 })
+      await signIn(d)
+      await place(d, 'My timesheet').click()
+      const tuesday = main(d).getByRole('region', { name: 'Tuesday 4 March' })
+      await expect(tuesday.getByText('5m without a project')).toBeVisible()
+      await expect(tuesday.getByRole('button', { name: /Add entry/ })).toHaveCount(setup === 'none' ? 0 : 1)
+      await expect(main(d).getByRole('button', { name: 'Send for approval' })).toHaveCount(0)
+      await attach(d, `unassigned-time-${setup}`)
+    } finally {
+      await close(d)
+    }
+  })
+}
+
 test('an uncached week shows progress during the first read and a retry, then the empty result', async () => {
   const { d, service } = await start('admin')
   try {
@@ -298,6 +322,12 @@ test('a week sent and approved elsewhere shows the firm’s hours without losing
     await expect(main(d).getByText('Waiting for approval')).toBeVisible()
     await refresh('rejected')
     await expect(tuesday.getByRole('spinbutton')).toHaveValue('6.5')
+    await expect(main(d).locator('.firm-state')).toHaveText('Sent back')
+    await service.evaluate(s => { (s.firm!.answers['my-week'] as MyWeek).reviewNote = 'Please check Tuesday.' })
+    await refresh('rejected')
+    await expect(main(d).locator('.firm-state')).toHaveText('Draft')
+    await expect(main(d).locator('.firm-note')).toHaveText('Sent backPlease check Tuesday.')
+    await expect(main(d).getByRole('button', { name: 'Send again' })).toBeVisible()
     await expect(main(d).getByText('Not saved yet')).toBeVisible()
     expect(await service.evaluate((s) => s.changes)).toEqual([])
   } finally {

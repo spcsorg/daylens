@@ -351,6 +351,13 @@
       "when": 1798728942087,
       "tag": "0049_member_manager",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798732235229,
+      "tag": "0050_claude_work",
+      "breakpoints": true
     }
   ]
 }

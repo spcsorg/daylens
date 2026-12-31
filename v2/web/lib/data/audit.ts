@@ -68,6 +68,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "timesheet.sent_to_odoo": "Timesheet sent to Odoo",
   "report.asked": "Asked Daylens",
   "claude.connected": "Claude connected",
+  "claude.read": "Asked through Claude",
   "claude.disconnected": "Claude disconnected",
   "client_list.sent": "Client list sent by Claude",
   "client_list.approved": "Client list added",

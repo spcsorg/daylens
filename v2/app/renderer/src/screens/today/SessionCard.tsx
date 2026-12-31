@@ -110,11 +110,12 @@ function WorkHeading({ g }: { g: WorkDetail }) {
   )
 }
 
-function shareText({ state, clients, waits }: FirmShare, firm: string): string {
+function shareText({ state, clients, waits, partial_ms }: FirmShare, firm: string): string {
   if (state === 'here') return `Not sent to ${firm}`
   if (state === 'private') return `Kept private from ${firm}`
-  if (!clients.length) return `${firm} has this`
-  return `${firm} gets this ${waits ? 'tomorrow ' : ''}as ${clients.join(' and ')}`
+  const time = partial_ms ? duration(partial_ms) : 'this'
+  if (!clients.length) return `${firm} has ${time}`
+  return `${firm} gets ${time} ${waits ? 'tomorrow ' : ''}as ${clients.join(' and ')}`
 }
 
 /** What the firm gets of a session, and a way to keep it private. */
