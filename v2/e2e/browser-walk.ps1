@@ -154,24 +154,7 @@ function ExpandOptions($items,$original) {
   if ($Browser -ne 'msedge' -or (Test-Path $download) -or !$known -or !$trust -or !$uncommon -or
       (HardBlock $items) -or (Get-FileHash $file).Hash -ne $expected) { return $false }
   if ($delete.Count -ne 1) { return $false }
-  $box = $delete[0].Rect
-  $arrows = @($items | Where-Object {
-    $_.Type -match '\.(Button|SplitButton)$' -and $_.Rect.Left -gt $box.Left -and
-      $_.Rect.Left -le $box.Right+12 -and [Math]::Abs(($_.Rect.Top + $_.Rect.Height/2) - ($box.Top + $box.Height/2)) -le 8
-  })
-  Note "Adjacent menu controls: $($arrows.Count)"
-  foreach ($arrow in $arrows) {
-    if ($arrow.Name -match '^[A-Za-z ]{1,40}$') { Note "Menu control: $($arrow.Name)" }
-  }
-  if (Choose $arrows '^(More|More actions|More options|Show options|Show more options|Show more actions|Other actions|Open menu|Show menu|More choices|Additional options|Additional actions|More download options|More download actions|Show dropdown|Show drop-down menu|Open dropdown menu)$') { return $true }
-  $expand = $null
-  if ($delete[0].Node.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$expand) -and
-      $expand.Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Collapsed) {
-    try { $expand.Expand() } catch { return $false }
-    Note 'Requested split menu expansion'
-    return $true
-  }
-  return $false
+  return (RevealDetails 'EdgeArrow')
 }
 Note (Get-CimInstance Win32_OperatingSystem).Caption
 $exe = if ($Browser -eq 'msedge') { "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" } else { "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" }
@@ -257,7 +240,7 @@ try {
     if (!(Test-Path $download) -and (Choose $items '^Keep$')) {
       Shot '08-keep'
       $items = @(DownloadView)
-      if ((ExpandOptions $items $original) -or (RevealDetails 'EdgeArrow')) {
+      if (ExpandOptions $items $original) {
         Start-Sleep -Milliseconds 500
         Shot '09-details'
         $items = @(DownloadView)
