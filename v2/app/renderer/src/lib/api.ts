@@ -108,8 +108,19 @@ export function useQuery<K extends Query['q']>(q: Extract<Query, { q: K }> | nul
 export function useShell(): ShellState | null {
   const [s, setS] = useState<ShellState | null>(null)
   useEffect(() => {
-    void bridge.shell().then(setS)
-    return bridge.onShell(setS)
+    // A recorder or account update can arrive before the initial snapshot.
+    let pending = true
+    const off = bridge.onShell(next => {
+      pending = false
+      setS(next)
+    })
+    void bridge.shell().then(initial => {
+      if (pending) setS(initial)
+    })
+    return () => {
+      pending = false
+      off()
+    }
   }, [])
   return s
 }

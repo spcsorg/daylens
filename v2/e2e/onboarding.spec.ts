@@ -74,6 +74,35 @@ test('onboarding: an AI installed meanwhile is there on coming back, and Return 
   }
 })
 
+test('onboarding: a late startup reply cannot undo a newer recorder status', async ({}, info) => {
+  const d = await launch({ world: 'empty', onboarded: false })
+  try {
+    const main = d.window.getByRole('main')
+    await shows(main, fixtures.onboarding.permission)
+    await d.app.evaluate(({ BrowserWindow, ipcMain }) => {
+      const wc = BrowserWindow.getAllWindows()[0]!.webContents
+      const send = wc.send.bind(wc)
+      const initial = { platform: 'linux', onboarded: false, helper: { running: true, accessibility: 'not_applicable', titles: 'ok' } }
+      const current = { ...initial, helper: { ...initial.helper, windows: false } }
+      wc.send = (channel: string, ...args: unknown[]) => {
+        if (channel !== 'shell') send(channel, ...args)
+      }
+      ipcMain.removeHandler('shell')
+      ipcMain.handle('shell', () => {
+        send('shell', current)
+        return initial
+      })
+    })
+    await d.window.reload()
+    await shows(main, fixtures.onboarding.wayland)
+    await expect(main.getByRole('button', { name: 'Open Today', exact: true })).toBeVisible()
+    await d.window.screenshot({ path: info.outputPath('recorder-status.png'), animations: 'disabled' })
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
 // A Wayland session, where the helper can't see the window in front, stood in for here by the shell state the app sends
 // then, kept in every later send: the stand-in helper still runs.
 test('onboarding: in a Wayland session it says apps can’t be seen and opens Today without asking for a permission', async () => {
