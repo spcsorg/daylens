@@ -324,7 +324,9 @@ async function openOwnWork(tx: Tx, t: Tables, access: Access, { made, staffed = 
   if (!own) return;
   const people = t.members.filter((m) => m.orgId === orgId && m.status === "active" && !t.teamMembers.some((r) => r.memberId === m.id));
   const everyone = [...departments.map((x) => ({ teamId: x.id })), ...people.map((m) => ({ memberId: m.id }))];
-  for (const p of projects(own.id)) for (const who of everyone) {
+  // A project the owner took everyone off stays empty, for whoever joins later too.
+  const kept = projects(own.id).filter((p) => !emptied.has(p.id) || t.assignments.some((a) => a.projectId === p.id));
+  for (const p of kept) for (const who of everyone) {
     const target = `project:${p.id}/${"teamId" in who ? `team:${who.teamId}` : `member:${who.memberId}`}`;
     if (removed.has(target) || t.assignments.some((a) => a.projectId === p.id && ("teamId" in who ? a.teamId === who.teamId : a.memberId === who.memberId))) continue;
     const [{ id }] = (await tx.insert(s.assignments).values({ orgId, projectId: p.id, ...who }).returning({ id: s.assignments.id })) as [{ id: string }];

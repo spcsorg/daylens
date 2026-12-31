@@ -87,8 +87,8 @@ function idle(f: FirmFile) {
   return [{ ...f.owner, department: undefined }, ...(f.people ?? [])].filter(({ email, department }) => {
     const own = department?.trim();
     if (named.has(email.trim().toLowerCase()) || (own && all.length)) return false;
-    // Outside every department, only the firm's own work reaches them.
-    return own ? !shared.some((c) => c.departments?.some((d) => same(d.trim(), own))) : !all.some((c) => c.billable === false);
+    // Outside every department, only the firm's own work reaches them, and with two such clients nothing says which that is.
+    return own ? !shared.some((c) => c.departments?.some((d) => same(d.trim(), own))) : all.filter((c) => c.billable === false).length !== 1;
   }).map(({ name, email }) => ({ name, email: email.trim().toLowerCase() }));
 }
 

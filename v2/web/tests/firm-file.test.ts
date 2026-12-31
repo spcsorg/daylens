@@ -287,6 +287,13 @@ it("never puts the firm on unbilled work that is for one person, or gives a clie
   await setUpFirm({ ...later, clients: [{ name: "Church books", billable: false, projects: ["Books"] }], people: [{ name: "Ange Mutoni", email: "ange@muhazi.example" }] }, env.db, { apply: true });
   expect(await on("Muhazi")).toContain("Internal: Ange Mutoni");
   expect(await on("Church books")).not.toContain("Books: Ange Mutoni");
+  // Training emptied by hand stays empty when someone else joins; Internal still takes them.
+  await env.pool.query("insert into audit_log (org_id, actor_id, action, target) select $1, $2, 'assignment.removed', 'project:' || p.id || coalesce('/team:' || a.team_id, '/member:' || a.member_id) from assignments a join projects p on p.id = a.project_id where p.org_id = $1 and p.name = 'Training'", [o.org, o.owner]);
+  await env.pool.query("delete from assignments where project_id = (select id from projects where org_id = $1 and name = 'Training')", [o.org]);
+  await setUpFirm({ ...later, clients: [], people: [{ name: "Yves Nkusi", email: "yves@muhazi.example" }] }, env.db, { apply: true });
+  const own = await on("Muhazi");
+  expect(own).toContain("Internal: Yves Nkusi");
+  expect(own.filter((x) => x.startsWith("Training"))).toEqual([]);
 });
 
 it("never guesses that one person's unbilled work is the firm's own", async () => {
@@ -302,4 +309,10 @@ it("never guesses that one person's unbilled work is the firm's own", async () =
   expect(await on()).toBe(0);
   await finishStep({ memberId: o.owner }, "clients", env.db);
   expect(await on(), "Clients in setup leaves it empty too").toBe(0);
+});
+
+it("says before writing anything that two clients can't both be the firm's own work", async () => {
+  const two: FirmFile = { name: "Ruhondo Partners", domains: ["ruhondo.example"], timeZone: "Africa/Kigali", owner: { name: "Diane Keza", email: "diane@ruhondo.example" }, departments: ["Audit"], people: [{ name: "Jean Mugisha", email: "jean@ruhondo.example", department: "Audit" }], clients: [{ name: "Admin", billable: false }, { name: "Training", billable: false }] };
+  expect((await setUpFirm(two, env.db)).withoutProject).toEqual(["Diane Keza"]);
+  expect((await setUpFirm(two, env.db, { apply: true })).withoutProject).toEqual(["Diane Keza"]);
 });
