@@ -168,12 +168,12 @@ function capInCents(firm: number, person: number) {
 /** The same from Settings › Usage, by the firm's owner. The signed-in person's own connection can't read or write caps, so who they are is settled first. */
 export async function saveChatCap(session: Session, { firm, person }: { firm: number; person: number }, db: Db = appDb()) {
   const cap = capInCents(firm, person);
-  const orgId = await asWriter(session, db, async (tx, _, access) => {
+  await asWriter(session, db, async (tx, _, access) => {
     if (access.member.role !== "owner" || access.member.support) throw new AccessError("Only the firm’s owner can change what Chat may cost.");
+    // On the server's own connection, and first: a save that fails leaves no word of a change.
+    await db.insert(chatCaps).values({ orgId: access.org.id, ...cap }).onConflictDoUpdate({ target: chatCaps.orgId, set: cap });
     await audit(tx, access, "org.chat_cap_changed", `org:${access.org.id}`, `$${firm} a month, $${person} each`);
-    return access.org.id;
   });
-  await db.insert(chatCaps).values({ orgId, ...cap }).onConflictDoUpdate({ target: chatCaps.orgId, set: cap });
 }
 
 /** Sets what a firm and each of its people may spend in a month. Zero for either turns Chat off. */

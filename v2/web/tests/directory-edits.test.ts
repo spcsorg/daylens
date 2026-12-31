@@ -202,9 +202,14 @@ it("gives someone just added a client in one step, and takes back what it gave",
   for (let i = 0; i < 2; i++) await give(true);
   expect(await sees()).toEqual([clientId]);
   expect(await open()).toEqual([projectId]);
-  await give(false);
+  expect(await give(false)).toBeNull();
   expect(await sees()).toEqual([]);
   expect(await open()).toEqual([]);
+  const team = env.tables.teams[0]!;
+  await editDirectory(actor, { kind: "team", memberId, teamId: team.id }, db);
+  await assign(actor, { projectId, teamId: team.id }, db);
+  await give(true);
+  expect(await give(false), "their team is still on it").toBe(team.name);
   await expect(giveClient({ memberId: staff().id }, { kind: "client", memberId, clientId, assigned: true }, db)).rejects.toThrow(AccessError);
 });
 

@@ -41,7 +41,7 @@ const firm = async () => (await env.pool.query("select id from orgs where name =
 it("names every fault by its place in the file, never by what it says", () => {
   expect(firmFaults(file)).toEqual([]);
   const faults = firmFaults({
-    ...file, departments: ["Audit", "audit"], chat: { firm: 5, person: 50 },
+    ...file, departments: ["Audit", "audit"], chat: { firm: 20_000, person: 50 },
     clients: [{ name: "Secret Client", departments: ["Payroll"] }, { name: "secret client" }],
     people: [{ name: "Hidden Name", email: "hidden@elsewhere.example" }, { name: "B", email: "eric@imboni.example", role: "director" }, { name: "C", email: "eric@imboni.example", role: "boss" }],
   });
@@ -49,7 +49,7 @@ it("names every fault by its place in the file, never by what it says", () => {
     "departments[1]: is there twice", "clients[0].departments[0]: isn’t one of the departments", "clients[1].name: is there twice",
     "people[0].email: needs a work email on one of the domains", "people[1].department: a director needs one",
     "people[2].email: is there twice", "people[2].role: needs staff, approver, director, admin, hr",
-    "chat: needs firm and person in US dollars a month, person no more than firm",
+    "chat: needs firm and person in US dollars a month, up to 10,000, person no more than firm",
   ]);
   expect(faults.join()).not.toMatch(/secret|hidden/i);
   expect(firmFaults(null).length).toBeGreaterThan(3);
@@ -81,6 +81,14 @@ it("sets up a whole firm once, says what it would do first, and finishes a run t
   expect(hr.hr).toBe(true);
   const { rows: caps } = await env.pool.query("select firm_cents, person_cents from chat_caps where org_id = $1", [id]);
   expect(caps).toEqual([{ firm_cents: 5000, person_cents: 500 }]);
+  // What the owner has changed since stays as they left it, and someone who left doesn't stop the rest.
+  await env.pool.query("update chat_caps set firm_cents = 1000, person_cents = 100 where org_id = $1", [id]);
+  await env.pool.query("update members set status = 'deactivated' where email = 'kevin@imboni.example'");
+  await env.pool.query("update clients set archived_at = now() where org_id = $1 and name = 'Umucyo Hotels'", [id]);
+  const more = { ...file, people: [...file.people!, { name: "Patrick Nshuti", email: "patrick@imboni.example" }] };
+  expect((await setUpFirm(more, env.db, { apply: true })).added).toEqual({ departments: 0, clients: 0, people: 1 });
+  expect((await getSetup({ memberId: owner.id }, env.db)).clients.map((c) => c.name)).toEqual(["Akagera Tea"]);
+  expect((await env.pool.query("select firm_cents from chat_caps where org_id = $1", [id])).rows).toEqual([{ firm_cents: 1000 }]);
   const { rows: saved } = await env.pool.query("select 1 from audit_log where org_id = $1 and action = 'org.chat_cap_changed'", [id]);
   expect(saved).toHaveLength(1);
 });

@@ -23,12 +23,12 @@ export async function Usage({ date }: { date?: string }) {
         <Stat label="AI cost" value={usd(data.cost / 1e6)} />
       </div>
       <h2 className="settings-heading">Firm Chat</h2>
-      <p className="settings-lead">{enabled ? "Firm Chat is selected." : "Firm Chat is off."} Requests include confirmed charges and reservations. Personal subscriptions are separate.</p>
+      <p className="settings-lead">{!enabled ? "Firm Chat is off." : chatKeyed() ? "Firm Chat is on." : "Firm Chat waits for an AI key on the server."} Requests include confirmed charges and reservations. Personal subscriptions are separate.</p>
       <div className="settings-card">
         <div className="settings-row">
           <div className="settings-row-text">
             <span className="settings-row-label">Confirmed charges</span>
-            <span className="settings-row-detail">{data.users === 1 ? "1 person" : `${data.users} people`} used firm Chat this month.</span>
+            <span className="settings-row-detail">{data.users === 1 ? "1 person" : `${data.users} people`} used firm Chat in {month.label}.</span>
           </div>
           <strong>{usd(data.cost / 1e6)}</strong>
         </div>

@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import { appDb, type Db } from "../db/client";
+import { appDb, asAdmin, type Db } from "../db/client";
 import { clientAssignments, teamMembers } from "../db/schema";
 import { localDate } from "../domain/time";
 import { AccessError, requireMemberInScope, requirePower, type Session } from "./access";
@@ -15,13 +15,19 @@ export type DirectoryEdit =
 
 /**
  * Gives someone a client, or takes it away. Someone who isn't on any of its projects goes on the open ones, so there is
- * something to put their hours on; those they were given by name go with the client.
+ * something to put their hours on; those they were given by name go with the client. Says which team still has them on it.
  */
-export async function giveClient(session: Session, input: Extract<DirectoryEdit, { kind: "client" }>, db: Db = appDb()) {
+export async function giveClient(session: Session, input: Extract<DirectoryEdit, { kind: "client" }>, db: Db = appDb()): Promise<string | null> {
   const { memberId, clientId, assigned } = input;
   if (!assigned) {
     await editDirectory(session, input, db);
-    return takeOffClient(session, clientId, { memberId }, db);
+    await takeOffClient(session, clientId, { memberId }, db);
+    return asAdmin(db, session.memberId, async (tx) => {
+      const { rows } = await tx.execute<{ name: string }>(sql`select t.name from teams t join team_members m on m.org_id = t.org_id and m.team_id = t.id
+        where m.member_id = ${memberId} and exists (select 1 from assignments a join projects p on p.org_id = a.org_id and p.id = a.project_id
+          where a.org_id = t.org_id and a.team_id = t.id and p.client_id = ${clientId} and p.archived_at is null) order by t.name limit 1`);
+      return rows[0]?.name ?? null;
+    });
   }
   try {
     await editDirectory(session, input, db);
@@ -30,6 +36,7 @@ export async function giveClient(session: Session, input: Extract<DirectoryEdit,
     await putOnClient(session, clientId, { memberId }, db);
     await editDirectory(session, input, db);
   }
+  return null;
 }
 
 export function editDirectory(session: Session, input: DirectoryEdit, db: Db = appDb()) {

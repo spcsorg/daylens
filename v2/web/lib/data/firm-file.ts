@@ -3,7 +3,6 @@ import { saveChatCap } from "../chat";
 import type { Db } from "../db/client";
 import { chatCaps } from "../db/schema";
 import { madeCode, same } from "../domain/lists";
-import type { GivenRole } from "../domain/roles";
 import { ValidationError } from "./catalog";
 import { editDirectory } from "./directory";
 import { createOrg } from "./invite";
@@ -12,7 +11,8 @@ import { addClients, addPerson, getSetup } from "./setup";
 
 /**
  * A whole firm from one private file: the firm and its owner, its departments, clients, people and what Chat may cost.
- * Running it again adds only what isn't there yet, so a run that stopped halfway is finished by the next.
+ * Running it again adds only what was never there, so a run that stopped halfway is finished by the next, and what the owner
+ * has since removed or changed stays as they left it.
  */
 export type FirmFile = {
   name: string;
@@ -66,7 +66,7 @@ export function firmFaults(value: unknown): string[] {
   });
   if (f.chat !== undefined) {
     const { firm, person } = f.chat ?? {};
-    if (typeof firm !== "number" || typeof person !== "number" || !(firm >= 0) || !(person >= 0) || person > firm) faults.push("chat: needs firm and person in US dollars a month, person no more than firm");
+    if (typeof firm !== "number" || typeof person !== "number" || !(firm >= 0 && firm <= 10_000) || !(person >= 0) || person > firm) faults.push("chat: needs firm and person in US dollars a month, up to 10,000, person no more than firm");
   }
   return faults;
 }
@@ -89,8 +89,8 @@ export async function setUpFirm(file: FirmFile, db: Db, { apply = false } = {}):
   const session = { memberId };
   const now = await getSetup(session, db);
   const departments = wanted.departments.map((d) => d.trim()).filter((d) => !now.teams.some((t) => same(t.name, d)));
-  const clients = wanted.clients.filter((c) => !now.clients.some((x) => same(x.name, c.name.trim())));
-  const people = wanted.people.filter((p) => !now.emails.includes(p.email.trim().toLowerCase()));
+  const clients = wanted.clients.filter((c) => ![...now.clients, ...now.archived].some((x) => same(x.name, c.name.trim())));
+  const people = wanted.people.filter((p) => ![...now.emails, ...now.deactivatedEmails].includes(p.email.trim().toLowerCase()));
   const added = { departments: departments.length, clients: clients.length, people: people.length };
   if (!apply) return { applied: false, created: false, added };
 
@@ -104,13 +104,18 @@ export async function setUpFirm(file: FirmFile, db: Db, { apply = false } = {}):
     return { name: c.name.trim(), code, billable: c.billable ?? true, private: c.private ?? false, teamIds: (c.departments ?? []).map(team), projects: c.projects ?? [] };
   }), db);
   for (const { name, email, role = "staff", department } of people) {
-    const id = await addPerson(session, { name, email, role: (role === "hr" ? "staff" : role) as GivenRole, teamId: department ? team(department) : null }, db);
-    if (role === "hr") await setAccess(session, id, { hr: true, firm: null, teams: {}, leave: false, approve: false, export: false, add: false }, db);
+    const person = { name, email, teamId: department ? team(department) : null };
+    if (role !== "hr") await addPerson(session, { ...person, role }, db);
+    // Both or neither: someone left as staff here would be passed over by the next run.
+    else await db.transaction(async (tx) => {
+      const id = await addPerson(session, { ...person, role: "staff" }, tx);
+      await setAccess(session, id, { hr: true, firm: null, teams: {}, leave: false, approve: false, export: false, add: false }, tx);
+    });
   }
   if (file.chat) {
     const { rows: [org] } = await db.execute<{ id: string }>(sql`select org_id as id from members where id = ${memberId}`);
     const [cap] = await db.select().from(chatCaps).where(eq(chatCaps.orgId, org!.id));
-    if (cap?.firmCents !== Math.round(file.chat.firm * 100) || cap.personCents !== Math.round(file.chat.person * 100)) await saveChatCap(session, file.chat, db);
+    if (!cap) await saveChatCap(session, file.chat, db);
   }
   return { applied: true, created: !there, added };
 }

@@ -12,10 +12,12 @@ import { requireSession } from "@/lib/session";
 
 type Invite = { kind: "invite"; name: string; email: string; role: GivenRole; teamId: string | null };
 type RoleChange = { kind: "role"; memberId: string; role: GivenRole; teamId: string | null };
-export type Result = { ok: true; id?: string } | { ok: false; message: string };
+/** `team`: the one that keeps someone on a client they were just taken off. */
+export type Result = { ok: true; id?: string; team?: string } | { ok: false; message: string };
 
 export async function saveDirectory(input: DirectoryEdit | Invite | RoleChange): Promise<Result> {
   const session = await requireSession();
+  let team: string | null = null;
   try {
     if ((input.kind === "invite" || input.kind === "role") && !ROLES.some((r) => r.value === input.role)) throw new ValidationError({ role: "Pick a role." });
     const id = input.kind === "invite"
@@ -23,13 +25,13 @@ export async function saveDirectory(input: DirectoryEdit | Invite | RoleChange):
       : input.kind === "role"
         ? await setPersonRole(session, input.memberId, input.role, input.teamId)
         : input.kind === "client"
-          ? await giveClient(session, input)
+          ? void (team = await giveClient(session, input))
           : await editDirectory(session, input);
     serverEvent(input.kind === "invite" ? "member_provisioned" : "directory_updated");
     revalidatePath("/directory");
     revalidatePath("/clients");
     revalidatePath("/settings");
-    return { ok: true, id: id ?? undefined };
+    return { ok: true, id: id ?? undefined, ...(team && { team }) };
   } catch (error) {
     if (error instanceof ValidationError || error instanceof AccessError) return { ok: false, message: error.message };
     serverFailure("DirectoryWrite");

@@ -30,7 +30,8 @@ try {
   const real = realpathSync(v.file);
   // The repository is public, and a firm's names in it would be one commit away from being too.
   const checkout = realpathSync(execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: import.meta.dirname, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim());
-  if (!path.relative(checkout, real).startsWith("..")) stop("Keep the firm's file outside this checkout: the repository is public.");
+  const inside = path.relative(checkout, real);
+  if (!inside.startsWith("..") && !path.isAbsolute(inside)) stop("Keep the firm's file outside this checkout: the repository is public.");
   file = JSON.parse(readFileSync(real, "utf8")) as FirmFile;
 } catch (e) {
   stop(e instanceof SyntaxError ? "The file isn't valid JSON." : "The file can't be read.");
@@ -38,16 +39,18 @@ try {
 const faults = firmFaults(file);
 if (faults.length) stop(`Nothing changed. Fix these in the file:\n${faults.map((f) => "  " + f).join("\n")}`);
 
-if (v.apply) await migrateDb(process.env.DATABASE_URL);
 const { db, pool } = connect(process.env.DATABASE_URL);
 try {
+  if (v.apply) await migrateDb(process.env.DATABASE_URL);
   const { applied, created, added } = await setUpFirm(file, db, { apply: v.apply });
   const counts = `${added.departments} departments, ${added.clients} clients and ${added.people} people`;
   console.log(applied ? `${created ? "Created the firm and its owner, and added" : "Added"} ${counts}.\nThe owner signs in with their work email. No email was sent.` : `Dry run: nothing changed. It would add ${counts}. Run again with --apply.`);
 } catch (e) {
-  if (!(e instanceof ValidationError)) throw e;
-  // What went wrong can name someone, so only the field is said.
-  console.error(`Setup stopped at: ${Object.keys(e.fields).join(", ")}. What was added stays. Fix it and run this again.`);
+  // What went wrong can name someone, in its message or its query, so only the field or the database's code is said.
+  const code = (e as { code?: string; cause?: { code?: string } }).cause?.code ?? (e as { code?: string }).code;
+  if (e instanceof ValidationError) console.error(`Setup stopped at: ${Object.keys(e.fields).join(", ")}. What was added stays. Fix it and run this again.`);
+  else if (code === "42P01") console.error("This database has no Daylens tables yet. Run npm run db:migrate first, or run this with --apply.");
+  else console.error(`Setup stopped: the database or the sign-in service didn’t answer as expected${code ? ` (${code})` : ""}. What was added stays. Run this again.`);
   process.exitCode = 1;
 } finally {
   await pool.end();

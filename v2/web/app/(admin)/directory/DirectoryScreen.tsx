@@ -28,7 +28,7 @@ export function DirectoryScreen({ data, sample, link = "", inviting = false }: {
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<string | null>();
   const [form, setForm] = useState<Form | null>(inviting && canManage ? "invite" : null);
-  const [added, setAdded] = useState<string | null>(null);
+  const [added, setAdded] = useState<{ name: string; clients: boolean } | null>(null);
   const details = useRef<HTMLElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const activeView = useRef<HTMLButtonElement>(null);
@@ -120,20 +120,20 @@ export function DirectoryScreen({ data, sample, link = "", inviting = false }: {
       }}>
         <PersonDetails key={person.id} person={person} data={data} onClose={() => setSelected(null)} />
       </aside>}
-      {form && <DirectoryDialog sample={sample} form={form} teams={data.teams} givesRoles={data.givesRoles} onClose={closeForm} onSaved={(name, id) => {
+      {form && <DirectoryDialog sample={sample} form={form} teams={data.teams} givesRoles={data.givesRoles} onClose={closeForm} onSaved={(name, id, role) => {
         closeForm();
         if (form !== "invite") return notify({ text: `Created ${name}.` });
         if (id) setSelected(id);
-        setAdded(name);
+        setAdded({ name, clients: role === "staff" || role === "approver" });
       }} />}
       {added && (
-        <Dialog title={`${first(added)} is in`} onClose={() => setAdded(null)} onSubmit={() => setAdded(null)}>
-          <p>Send {first(added)} this link. They sign in with their work email and download Daylens.</p>
+        <Dialog title={`${first(added.name)} is in`} onClose={() => setAdded(null)} onSubmit={() => setAdded(null)}>
+          <p>Send {first(added.name)} this link. They sign in with their work email and download Daylens.</p>
           <div className="directory-link">
             <b>{link.replace(/^https?:\/\//, "")}</b>
             <CopyButton text={link}>Copy link</CopyButton>
           </div>
-          <p className="muted">Everyone uses the same link. Next, choose {first(added)}’s clients.</p>
+          <p className="muted">Everyone uses the same link.{added.clients && ` Next, choose ${first(added.name)}’s clients.`}</p>
           <div className="dialog-actions"><button type="submit" className="btn primary small">Done</button></div>
         </Dialog>
       )}
@@ -145,11 +145,14 @@ export function DirectoryScreen({ data, sample, link = "", inviting = false }: {
 export function PersonDetails({ person, data, onClose }: { person: Person; data: Directory; onClose: () => void }) {
   const [busy, start] = useTransition();
   const [error, setError] = useState("");
-  const update = (input: Parameters<typeof saveDirectory>[0]) => {
+  const [note, setNote] = useState("");
+  const update = (input: Parameters<typeof saveDirectory>[0], client?: string) => {
     setError("");
+    setNote("");
     start(async () => {
       const result = await save(input);
       if (!result.ok) setError(result.message);
+      else if (result.team) setNote(`${name} still has ${client} through the ${result.team} team.`);
     });
   };
   const memberId = person.id;
@@ -203,11 +206,12 @@ export function PersonDetails({ person, data, onClose }: { person: Person; data:
         </dl>
       )}
       <h3>{name}’s clients</h3>
+      {note && <small role="status">{note}</small>}
       {clients.length ? clients.map((client) => (
         <div className="directory-assignment" key={client.id}>
           <span className="directory-chip" style={{ background: `var(--ent-tint-${tones(client.id)})` }}>{client.name}</span>
           {person.editable && <Toggle checked={assigned.has(client.id)} label={client.name} disabled={busy}
-            onChange={(assigned) => update({ kind: "client", memberId, clientId: client.id, assigned })} />}
+            onChange={(assigned) => update({ kind: "client", memberId, clientId: client.id, assigned }, client.name)} />}
         </div>
       )) : <small>No clients yet.</small>}
     </div>
@@ -215,7 +219,7 @@ export function PersonDetails({ person, data, onClose }: { person: Person; data:
 }
 
 function DirectoryDialog({ form, teams, givesRoles, sample, onClose, onSaved }: {
-  sample: boolean; form: Form; teams: Directory["teams"]; givesRoles: boolean; onClose: () => void; onSaved: (name: string, id?: string) => void;
+  sample: boolean; form: Form; teams: Directory["teams"]; givesRoles: boolean; onClose: () => void; onSaved: (name: string, id?: string, role?: GivenRole) => void;
 }) {
   const invite = form === "invite";
   const nameInput = useRef<HTMLInputElement>(null);
@@ -233,7 +237,7 @@ function DirectoryDialog({ form, teams, givesRoles, sample, onClose, onSaved }: 
       const result = await save(invite
         ? { kind: "invite", name, email, role, teamId: teamId || null }
         : { kind: "createTeam", name });
-      if (result.ok) onSaved(name.trim(), result.id);
+      if (result.ok) onSaved(name.trim(), result.id, role);
       else setError(result.message);
     });
   };
