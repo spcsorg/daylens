@@ -72,35 +72,52 @@ function DownloadView {
 Note (Get-CimInstance Win32_OperatingSystem).Caption
 $exe = if ($Browser -eq 'msedge') { "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" } else { "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" }
 Note "$Browser $((Get-Item $exe).VersionInfo.ProductVersion)"
-$server = Start-Process node -ArgumentList "v2/e2e/serve-pilot.mjs $file" -PassThru -WindowStyle Hidden
+$entry = Join-Path $PSScriptRoot 'serve-pilot.mjs'
+$server = Start-Process (Get-Command node.exe).Source -WorkingDirectory $env:GITHUB_WORKSPACE -ArgumentList "`"$entry`" `"$file`"" -PassThru -WindowStyle Hidden
 try {
-  Start-Process $exe 'about:blank'
-  Start-Sleep 5
+  $site = 'http://127.0.0.1:3259/'
+  $available = $false
+  for ($i = 0; $i -lt 10; $i++) {
+    if ($server.HasExited) { throw 'Local fixture exited' }
+    try {
+      $available = (Invoke-WebRequest -UseBasicParsing -Uri $site -TimeoutSec 3).Content -match 'Practice download'
+      if ($available) { break }
+    } catch { Start-Sleep 1 }
+  }
+  if (!$available) { throw 'Local fixture unavailable' }
+  Note 'Local fixture ready'
+  $profileArg = ''
+  Start-Process $exe $site -WindowStyle Maximized
+  Start-Sleep 7
   Shot '01-first-open'
-  $first = @(Elements $Browser)
-  $welcome = 'Make Microsoft Edge your own|Customize your browser theme|Sign in to Chrome|Welcome to (Microsoft Edge|Chrome)|Set up your browser'
-  if ($first.Name -match $welcome) {
-    if (!(Choose $first '^(Skip|Skip for now|Continue without an account|Don.t sign in)$')) {
-      $main = @(Get-Process $Browser | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Path -eq $exe })
-      if ($main.Count -eq 1) { [void]$main[0].CloseMainWindow() }
-    }
-    Start-Sleep 2
-  }
-  Start-Process $exe 'http://127.0.0.1:3259/'
-  Start-Sleep 3
-  Shot '02-before-download'
   $ready = @(Elements $Browser)
-  if ($ready.Name -match $welcome) {
-    if (!(Choose $ready '^(Skip|Skip for now|Continue without an account|Don.t sign in|Not now)$')) {
-      throw 'First-run screen remains. No changes made.'
+  $welcome = 'Make Microsoft Edge your own|Customize your browser theme|Welcome to (Microsoft Edge|Chrome)|Set up your browser'
+  for ($step = 1; $step -le 6; $step++) {
+    if ($ready.Name -match 'Customize your browser theme') {
+      if (!(Choose $ready '^Continue$')) { break }
+    } elseif (!(Choose $ready '^(Skip|Skip for now|Continue without an account|Don.t sign in|Not now|No thanks)$')) {
+      break
     }
-    Shot '03-welcome-dismissed'
+    Start-Sleep 1
+    Shot "02-welcome-$step"
     $ready = @(Elements $Browser)
-    if ($ready.Name -match $welcome) { throw 'First-run screen remains' }
   }
+  if (($ready.Name -match $welcome) -or !($ready.Name -match '^Download for Windows$')) {
+    $main = @(Get-Process $Browser | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Path -eq $exe })
+    if ($main.Count -eq 1) { [void]$main[0].CloseMainWindow() }
+    Note 'Welcome or link unavailable. Separate temporary browser profile with --no-first-run.'
+    $profile = Join-Path $env:RUNNER_TEMP 'practice-profile'
+    $profileArg = "--user-data-dir=`"$profile`" "
+    Start-Process $exe "--no-first-run $profileArg$site" -WindowStyle Maximized
+    Start-Sleep 6
+    $ready = @(Elements $Browser)
+  }
+  Shot '03-before-download'
+  if ($ready.Name -match $welcome) { throw 'First-run screen remains' }
+  if ($server.HasExited) { throw 'Local fixture stopped' }
   if (!(Choose $ready '^Download for Windows$')) {
     if (!($ready.Name -match 'Practice download')) { throw 'Local download page not visible' }
-    Start-Process $exe 'http://127.0.0.1:3259/setup'
+    Start-Process $exe "${profileArg}http://127.0.0.1:3259/setup"
   }
   Start-Sleep 5
   Shot '04-download'
@@ -108,7 +125,7 @@ try {
   $row = $items | Where-Object { $_.Name -like "*$name*" } | Sort-Object { $_.Rect.Width } | Select-Object -First 1
   if (!$row) {
     $url = if ($Browser -eq 'chrome') { 'chrome://downloads/' } else { 'edge://downloads/' }
-    Start-Process $exe $url
+    Start-Process $exe "$profileArg$url"
     Start-Sleep 2
     Shot '05-downloads'
     $items = @(DownloadView)
@@ -158,6 +175,9 @@ try {
   Shot '16-launch'
   $opened = @(Get-Process 'Daylens Enterprise' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed -and $_.MainWindowHandle -ne 0 })
   if ($opened.Count -ne 1) { throw 'No visible Daylens window' }
+  Note "Daylens start UTC $($opened[0].StartTime.ToUniversalTime().ToString('o'))"
+  $receipt = Join-Path $env:APPDATA 'Daylens V2 Shell Enterprise\installed'
+  if (Test-Path $receipt) { Note "Receipt UTC $((Get-Item $receipt).LastWriteTimeUtc.ToString('o'))" }
   Note 'One visible window from the installed application. No sign-in attempted.'
 } finally {
   if (!$server.HasExited) { $server.Kill() }
