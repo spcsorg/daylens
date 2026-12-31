@@ -215,4 +215,4 @@ npm run db:restore -- /path/to/dir/daylens-2026-01-01T00-00-00-000Z.dump
 
 Restore into an empty database, then point `DATABASE_URL` at it. A restore over a database that has been updated since the backup fails and changes nothing.
 
-To undo an update that went wrong, first put the earlier version of the dashboard back and leave the database alone: updates add to it, and rehearse the earlier version against the updated copy before you rely on that. Go back to the backup only if the data itself is wrong, because it loses everything recorded since.
+To undo an update that went wrong, put the earlier version of the dashboard back and leave the database as it is. Before each update, check on a copy that the earlier version still works with the updated database. Go back to the backup only if the data itself is wrong: it loses everything recorded since.
