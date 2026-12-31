@@ -8,7 +8,7 @@ import { useQuery } from '../../lib/api.ts'
 import { clock, duration, hourLabel, seenAt } from '../../lib/format.ts'
 import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
-import { useToast } from '../../ui/overlays.tsx'
+import { useDimmed, useToast } from '../../ui/overlays.tsx'
 import { errorText } from '../../ui/status.tsx'
 import { AppIcon, openThing, SearchResult, SiteIcon } from '../../ui/records.tsx'
 import { askAside, get, leaveAside, loadHarnesses, open as openChat, stop, useChat, warm } from '../chat/store.ts'
@@ -50,6 +50,7 @@ function rows(r: SearchResults, t: SearchTime | null, limit: Limit): { found: Ro
  * With `chat`, a question is answered here: `ask` takes it to Chat when no AI has been chosen yet. `other`: typing its
  * word and pressing Enter opens the other Daylens on this computer. */
 export function SearchOverlay({ onClose, onOpenHour, onOpenDate, chat, other }: { other: { word: 'enterprise' | 'individual'; open?: () => void }; onClose: () => void; onOpenHour: (startMs: number) => void; onOpenDate: (unit: PageUnit, date: string) => void; chat?: { show: () => void; ask: (text: string) => void } }) {
+  useDimmed()
   const [text, setText] = useState('')
   const [limit, setLimit] = useState<Limit>({ things: FIRST, hours: FIRST })
   // The selection is a row, not a position: rows added above it by Show more leave it on the same result.

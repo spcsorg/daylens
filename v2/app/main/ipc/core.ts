@@ -11,7 +11,7 @@ import { dataDir, paths } from '../paths.ts'
 import { capture, type ActionHandlers } from './context.ts'
 import { clearPages } from './pages.ts'
 
-type CoreAction = Extract<Action, { a: 'pause' | 'resume' | 'delete' | 'exclude' | 'open_url' | 'open_app' | 'open_settings_privacy' | 'report_answer' | 'restart_capture' | 'switch_app' | 'transfer_history' | 'install_enterprise' | 'cancel_enterprise_install' | 'check_update' | 'restart_to_update' | 'bench' }>
+type CoreAction = Extract<Action, { a: 'pause' | 'resume' | 'delete' | 'exclude' | 'open_url' | 'open_app' | 'open_settings_privacy' | 'report_answer' | 'restart_capture' | 'switch_app' | 'transfer_history' | 'install_enterprise' | 'cancel_enterprise_install' | 'dim' | 'check_update' | 'restart_to_update' | 'bench' }>
 
 export const core: ActionHandlers<CoreAction> = {
   pause: (ctx, a) => capture(ctx, { op: 'pause', until: a.until }),
@@ -67,6 +67,10 @@ export const core: ActionHandlers<CoreAction> = {
   install_enterprise: (ctx, a) => ctx.installEnterprise(a.place),
   cancel_enterprise_install: async (ctx) => {
     ctx.cancelEnterpriseInstall()
+    return { ok: true }
+  },
+  dim: async (ctx, a) => {
+    ctx.dim(a.on)
     return { ok: true }
   },
   check_update: async (ctx) => {

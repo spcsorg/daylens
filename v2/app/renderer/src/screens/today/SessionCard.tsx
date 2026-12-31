@@ -10,7 +10,7 @@ import { act, useQuery, useShell } from '../../lib/api.ts'
 import { clock, dateKey, duration, longDay, span } from '../../lib/format.ts'
 import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
-import { Popover, useToast } from '../../ui/overlays.tsx'
+import { Popover, useDimmed, useToast } from '../../ui/overlays.tsx'
 import { AppIcon, OpensTo, OtherIcon, SiteIcon, SourceRow } from '../../ui/records.tsx'
 import { errorText } from '../../ui/status.tsx'
 import { HourEditor, useHourEdit } from './HourEditor.tsx'
@@ -159,6 +159,7 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
   const recorded = s.recorded ?? s
   const calendar = useContext(CalendarContext)
   const { data, error, current } = useQuery({ q: 'session', start_ms: recorded.start_ms, end_ms: recorded.end_ms, apps: s.places.map(p => p.app.id) }, { live: Date.now() - recorded.end_ms < 24 * 3_600_000 })
+  useDimmed()
   const scrim = useRef<HTMLDivElement>(null)
   const card = useRef<HTMLDivElement>(null)
   const [closing, setClosing] = useState(false)

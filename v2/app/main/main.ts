@@ -162,7 +162,8 @@ const reportOnline = (failure: 'UpdateFailed' | 'AiFailed', reason: string) => {
 }
 
 let win: BrowserWindow | null = null
-const paint = () => win && paintChrome(win, enterpriseEdition, prefs.onboarded)
+let dimmed = false
+const paint = () => win && paintChrome(win, enterpriseEdition, prefs.onboarded, dimmed)
 nativeTheme.on('updated', paint)
 let loadedWindow: BrowserWindow | null = null
 // Held for the life of the app: a tray nothing references is collected and leaves the menu bar.
@@ -398,6 +399,8 @@ function createWindow(): BrowserWindow {
   // Every load (a reload too) gets a fresh port to the reader.
   w.webContents.on('did-finish-load', () => {
     loadedWindow = w
+    dimmed = false
+    paint()
     connectWindow(w)
     pushShell()
   })
@@ -813,6 +816,10 @@ const ctx: Ctx = {
   transferHistory,
   installEnterprise,
   cancelEnterpriseInstall,
+  dim(on) {
+    dimmed = on
+    paint()
+  },
   checkUpdate: () => updates?.check(),
   restartToUpdate: () => void restartToUpdate(),
   requests,

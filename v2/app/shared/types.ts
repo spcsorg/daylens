@@ -133,6 +133,8 @@ type CoreAction =
   | { a: 'transfer_history'; step: 'preview' | 'cancel' | 'import'; token?: string }
   | { a: 'install_enterprise'; place: Place }
   | { a: 'cancel_enterprise_install' }
+  // The page is behind a dialog, and so is the title bar.
+  | { a: 'dim'; on: boolean }
   | { a: 'check_update' }
   | { a: 'restart_to_update' }
   | { a: 'bench'; marks: Record<string, number> }

@@ -23,8 +23,15 @@ export function chrome(enterprise: boolean, onboarded: boolean): BrowserWindowCo
 }
 
 /** Draws the frame in the colours of the theme and the screen behind it. */
-export function paintChrome(win: BrowserWindow, enterprise: boolean, onboarded: boolean): void {
+export function paintChrome(win: BrowserWindow, enterprise: boolean, onboarded: boolean, dimmed = false): void {
   const p = frame(enterprise, onboarded)
   win.setBackgroundColor(p.bg)
-  if (process.platform === 'win32') win.setTitleBarOverlay({ color: p.bg, symbolColor: p.symbols, height: HEIGHT })
+  const under = dimmed ? underScrim : (c: string) => c
+  if (process.platform === 'win32') win.setTitleBarOverlay({ color: under(p.bg), symbolColor: under(p.symbols), height: HEIGHT })
+}
+
+/** A colour as it looks behind tokens.css --scrim, light or dark. */
+function underScrim(color: string): string {
+  const [over, strength] = nativeTheme.shouldUseDarkColors ? [[0, 0, 0], 0.55] as const : [[20, 22, 25], 0.24] as const
+  return '#' + over.map((o, i) => Math.round(o * strength + Number.parseInt(color.slice(1 + i * 2, 3 + i * 2), 16) * (1 - strength)).toString(16).padStart(2, '0')).join('')
 }

@@ -1,12 +1,26 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { act, bridge } from '../lib/api.ts'
 import { Icon } from './Icon.tsx'
 import { RISE, riseFrom } from './toastRise.ts'
+
+let scrims = 0
+/** Windows draws its own buttons over the title bar, so they are told to darken with the page. */
+export function useDimmed(): void {
+  useEffect(() => {
+    if (bridge.platform !== 'win32') return
+    if (scrims++ === 0) void act({ a: 'dim', on: true })
+    return () => {
+      if (--scrims === 0) void act({ a: 'dim', on: false })
+    }
+  }, [])
+}
 
 let dialogs = 0
 
 export function Dialog({ children, onClose, label }: { children: ReactNode; onClose: () => void; label: string }) {
   // One opened from Search sits over it, and gives the focus back to it; one Search was opened over stays under.
+  useDimmed()
   const [over] = useState(() => !!document.querySelector('.search-scrim'))
   const [before] = useState(() => document.activeElement as HTMLElement | null)
   // Tab stays in the dialog, and whatever opened it has the focus again afterwards.
