@@ -14,6 +14,9 @@ export const ROLES: { value: GivenRole; label: string; detail: string }[] = [
 
 export const ROLE_NAMES: Record<FirmRole, string> = { owner: "Owner", admin: "Admin", director: "Director", approver: "Approver", staff: "Staff", custom: "Admin" };
 
+/** HR is access of its own, so it goes by its own name. */
+export const roleNameOf = (t: Tables, m: Member) => (m.hr ? "HR" : ROLE_NAMES[roleOf(t, m)]);
+
 export function roleOf(t: Tables, m: Member): FirmRole {
   if (m.role === "employee") return "staff";
   if (m.role !== "admin") return m.role;

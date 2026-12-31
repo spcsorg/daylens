@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { getDirectory } from "@/lib/data";
 import { getSetup } from "@/lib/data/setup";
 import { firmFaults, setUpFirm, type FirmFile } from "@/lib/data/firm-file";
 import { seededDatabase } from "./db";
@@ -79,6 +80,7 @@ it("sets up a whole firm once, says what it would do first, and finishes a run t
   expect(now.people.map((p) => [p.name, p.role, p.teamId === audit])).toEqual([["Divine Ishimwe", "approver", false], ["Eric Mugabo", "director", true], ["Kevin Gasana", "staff", true], ["Sonia Uwase", "custom", false]]);
   const { rows: [hr] } = await env.pool.query("select hr from members where email = 'sonia@imboni.example'");
   expect(hr.hr).toBe(true);
+  expect((await getDirectory({ memberId: owner.id }, env.db)).people.find((p) => p.name === "Sonia Uwase")!.roleName).toBe("HR");
   const { rows: caps } = await env.pool.query("select firm_cents, person_cents from chat_caps where org_id = $1", [id]);
   expect(caps).toEqual([{ firm_cents: 5000, person_cents: 500 }]);
   // What the owner has changed since stays as they left it, and someone who left doesn't stop the rest.

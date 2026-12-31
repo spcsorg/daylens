@@ -1,5 +1,5 @@
 import type { AccessLevel, Block, DailyRollup, Tables, TimesheetStatus } from "../domain/model";
-import { leadsOf, ROLE_NAMES, roleOf } from "../domain/roles";
+import { leadsOf, roleNameOf, roleOf } from "../domain/roles";
 import { countOnce, rollupDay } from "../domain/rollup";
 import { ACTIVE_DAY_SECONDS, addDays, dayEnd, dayStart, datesBetween, isoWeekday, localDate, mondayOf, timesheetDue } from "../domain/time";
 import { timeline, totalsBy } from "../domain/timeline";
@@ -101,7 +101,7 @@ export function directory(t: Tables, session: Session) {
       name: m.name,
       email: m.email,
       role,
-      roleName: ROLE_NAMES[role],
+      roleName: roleNameOf(t, m),
       /** Whoever gets their week: the approver they name, whoever leads their team, or an owner. */
       weeksTo,
       editable: canManage && (m.role === "employee" || m.role === "approver"),

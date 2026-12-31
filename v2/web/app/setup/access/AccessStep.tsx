@@ -4,7 +4,6 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import type { LevelEdits, Setup } from "@/lib/data/setup";
 import type { AccessLevel } from "@/lib/domain/model";
-import { ROLE_NAMES } from "@/lib/domain/roles";
 import { Avatar } from "../../ui/Avatar";
 import { ToastView, useToast } from "../../ui/controls";
 import { Icon, type IconName } from "../../ui/Icon";
@@ -115,9 +114,9 @@ export function AccessStep({ data }: { data: Setup }) {
                 <Avatar key={seer.id} id={seer.id} name={seer.name} className="lg" />
                 <div>
                   {seers.length > 1
-                    ? <Pick label="Director" value={seer.id} disabled={busy} options={seers.map((x) => ({ value: x.id, label: x.name, detail: problemOf(x) || ROLE_NAMES[x.role] }))} onPick={setShown} />
+                    ? <Pick label="Director" value={seer.id} disabled={busy} options={seers.map((x) => ({ value: x.id, label: x.name, detail: problemOf(x) || x.roleName }))} onPick={setShown} />
                     : <b>{seer.name}</b>}
-                  <small>{ROLE_NAMES[seer.role]}</small>
+                  <small>{seer.roleName}</small>
                 </div>
               </div>
               <div className="setup-sheet">

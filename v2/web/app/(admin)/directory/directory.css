@@ -30,7 +30,8 @@
 }
 .directory-detail .avatar.lg { width: 40px; height: 40px; }
 .directory-detail h2 { font: var(--ent-headline); }
-.directory-detail small { display: block; font: var(--ent-caption); margin-top: 4px; color: var(--ent-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.directory-detail small { display: block; font: var(--ent-caption); margin-top: 4px; color: var(--ent-muted); overflow-wrap: anywhere; }
+.directory-detail .who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .directory-detail dl { margin: 0; }
 .directory-detail dt, .directory-detail h3, .directory-detail .field-label { margin: 24px 0 8px; color: var(--ent-muted); font: var(--ent-label); }
 .directory-detail .field-label { display: grid; gap: 8px; }

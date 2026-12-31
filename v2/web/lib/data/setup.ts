@@ -4,7 +4,7 @@ import * as s from "../db/schema";
 import { loadAssignments, loadOrg } from "../db/store";
 import { same, teamInUse } from "../domain/lists";
 import { SETUP_STEPS, type AccessLevel, type Client, type SetupStep, type Tables } from "../domain/model";
-import { roleOf, type GivenRole } from "../domain/roles";
+import { roleNameOf, roleOf, type GivenRole } from "../domain/roles";
 import { dashboardAccess, type Access, type Session } from "./access";
 import { localDate } from "../domain/time";
 import { addClient, addProject as insertProject, asEditor, asWriter, audit, changeClient, createProject, putTeamsOn, validDate, ValidationError } from "./catalog";
@@ -87,7 +87,7 @@ export function setup(t: Tables, session: Session) {
     })).sort(byName),
     checksAccess: othersSee(t),
     /** Whoever sees others' hours because the owner said so, and what they see. */
-    seers: active.filter((m) => m.role === "admin").map((m) => ({ id: m.id, name: m.name, role: roleOf(t, m), ...levelsOf(t, m.id) })).sort(byName),
+    seers: active.filter((m) => m.role === "admin").map((m) => ({ id: m.id, name: m.name, role: roleOf(t, m), roleName: roleNameOf(t, m), ...levelsOf(t, m.id) })).sort(byName),
     /** Everyone but the reader, with every team their hours show under. */
     seen: active.filter((m) => m.id !== member.id).map((m) => ({
       id: m.id,
