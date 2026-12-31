@@ -7,6 +7,10 @@ on:
         description: Observe the approved pilot download in Edge
         type: boolean
         default: false
+      updater:
+        description: Rehearse a signed-out local fixture update
+        type: boolean
+        default: false
   push:
     branches: [enterprise-wip]
     paths:
@@ -21,8 +25,67 @@ permissions:
   contents: read
 
 jobs:
+  updater:
+    if: inputs.updater && !inputs.browsers && github.run_attempt == '1' && github.ref == 'refs/heads/test/windows-week-walk'
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      VITE_DAYLENS_ENTERPRISE: '1'
+      DAYLENS_LOCAL_DASHBOARD: '1'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: bd743b16e0bd256fb193268ce825e74377e06dba
+          path: earlier
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 3e35323d13f31a56a8fbd134943b2ff7dce90f33
+          path: later
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: 10.0.x
+      - name: Build the local beta 4 package
+        working-directory: later/v2
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run build:sqlite
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run app:package
+      - name: Pin the local fixture feed to that exact installer
+        run: |
+          Copy-Item v2/e2e/week-record.mjs earlier/v2/e2e
+          node v2/e2e/updater-fixture.mjs prepare
+      - name: Package beta 3 with the separate fixture callback
+        working-directory: earlier/v2
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run build:sqlite
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run app:package
+      - name: Check download, restart and retention on loopback
+        shell: powershell
+        run: ./v2/e2e/updater-walk.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: Windows-update-screens
+          path: |
+            update-prompt.png
+            update-reopened.png
+          retention-days: 1
   browsers:
-    if: inputs.browsers && github.run_attempt == '1' && github.ref == 'refs/heads/test/windows-week-walk'
+    if: inputs.browsers && !inputs.updater && github.run_attempt == '1' && github.ref == 'refs/heads/test/windows-week-walk'
     strategy:
       fail-fast: false
       matrix:
@@ -54,7 +117,7 @@ jobs:
             hosted/*.txt
           retention-days: 1
   roles:
-    if: ${{ !inputs.browsers }}
+    if: ${{ !inputs.browsers && !inputs.updater }}
     runs-on: windows-2025
     timeout-minutes: 25
     defaults:
