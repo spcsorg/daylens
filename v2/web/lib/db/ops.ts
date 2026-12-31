@@ -68,7 +68,10 @@ export async function backupDb(url: string, dir: string): Promise<string> {
   return file;
 }
 
-/** Restores a backup into the database at url. Creates the app role first, since roles live outside a dump. */
+/**
+ * Restores a backup into the database at url, all of it or none. Creates the app role first, since roles live outside a dump.
+ * It fails on a database that has had updates since the backup, because their tables hold on to the older ones: use an empty one.
+ */
 export async function restoreDb(url: string, file: string) {
   const client = new Client({ connectionString: url });
   await client.connect();
@@ -81,5 +84,5 @@ export async function restoreDb(url: string, file: string) {
     await client.end();
   }
   const { dbname, env } = target(url);
-  await run("pg_restore", ["--clean", "--if-exists", "--no-owner", "--exit-on-error", "--dbname", dbname, file], { env });
+  await run("pg_restore", ["--clean", "--if-exists", "--no-owner", "--exit-on-error", "--single-transaction", "--dbname", dbname, file], { env });
 }

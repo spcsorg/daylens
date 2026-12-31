@@ -51,6 +51,20 @@ describe("backup and restore", () => {
     expect((await getPeople(diane, { from: "2026-11-16", to: "2026-11-22" }, restored.db)).length).toBe(26);
   });
 
+  it("leaves a database that has moved on since the backup exactly as it was", async () => {
+    const source = await seededDatabase();
+    cleanup.push(source.drop, () => source.pool.end());
+    const dir = await mkdtemp(join(tmpdir(), "daylens-backup-"));
+    cleanup.push(() => rm(dir, { recursive: true, force: true }));
+    const file = await backupDb(source.url, dir);
+    await source.db.execute(sql`create table added_since (member_id uuid references members (id))`);
+    await source.db.execute(sql`update orgs set short_name = 'Changed since'`);
+    const before = await counts(source.db);
+    await expect(restoreDb(source.url, file)).rejects.toThrow("added_since");
+    expect(await counts(source.db)).toEqual(before);
+    expect((await source.db.execute(sql`select short_name from orgs`)).rows).toEqual([{ short_name: "Changed since" }]);
+  });
+
   it("keeps the database password off the pg_dump and pg_restore command lines, so the process list and a failure never show it", async () => {
     const target = await freshDatabase();
     cleanup.push(target.drop);
