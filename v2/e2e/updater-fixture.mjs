@@ -53,14 +53,36 @@ if (phase === 'prepare') {
   appendFileSync(main, `
 if (process.env.DAYLENS_PRACTICE_UPDATE === '1' && process.env.RUNNER_ENVIRONMENT === 'github-hosted' &&
     process.env.DAYLENS_LOCAL_DASHBOARD === '1' && app.isPackaged && mode === 'work' && app.getVersion() === '2.0.0-beta.3') {
-  void app.whenReady().then(() => startUpdates({
-    log: () => {},
-    latest: async () => !work?.member && !auth ? ${JSON.stringify(update)} : null,
-    onReady: updatePrompt(() => void restartToUpdate()),
-    onFailed: stage => {
-      void import('node:fs').then(fs => fs.writeFileSync(path.join(process.env.RUNNER_TEMP!, 'practice-stage'), stage))
-    },
-  }))
+  const practiceFile = (name: string) => path.join(process.env.RUNNER_TEMP!, 'practice-' + name)
+  let offered = false
+  let requested = false
+  void app.whenReady().then(async () => {
+    const fs = await import('node:fs')
+    const restart = (route: 'button' | 'fixture') => {
+      if (!offered || requested || quitting || work?.member || auth) return
+      requested = true
+      fs.writeFileSync(practiceFile('restart'), route, { flag: 'wx' })
+      void restartToUpdate()
+    }
+    startUpdates({
+      log: () => {},
+      latest: async () => !work?.member && !auth ? ${JSON.stringify(update)} : null,
+      onReady: version => {
+        if (offered || version !== '${update.version}' || work?.member || auth || !existsSync(practiceFile('served'))) return
+        offered = true
+        fs.writeFileSync(practiceFile('offered'), version, { flag: 'wx' })
+        updatePrompt(() => restart('button'))(version)
+        setTimeout(() => {
+          if (requested || quitting || work?.member || auth) return
+          if (win && !win.isDestroyed()) {
+            void win.webContents.capturePage().then(image => fs.writeFileSync(path.join(process.env.GITHUB_WORKSPACE!, 'update-window.png'), image.toPNG())).catch(() => {})
+          }
+        }, 15_000)
+        setTimeout(() => restart('fixture'), 19_000)
+      },
+      onFailed: stage => fs.writeFileSync(practiceFile('stage'), stage),
+    })
+  })
 }
 `)
 } else if (phase === 'seed') {

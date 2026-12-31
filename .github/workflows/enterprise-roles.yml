@@ -82,6 +82,7 @@ jobs:
           name: Windows-update-screens
           path: |
             update-prompt.png
+            update-window.png
             update-reopened.png
           retention-days: 1
   browsers:

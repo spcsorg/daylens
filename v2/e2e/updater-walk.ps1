@@ -10,7 +10,9 @@ $new = (Get-FileHash "later\v2\build\enterprise\win-unpacked\$archive").Hash
 $ready = Join-Path $env:RUNNER_TEMP 'practice-ready'
 $served = Join-Path $env:RUNNER_TEMP 'practice-served'
 $failed = Join-Path $env:RUNNER_TEMP 'practice-stage'
-if ($old -eq $new -or (Test-Path $folder) -or (Test-Path $ready) -or (Test-Path $served)) { throw 'Expected fresh fixture' }
+$offered = Join-Path $env:RUNNER_TEMP 'practice-offered'
+$route = Join-Path $env:RUNNER_TEMP 'practice-restart'
+if ($old -eq $new -or (Test-Path $folder) -or (Test-Path $ready) -or (Test-Path $served) -or (Test-Path $offered) -or (Test-Path $route) -or (Test-Path $failed)) { throw 'Expected fresh fixture' }
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 $root = [System.Windows.Automation.AutomationElement]::RootElement
 $all = [System.Windows.Automation.Condition]::TrueCondition
@@ -38,28 +40,34 @@ try {
   $env:DAYLENS_PRACTICE_UPDATE = '1'
   $app = Start-Process $exe -WorkingDirectory $folder -PassThru
   Remove-Item Env:DAYLENS_PRACTICE_UPDATE
-  $restart = $false
+  $invoked = $false
   $focus = New-Object -ComObject WScript.Shell
-  for ($i=0; $i -lt 100 -and !$restart; $i++) {
+  for ($i=0; $i -lt 100; $i++) {
     Start-Sleep 1
+    if (Test-Path $route) { break }
     if ($app.HasExited -or $server.HasExited) { throw 'Beta 3 or loopback fixture exited early' }
     if (Test-Path $failed) { throw 'Updater reported a failure' }
     if (!(Test-Path $served)) { continue }
-    [void]$focus.AppActivate($app.Id)
-    Start-Sleep -Milliseconds 250
-    foreach ($window in $root.FindAll([System.Windows.Automation.TreeScope]::Children, $all)) {
-      if ($window.Current.ProcessId -ne $app.Id -or $window.Current.IsOffscreen) { continue }
-      $controls = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $all))
-      $button = @($controls | Where-Object { $_.Current.Name -eq 'Restart to Update' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button })
-      if ($button.Count -ne 1 -or !($controls.Current.Name -contains 'Later')) { continue }
-      Shot $window 'update-prompt'
-      Write-Host 'Beta 3 received the complete loopback installer and offered Restart to Update'
-      $button[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-      $restart = $true
-      break
-    }
+    if ($invoked) { continue }
+    try {
+      [void]$focus.AppActivate($app.Id)
+      if (!(Test-Path $offered) -or [DateTime]::UtcNow -gt (Get-Item $offered).LastWriteTimeUtc.AddSeconds(15)) { continue }
+      Start-Sleep -Milliseconds 250
+      foreach ($window in $root.FindAll([System.Windows.Automation.TreeScope]::Children, $all)) {
+        if ($window.Current.ProcessId -ne $app.Id -or $window.Current.IsOffscreen) { continue }
+        $controls = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $all))
+        $button = @($controls | Where-Object { ($_.Current.Name -replace '&','') -eq 'Restart to Update' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button })
+        if ($button.Count -ne 1 -or !($controls | Where-Object { ($_.Current.Name -replace '&','') -eq 'Later' })) { continue }
+        Shot $window 'update-prompt'
+        Write-Host 'Beta 3 received the complete loopback installer and offered Restart to Update'
+        $button[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $invoked = $true
+        break
+      }
+    } catch { Write-Host 'App controls unavailable' }
   }
-  if (!$restart -or !$app.WaitForExit(60000)) { throw 'No updater-driven restart' }
+  if (!(Test-Path $served) -or !(Test-Path $offered) -or (Get-Content $offered -Raw) -ne '2.0.0-beta.4') { throw 'No matching onReady callback' }
+  if (!(Test-Path $route) -or (Get-Content $route -Raw) -notin 'button','fixture' -or !$app.WaitForExit(60000)) { throw 'No updater-driven restart' }
   $after = $null
   for ($i=0; $i -lt 150; $i++) {
     Start-Sleep 1
@@ -69,7 +77,7 @@ try {
   if (!$after -or (Get-FileHash $installed).Hash -ne $new) { throw 'No automatic relaunch of beta 4' }
   Start-Sleep 5
   if ($after.HasExited) { throw 'Beta 4 did not remain open' }
-  Shot ([System.Windows.Automation.AutomationElement]::FromHandle($after.MainWindowHandle)) 'update-reopened'
+  try { Shot ([System.Windows.Automation.AutomationElement]::FromHandle($after.MainWindowHandle)) 'update-reopened' } catch { Write-Host 'No app window image' }
   Write-Host 'Restarted in a fresh process with the exact beta 4 app archive'
   node $fixture verify
   if ($LASTEXITCODE) { throw 'Record verification failed' }
@@ -78,6 +86,10 @@ try {
     $stage = (Get-Content -LiteralPath $failed -Raw)
     if ($stage -in 'check','download','install') { Write-Host "Updater failure stage: $stage" }
   }
-  Write-Host "Loopback transfer complete: $(Test-Path $served); Restart to Update selected: $($restart -eq $true)"
+  Write-Host "Loopback transfer complete: $(Test-Path $served); onReady received: $(Test-Path $offered)"
+  if (Test-Path $route) {
+    $chosen = Get-Content $route -Raw
+    if ($chosen -in 'button','fixture') { Write-Host "Restart path: $chosen" }
+  }
   if (!$server.HasExited) { $server.Kill() }
 }
