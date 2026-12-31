@@ -80,15 +80,15 @@ export class ReaderSync {
   }
 
   /** A computer day's blocks, excluding private stretches and any web work still waiting. */
-  private blocks(date: string, config: SyncConfig, examples: AttributionCorrection[], waiting: Stretch[] = [], loud = false): DayBlock[] {
-    const spans = this.reader.spans(startOf(date), Math.min(this.reader.now(), startOf(date, 1)))
+  private blocks(date: string, config: SyncConfig, examples: AttributionCorrection[], waiting: Stretch[] = [], options: { loud?: boolean; spans?: Span[] } = {}): DayBlock[] {
+    const spans = options.spans ?? this.reader.spans(startOf(date), Math.min(this.reader.now(), startOf(date, 1)))
     const kept = this.kept(date)
     const visible = publicSpans(spans, kept)
     const open = waiting.length ? visible.flatMap((x) => (web(x) ? publicSpans([x], waiting) : [x])) : visible
     // What someone wrote about an hour can be about the part they kept private.
     const rules = config.appRules
     const muted = rules?.length ? spans.flatMap((s) => appCuts(rules, s.s, s.e, s.app_name, s.app_id)) : []
-    const hidden = loud ? muted : [...kept, ...muted]
+    const hidden = options.loud ? muted : [...kept, ...muted]
     const quiet = (h: { start_ms: number }) => hidden.some((k) => k.startMs < h.start_ms + HOUR_MS && k.until > h.start_ms)
     return daySnapshot(this.reader.day(date, { spans }), config, examples, open, quiet)
   }
@@ -149,16 +149,31 @@ export class ReaderSync {
     if (!config) return null
     if (!spans.length) return []
     const date = dateOf(spans[0]!.startMs)
-    const all = this.blocks(date, config, [])
-    const now = this.blocks(date, config, [], this.waiting(date, config.timeZone))
+    const day = { startMs: startOf(date), endMs: Math.min(this.reader.now(), startOf(date, 1)) }
+    const recorded = this.reader.spans(day.startMs, day.endMs)
+    const active = recorded.map(({ s, e }) => ({ startMs: s, endMs: e }))
+    const all = this.blocks(date, config, [], [], { spans: recorded })
+    const waiting = this.waiting(date, config.timeZone)
+    const now = waiting.length ? this.blocks(date, config, [], waiting, { spans: recorded }) : all
+    const held = this.queue.held(day)
+    const retained = all.flatMap(b => b.clientId ? [] : inside(b, held))
     const kept = this.kept(date)
-    return spans.map(({ startMs, endMs }) => {
-      const inside = (blocks: DayBlock[]) => blocks.filter((b) => b.clientId && b.startMs < endMs && b.endMs > startMs)
-      const matched = inside(all)
+    return spans.map((span) => {
+      const { startMs, endMs } = span
+      const matches = (b: DayBlock) => b.clientId && b.startMs < endMs && b.endMs > startMs
+      const matched = all.filter(matches)
       // Time that matches no client here any more can still be with the firm, and be kept private.
-      if (!matched.length) return { state: kept.some((k) => k.startMs < endMs && k.until > startMs) ? 'private' : this.queue.held({ startMs, endMs }).length ? 'firm' : 'here', clients: [], waits: false }
-      const ids = [...new Set(matched.map((b) => b.clientId))]
-      return { state: 'firm', clients: config.clients.filter((c) => ids.includes(c.id)).map((c) => c.name), waits: !inside(now).length }
+      const other = inside(span, retained)
+      if (!matched.length && !other.length) return { state: kept.some((k) => k.startMs < endMs && k.until > startMs) ? 'private' : 'here', clients: [], waits: false }
+      const length = (blocks: Interval[]) => inside(span, blocks).reduce((sum, b) => sum + b.endMs - b.startMs, 0)
+      const ms = length([...matched, ...other])
+      const ids = other.length ? [] : matched.map(b => b.clientId)
+      return {
+        state: 'firm',
+        clients: config.clients.filter((c) => ids.includes(c.id)).map((c) => c.name),
+        waits: !other.length && !now.some(matches),
+        ...(Math.round(ms / 60_000) < Math.round(length(active) / 60_000) && { partial_ms: ms }),
+      }
     })
   }
 
@@ -240,7 +255,7 @@ export class ReaderSync {
           this.queue.replaceDay(date, blocks.filter((b) => b.clientId), () => this.reader.read(() => ({
             here: this.blocks(date, config, examples),
             // What matches only by words that stay on this computer.
-            hushed: this.kept(date).length ? this.blocks(date, config, examples, [], true).filter((b) => b.clientId) : [],
+            hushed: this.kept(date).length ? this.blocks(date, config, examples, [], { loud: true }).filter((b) => b.clientId) : [],
           })))
           if (++count % 3 === 0) await setImmediate()
         }

@@ -193,6 +193,7 @@ export interface FirmShare {
   state: 'here' | 'private' | 'firm'
   clients: string[]
   waits: boolean
+  partial_ms?: number
 }
 
 // Answered on this computer, from the clients the firm last sent. Null before it has sent any.

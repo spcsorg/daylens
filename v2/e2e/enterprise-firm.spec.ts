@@ -322,6 +322,12 @@ test('a week sent and approved elsewhere shows the firm’s hours without losing
     await expect(main(d).getByText('Waiting for approval')).toBeVisible()
     await refresh('rejected')
     await expect(tuesday.getByRole('spinbutton')).toHaveValue('6.5')
+    await expect(main(d).locator('.firm-state')).toHaveText('Sent back')
+    await service.evaluate(s => { (s.firm!.answers['my-week'] as MyWeek).reviewNote = 'Please check Tuesday.' })
+    await refresh('rejected')
+    await expect(main(d).locator('.firm-state')).toHaveText('Draft')
+    await expect(main(d).locator('.firm-note')).toHaveText('Sent backPlease check Tuesday.')
+    await expect(main(d).getByRole('button', { name: 'Send again' })).toBeVisible()
     await expect(main(d).getByText('Not saved yet')).toBeVisible()
     expect(await service.evaluate((s) => s.changes)).toEqual([])
   } finally {

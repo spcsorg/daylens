@@ -101,6 +101,8 @@ function state(week: MyWeek): string {
   if (week.changeRequest) return 'Your week stays locked until your reviewer sends it back.'
   if (week.status === 'submitted') return 'Waiting for approval'
   if (week.status === 'approved') return 'Approved'
+  if (week.reviewNote) return 'Draft'
+  if (week.status === 'rejected') return 'Sent back'
   return 'Not sent yet'
 }
 
