@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import type { MyWeek } from "@/lib/data/my-week";
+import { addToClaude } from "@/lib/claude-link";
 import { Dialog, Field } from "../ui/controls";
 import { disconnectRequests, requestChange } from "./actions";
 
@@ -42,7 +43,7 @@ export function ClaudeRequests({ origin, connected, memberId }: { origin: string
   const [busy, start] = useTransition();
   const [error, setError] = useState(false);
   const url = origin + "/mcp";
-  const add = "https://claude.ai/customize/connectors?" + new URLSearchParams({ modal: "add-custom-connector", connectorName: "Daylens", connectorUrl: url });
+  const add = addToClaude(origin);
   return (
     <details className="week-claude">
       <summary>{connected ? "Claude is connected" : "Connect Claude"}</summary>

@@ -99,7 +99,7 @@ const MINE: WorkTool[] = [
       const clients = [...new Map(weeks.flatMap((w) => w.projects).map((p) => [lower(p.clientName), { name: p.clientName }])).values()];
       const client = args.client === undefined ? undefined : lower(named(clients, args.client, "client").name);
       const work = weeks.flatMap((w) => byProject(w, dates, client).map((x) => ({ week_start: w.weekStart, status: STATUS[w.status], ...x })));
-      return { from, to, recorded_hours: Math.round(work.reduce((n, x) => n + x.recorded_hours, 0) * 100) / 100, entered_hours: work.reduce((n, x) => n + x.entered_hours, 0), work };
+      return { from, to, recorded_hours: Math.round(work.reduce((n, x) => n + x.recorded_hours, 0) * 100) / 100, entered_hours: work.reduce((n, x) => n + x.entered_hours, 0), ...(client === undefined && { hours_without_a_project: hours(weeks.flatMap((w) => w.tracked).filter((d) => dates.has(d.date)).reduce((n, d) => n + d.unassignedSeconds, 0)) }), work };
     },
   },
 ];

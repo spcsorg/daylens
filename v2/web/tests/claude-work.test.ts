@@ -56,10 +56,10 @@ it("refuses a tool the level doesn't have, even when it is asked for by name", a
 });
 
 it("answers what someone did for a client, and whether their week is ready, from their own time only", async () => {
-  const mine = (await use("Grace Mukamana", "my_time", span)).structuredContent as unknown as { recorded_hours: number; work: { client: string; recorded_hours: number }[] };
-  const [{ seconds }] = await q<{ seconds: number }>("select coalesce(sum(seconds), 0)::float as seconds from daily_rollups where member_id = $1 and project_id is not null and date between $2 and $3", [member("Grace Mukamana").id, span.from, span.to]) as [{ seconds: number }];
+  const mine = (await use("Grace Mukamana", "my_time", span)).structuredContent as unknown as { recorded_hours: number; hours_without_a_project: number; work: { client: string; recorded_hours: number }[] };
+  const [{ seconds }] = await q<{ seconds: number }>("select coalesce(sum(seconds), 0)::float as seconds from daily_rollups where member_id = $1 and date between $2 and $3", [member("Grace Mukamana").id, span.from, span.to]) as [{ seconds: number }];
   expect(mine.recorded_hours).toBeGreaterThan(20);
-  expect(Math.abs(mine.recorded_hours - seconds / 3600)).toBeLessThan(0.5);
+  expect(Math.abs(mine.recorded_hours + mine.hours_without_a_project - seconds / 3600)).toBeLessThan(0.5);
   const client = mine.work[0]!.client;
   const one = (await use("Grace Mukamana", "my_time", { ...span, client: client.toUpperCase() })).structuredContent as unknown as typeof mine;
   expect(new Set(one.work.map((x) => x.client))).toEqual(new Set([client]));

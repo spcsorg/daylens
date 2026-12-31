@@ -1,10 +1,12 @@
 import { chatOn } from "./chat";
+import { addToClaude } from "./claude-link";
 import {
   approveTimesheets, getCatalog, getDirectory, getFirmAi, getMe, getPeople, getPerson, getReviewer, getTimesheetReview, getTimesheets,
   getWaitingForReviewer, rejectTimesheet, reopenTimesheet, ValidationError,
 } from "./data";
 import { AccessError, type Session } from "./data/access";
 import { validDate } from "./data/catalog";
+import { changeConnection } from "./data/claude";
 import { myFolders } from "./data/folders";
 import { requestWeekChange } from "./data/week-changes";
 import { getMyRole, getMyWeek, saveMyWeek, type WeekInput } from "./data/my-week";
@@ -14,6 +16,7 @@ import type { Seen } from "./data/review";
 import { localAi, type FirmAi } from "./domain/model";
 import { localDate, mondayOf } from "./domain/time";
 import { pages } from "./pages";
+import { webOrigin } from "./web-config";
 import { period } from "./period";
 import { serverEvent } from "./serverEvents";
 import { serverFailure } from "./serverFailures";
@@ -41,6 +44,8 @@ export type Firm = {
   /** An owner's or admin's rights, and the teams, clients and projects their filters offer. */
   me: Me | null;
   timeZone: string | null;
+  /** Where the person adds Daylens to their own Claude, and whether they have. */
+  claude?: { url: string; connected: boolean };
 };
 
 /** Employees have their own week, approvers the weeks sent to them too, and owners and admins what they were given. */
@@ -69,7 +74,9 @@ export async function getFirm(session: Session): Promise<Firm> {
   const pages = await openTo(session);
   const choice = await getFirmAi(session);
   const chat = (choice === "hosted" || choice === "claude-first") && await chatOn(session, undefined, choice);
-  const firm = { ...pages, chat, ai: localAi(choice), ...(chat && choice === "claude-first" && { claudeFirst: true }) };
+  const origin = webOrigin();
+  const claude = origin && !session.visit ? { url: addToClaude(origin), connected: await changeConnection(session) } : undefined;
+  const firm = { ...pages, chat, ai: localAi(choice), ...(chat && choice === "claude-first" && { claudeFirst: true }), ...(claude && { claude }) };
   if (firm.me || !firm.pages.includes("approvals")) return firm;
   const waiting = await getWaitingForReviewer(session).catch(() => {
     serverFailure("NextRoute");
