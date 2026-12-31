@@ -27,6 +27,8 @@ export interface Ctx {
   transferHistory(action: Extract<Action, { a: 'transfer_history' }>): Promise<ActionResult>
   installEnterprise(place: Place): Promise<ActionResult>
   cancelEnterpriseInstall(): void
+  checkUpdate(): void
+  restartToUpdate(): void
   requests: AssistantRequests
   retryBrowserHosts(): Promise<ActionResult>
 }

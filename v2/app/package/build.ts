@@ -35,6 +35,7 @@ import { assertArm64 } from './arm64.ts'
 import { installerPlugins } from './installerPlugins.ts'
 import { localIdentity, type LocalIdentity } from './localSigning.ts'
 import { enterprise, pilotSettings } from './windowsEnterprise.ts'
+import { newsFor } from './whatsNew.ts'
 
 const { values } = parseArgs({ options: { dir: { type: 'boolean' }, installer: { type: 'boolean' }, test: { type: 'boolean', default: false }, prepackaged: { type: 'boolean' } } })
 const TEST = values.test!
@@ -300,6 +301,8 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
     afterSign: (ctx) => {
       if (ctx.arch === Arch.universal) assertArm64(path.join(ctx.appOutDir, `${product}.app`))
     },
+    // Installed copies read this before they offer the update.
+    releaseInfo: { releaseNotes: newsFor(version).join('\n') },
     publish: pilot ? null : { provider: 'github', owner: 'spcsorg', repo: 'daylens', releaseType: 'prerelease' },
   }
 }

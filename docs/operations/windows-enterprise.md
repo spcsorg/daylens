@@ -44,12 +44,12 @@ Packaging does not sign or publish. Keep these builds out of public releases: pe
 People get Daylens from `<dashboard address>/start`, and installed copies update from the same place. Both need a private S3-compatible bucket, such as a Railway bucket beside the dashboard. The dashboard checks that the person or the app belongs to a firm, then gives a link to the file that works for five minutes. The bucket itself stays closed.
 
 1. Create a private bucket, and set `INSTALLER_BUCKET_ENDPOINT`, `INSTALLER_BUCKET`, `INSTALLER_BUCKET_REGION`, `INSTALLER_BUCKET_KEY_ID` and `INSTALLER_BUCKET_SECRET` on the dashboard. The bucket must answer at `<name>.<endpoint host>`.
-2. Raise `version` in `v2/package.json` before building. An installed copy takes only a higher version.
+2. Raise `version` in `v2/package.json` before building, and write what's new for it in `v2/app/whatsNew.json`. An installed copy takes only a higher version, and a version without those lines can't be published.
 3. Test the installer from **Hosted Windows pilot**. On the release Mac, [sign its manifest](mac-enterprise.md#let-personal-daylens-install-enterprise) and keep it beside the installer. An unsigned manifest disables installation from personal Daylens.
 4. After approval to deploy, publish that exact file from `v2/` with the same five settings using `node app/package/publishEnterprise.ts <Daylens-Enterprise-pilot-<version>-win-x64.exe>`. It uploads the file, reads it back, compares the two, and only then makes it the newest. It prints the SHA-256 to give IT.
 5. Open `/start` on a Windows computer and download it.
 
-Daylens asks the dashboard for a newer version ten seconds after sign-in and every four hours. It downloads in the background, refuses a file that is cut short or whose SHA-512 differs from the one the dashboard gave, and installs when Daylens quits or at once from Restart to Update. To stop a bad version, publish the previous file again: nobody new gets the bad one, but whoever has it keeps it until a higher version is published.
+Daylens asks the dashboard for a newer version ten seconds after sign-in and every four hours. It downloads in the background, carries on from where a lost connection left it, and refuses a file whose SHA-512 differs from the one the dashboard gave. It says once what's new, and installs when Daylens quits, or at once from that message, Settings › General or the tray. To stop a bad version, publish the previous file again: nobody new gets the bad one, but whoever has it keeps it until a higher version is published.
 
 Installers made before 27 December 2026 have no updater. Install the current one over them once: the record, the sign-in and the settings stay.
 

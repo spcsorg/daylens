@@ -1,6 +1,9 @@
 // Settings › General.
+import { useState } from 'react'
 import type { ShellState } from '../../../../shared/types.ts'
+import { versionName } from '../../../../shared/update.ts'
 import { act } from '../../lib/api.ts'
+import { appName, UpdateDialog } from '../../shell/Update.tsx'
 import { Button, Toggle } from '../../ui/controls.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { errorText } from '../../ui/status.tsx'
@@ -59,7 +62,36 @@ export function GeneralTab({ shell }: { shell: ShellState | null }) {
         </div>
         </Row>
       </Section>
+      <Section title="Updates">
+        <UpdateRow shell={shell} />
+      </Section>
     </>
+  )
+}
+
+const STOPPED = {
+  check: 'Couldn’t check for updates. Daylens will try again.',
+  download: 'The download stopped. Daylens will carry on with it.',
+  install: 'The update didn’t go in. Daylens will try again.',
+  space: 'There isn’t enough space on this computer for the update.',
+}
+
+function UpdateRow({ shell }: { shell: ShellState }) {
+  const [open, setOpen] = useState(false)
+  const { update } = shell
+  const name = `${appName(shell)} ${versionName(shell.version)}`
+  if (!update) return <Row label={name} />
+  const { state, version, percent } = update
+  const next = version && versionName(version)
+  const detail = state === 'current' ? 'Up to date' : state === 'downloading' ? `Downloading ${next} · ${percent ?? 0}%` : state === 'ready' ? `${next} is ready` : state === 'failed' ? STOPPED[update.failed ?? 'check'] : undefined
+  return (
+    <Row label={name} detail={detail}>
+      {state === 'ready' ? <Button onClick={() => setOpen(true)}>Update…</Button>
+        : state !== 'downloading' && (
+          <Button loading={state === 'checking'} onClick={() => void act({ a: 'check_update' })}>{state === 'failed' ? 'Try again' : 'Check for updates'}</Button>
+        )}
+      {open && state === 'ready' && <UpdateDialog shell={shell} onClose={() => setOpen(false)} />}
+    </Row>
   )
 }
 

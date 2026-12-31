@@ -3,10 +3,22 @@ import { createPortal } from 'react-dom'
 import { Icon } from './Icon.tsx'
 import { RISE, riseFrom } from './toastRise.ts'
 
+let dialogs = 0
+
 export function Dialog({ children, onClose, label }: { children: ReactNode; onClose: () => void; label: string }) {
   // One opened from Search sits over it, and gives the focus back to it; one Search was opened over stays under.
-  const [over] = useState(() => (document.querySelector('.search-scrim') ? (document.activeElement as HTMLElement) : null))
-  useEffect(() => () => over?.focus(), [over])
+  const [over] = useState(() => !!document.querySelector('.search-scrim'))
+  const [before] = useState(() => document.activeElement as HTMLElement | null)
+  // Tab stays in the dialog, and whatever opened it has the focus again afterwards.
+  useEffect(() => {
+    const page = document.getElementById('root')!
+    dialogs++
+    page.inert = true
+    return () => {
+      page.inert = --dialogs > 0
+      if (!page.inert && before?.isConnected) before.focus()
+    }
+  }, [before])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
@@ -16,7 +28,7 @@ export function Dialog({ children, onClose, label }: { children: ReactNode; onCl
   }, [onClose])
   // At the top level: inside a moved or animated card the scrim would cover only the card.
   return createPortal(
-    <div className="scrim" data-over={over ? true : undefined} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="scrim" data-over={over || undefined} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="dialog" role="dialog" aria-modal="true" aria-label={label}>
         {children}
       </div>

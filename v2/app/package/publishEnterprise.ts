@@ -9,6 +9,7 @@ import path from 'node:path'
 import { bucketFrom, signedUrl } from '../shared/bucket.ts'
 import { signedRelease } from '../shared/enterpriseRelease.ts'
 import { appFile, releaseFile, workRelease } from '../shared/workRelease.ts'
+import { newsFor } from './whatsNew.ts'
 
 const file = process.argv[2] ?? ''
 const [, version, kind] = /^Daylens-Enterprise-(?:pilot|local)-(.+)-(win-x64\.exe|mac\.zip)$/.exec(path.basename(file)) ?? []
@@ -25,7 +26,9 @@ async function send(method: 'GET' | 'PUT', key: string, body?: Uint8Array<ArrayB
 
 const sha512 = (bytes: Uint8Array) => createHash('sha512').update(bytes).digest('base64')
 const bytes = new Uint8Array(readFileSync(file))
-const release = workRelease({ version, sha512: sha512(bytes), size: bytes.length })
+const notes = newsFor(version)
+if (!notes.length) throw new Error(`app/whatsNew.json says nothing about ${version}`)
+const release = workRelease({ version, sha512: sha512(bytes), size: bytes.length, notes })
 if (!release) throw new Error(`${version} is not a version`)
 // signEnterprise.ts writes this. Without it the release still updates installed copies, but personal Daylens won't install it.
 const sidecar = `${file}.release.json`
@@ -35,5 +38,5 @@ if (existsSync(sidecar) && (!signed || signed.version !== release.version || sig
 await send('PUT', appFile(platform, version), bytes)
 if (sha512(await send('GET', appFile(platform, version))) !== release.sha512) throw new Error('the bucket gave back a different file')
 // Last, so nobody is offered a file that isn't there yet.
-await send('PUT', releaseFile(platform), new TextEncoder().encode(JSON.stringify(signed ?? release)))
+await send('PUT', releaseFile(platform), new TextEncoder().encode(JSON.stringify({ ...signed, ...release })))
 process.stdout.write(`Daylens Enterprise ${version} for ${platform === 'darwin' ? 'Mac' : 'Windows'} is the one people get now, ${signed ? 'signed' : 'not signed, so personal Daylens can’t install it'}\nSHA-256 ${createHash('sha256').update(bytes).digest('hex')}\n`)

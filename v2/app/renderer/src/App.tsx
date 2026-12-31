@@ -29,6 +29,7 @@ import { Today, type TodayNav } from './screens/today/Today.tsx'
 import { Account } from './shell/Account.tsx'
 import { isFirmScreen, isScreen, Sidebar, type Screen } from './shell/Sidebar.tsx'
 import { Topbar, TopbarSlot } from './shell/Topbar.tsx'
+import { UpdateNotice } from './shell/Update.tsx'
 import { Button } from './ui/controls.tsx'
 import { ToastHost, useToast } from './ui/overlays.tsx'
 
@@ -262,6 +263,7 @@ function Shell() {
       )}
       <AssistantRequests />
       {!shell.bench && <ShareNotice shell={shell} />}
+      <UpdateNotice shell={shell} />
     </div>
   )
 }

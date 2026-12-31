@@ -6,7 +6,7 @@ import { createWorkEmail, WorkEmailError } from '../../app/main/workEmail.ts'
 registerHooks({
   resolve: (s, ctx, next) => s === 'electron' ? { url: 'fake:electron', shortCircuit: true } : next(s, ctx),
   load: (url, ctx, next) => url === 'fake:electron'
-    ? { format: 'module', source: `export const app = { getVersion: () => '2.0.0-beta.3' }, dialog = {}, BrowserWindow = {}, autoUpdater = {}`, shortCircuit: true }
+    ? { format: 'module', source: `export const app = { getVersion: () => '2.0.0-beta.3' }, autoUpdater = {}, net = {}, powerMonitor = {}`, shortCircuit: true }
     : next(url, ctx),
 })
 Object.defineProperty(process, 'resourcesPath', { value: '/example/resources' })

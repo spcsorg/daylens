@@ -18,6 +18,7 @@ import type { WorkAction, WorkMember } from '../shared/onboarding.ts'
 import type { AssistantRequest } from '../shared/assistants.ts'
 import type { TimesheetUnsent } from '../shared/desktopSync.ts'
 import { REVIEW_EXCLUSIONS } from '../shared/settings.ts'
+import type { UpdateView } from '../shared/update.ts'
 import type { Action, ActionResult, DayView, InstallFailure, InstallStep, Place, Query, RecordingView, ShellState } from '../shared/types.ts'
 import { describeRequest, runsWithoutAsking } from '../../storage/assistantRequests.ts'
 import { AssistantRequests } from './assistantRequests.ts'
@@ -41,7 +42,7 @@ import { appData, dataDir, otherHistory, MOVE_FIRST, PACKAGED_HELPER, paths, sel
 import { pauseReminders } from './pauseReminder.ts'
 import { loadPrefs, writePrefs, type Prefs } from './prefs.ts'
 import { createTray } from './tray.ts'
-import { installUpdate, startUpdates, updatePrompt } from './updates.ts'
+import { installUpdate, startUpdates } from './updates.ts'
 import { shareUsage, type UsageDestination } from './usage.ts'
 import { DashboardConfigurationError } from './localDashboard.ts'
 import { enterpriseEdition, mode, openWorkEmail, workError } from './workAccount.ts'
@@ -170,7 +171,8 @@ let reader: UtilityProcess | null = null
 let hosted: Hosted = null
 let sync: ReturnType<typeof startWorkSync> | undefined
 let quitting = false
-let updateReady: string | null = null
+let update: UpdateView | undefined
+let updates: ReturnType<typeof startUpdates> = null
 let browserHostError: string | null = null
 
 async function setupBrowserHosts(): Promise<ActionResult> {
@@ -337,10 +339,12 @@ function shellState(): ShellState {
     helper: capture.helper,
     capture: capture.state,
     capture_error: capture.error,
+    ...(capture.notSaving && { not_saving: true }),
     browser_host_error: browserHostError,
     wayland_addon: waylandAddon(),
-    ...(capture.notSaving && { not_saving: true }),
     bench: BENCH,
+    version: app.getVersion(),
+    ...(update && { update }),
     other_app: !!handOver.other(),
     review_history: !!handOver.review() && started && (!work || verified),
     connecting: !!work?.member && !!prefs.onboarded && !started,
@@ -681,7 +685,7 @@ async function workAction(action: WorkAction): Promise<ActionResult> {
       const stopped = await Promise.allSettled([revoked, stopServices()])
       if (stopped.some((r) => r.status === 'rejected')) {
         await dialog.showMessageBox({ type: 'error', message: 'Daylens couldn’t finish signing out. Reopen Daylens and try again.' })
-      } else if (updateReady) {
+      } else if (update?.state === 'ready') {
         // It installs as Daylens ends, which a plain restart would get in the way of.
         await installUpdate(() => reopen())
         return { ok: true }
@@ -698,11 +702,11 @@ async function workAction(action: WorkAction): Promise<ActionResult> {
           const signal = AbortSignal.any([browserAttempt.signal, AbortSignal.timeout(5 * 60_000)])
           try {
             const member = await auth.browser((url) => shell.openExternal(url), signal)
+            void auth.track('signed_in')
             if (!quitting) signedIn(member, Date.now())
             return { ok: true }
           } catch (err) {
             if (browserAttempt.signal.aborted) return { ok: false, error: 'cancelled' }
-            void auth.track('signed_in')
             throw err
           } finally {
             browserAttempt = undefined
@@ -719,11 +723,11 @@ async function workAction(action: WorkAction): Promise<ActionResult> {
       } else {
         const member = await auth.verify(action.code)
         void auth.track('code_verified')
+        void auth.track('signed_in')
         if (!quitting) signedIn(member, Date.now())
       }
     }
     return { ok: true }
-        void auth.track('signed_in')
   } catch (err) {
     if (action.a !== 'work_sign_out') void auth.track('sign_in_failed')
     return { ok: false, error: workError(err) }
@@ -809,6 +813,8 @@ const ctx: Ctx = {
   transferHistory,
   installEnterprise,
   cancelEnterpriseInstall,
+  checkUpdate: () => updates?.check(),
+  restartToUpdate: () => void restartToUpdate(),
   requests,
 }
 
@@ -978,13 +984,18 @@ function cancelEnterpriseInstall(): void {
 }
 
 async function restartToUpdate(): Promise<void> {
+  if (update?.state !== 'ready') return
+  if (capture.importingHistory) {
+    void dialog.showMessageBox({ type: 'info', message: 'Daylens is still bringing over your earlier history.', detail: 'Restart to update once it has finished.' })
+    return
+  }
   if (!canQuit()) return
   await prepareToQuit()
   await installUpdate((err) => {
     log(`update install failed ${err.message}`)
     reportUpdate('install')
     quitting = false
-    updateReady = null
+    updates?.installFailed()
     resumeClis()
     if (started) startRecording()
     if (loadedWindow && !loadedWindow.isDestroyed()) connectWindow(loadedWindow)
@@ -1060,6 +1071,7 @@ app.whenReady().then(async () => {
     }
     reportWork = crashReporter(auth.sentryDsn, app.getVersion())
     watchFailures(reportWork)
+    void countInstall()
     // Their day is on this computer, so it opens and records at once, and the server is asked behind it.
     const known = auth.saved()
     if (known) signedIn(known, undefined, true)
@@ -1071,7 +1083,6 @@ app.whenReady().then(async () => {
     startServices()
     if (interactive && !win) win = createWindow()
   }
-    void countInstall()
 })
 
 async function beginWork(): Promise<boolean> {
@@ -1121,17 +1132,6 @@ function signedIn(member: WorkMember, from?: number, saved = false): void {
   else win = createWindow()
 }
 
-function watchUpdates(): void {
-  const prompt = updatePrompt(() => void restartToUpdate())
-  startUpdates({
-    log,
-    onReady: (version) => {
-      if (quitting) return
-      updateReady = version
-      prompt(version)
-    },
-    onFailed: (stage) => reportOnline('UpdateFailed', stage),
-    ...(work && { latest: async () => work.member && auth && work.sync?.state !== 'denied' ? auth.latest(work.member) : null }),
 const FIRST_HOUR = 60 * 60_000
 let nextHourCheck = 0
 /** Counts the moment an hour of someone's work is first here: the first sign that Daylens works for them. */
@@ -1156,7 +1156,18 @@ async function countInstall(): Promise<void> {
   }
 }
 
+function watchUpdates(): void {
+  updates = startUpdates({
+    log,
+    onView: (view) => {
+      if (quitting) return
+      update = view
+      pushShell()
+    },
+    onFailed: (stage) => reportOnline('UpdateFailed', stage),
+    ...(work && { latest: async () => work.member && auth && work.sync?.state !== 'denied' ? auth.latest(work.member) : null }),
   })
+  if (updates) update = { state: 'idle' }
 }
 
 function startServices(): void {
@@ -1190,6 +1201,7 @@ function startServices(): void {
   capture.on('activity', () => {
     reader?.postMessage({ type: 'activity' })
     usage?.recorded()
+    void watchFirstHour()
   })
   // First, so nothing below can hold up recording.
   startRecording()
@@ -1201,7 +1213,6 @@ function startServices(): void {
   if (loadedWindow) connectWindow(loadedWindow)
   void setupBrowserHosts()
   if (!BENCH) {
-    void watchFirstHour()
     tray = createTray({
       now: async () => {
         const day = await query<DayView>({ q: 'day', date: new Date().toLocaleDateString('en-CA') })
@@ -1218,7 +1229,7 @@ function startServices(): void {
       deleteLastTenMinutes: async () => (await act(ctx, { a: 'delete', what: { kind: 'last', ms: 10 * 60_000 } })).ok,
       openToday: showToday,
       openSearch: () => showSearch(),
-      update: () => updateReady,
+      update: () => update?.state === 'ready',
       restartToUpdate: () => void restartToUpdate(),
       quit: () => void quit(),
     })

@@ -19,7 +19,7 @@ export interface TrayActions {
   openToday: () => void
   openSearch: () => void
   // The version downloaded and waiting to install, if any.
-  update: () => string | null
+  update: () => boolean
   restartToUpdate: () => void
   quit: () => void
 }

@@ -12,6 +12,7 @@ import type { SearchQuery, SearchResultsByQuery } from './search.ts'
 import type { SessionsQuery, SessionsResults } from './sessions.ts'
 import type { SettingsAction, SettingsQuery, SettingsResults } from './settings.ts'
 import type { TodayAction, TodayQuery, TodayResults } from './today.ts'
+import type { UpdateView } from './update.ts'
 
 export type { WorkMember } from './onboarding.ts'
 
@@ -132,6 +133,8 @@ type CoreAction =
   | { a: 'transfer_history'; step: 'preview' | 'cancel' | 'import'; token?: string }
   | { a: 'install_enterprise'; place: Place }
   | { a: 'cancel_enterprise_install' }
+  | { a: 'check_update' }
+  | { a: 'restart_to_update' }
   | { a: 'bench'; marks: Record<string, number> }
 
 export type Action = CoreAction | SettingsAction | OnboardingAction | AiAction | AssistantsAction | TodayAction | AgentsAction | PageAction | FirmAction
@@ -160,12 +163,15 @@ export interface ShellState {
   helper: { running: boolean; accessibility: string | null; titles: string | null; windows: boolean | null }
   capture: 'starting' | 'running' | 'stopped' | 'failed'
   capture_error: string | null
+  // Nothing recorded can be written, most often because the disk is full.
+  not_saving?: boolean
   browser_host_error: string | null
   // A Wayland session on GNOME or KDE, whose add-on can show Daylens the window in front, and whether it is installed.
   wayland_addon: { desktop: 'gnome' | 'kde'; on: boolean } | null
-  // Nothing recorded can be written, most often because the disk is full.
-  not_saving?: boolean
   bench: boolean
+  version: string
+  // Absent where something else updates Daylens: the Store, a package manager, or nothing.
+  update?: UpdateView
   // Both personal Daylens and Daylens Enterprise are on this computer.
   connecting?: boolean
   other_app: boolean

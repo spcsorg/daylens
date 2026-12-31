@@ -468,9 +468,9 @@
 }
 
 .dialog {
-  /* On a short screen it moves up, then scrolls. */
-  margin: clamp(24px, 100vh - 580px, 140px) 0 24px;
-  max-height: calc(100vh - 48px);
+  /* On a short screen it sits higher, then scrolls. */
+  margin: min(140px, 14vh) 0 24px;
+  max-height: calc(86vh - 24px);
   overflow-y: auto;
   width: 420px;
   max-width: calc(100% - 64px);
@@ -495,6 +495,15 @@
 .dialog h2 {
   font: var(--heading);
   letter-spacing: -0.085px;
+}
+
+/* What's new, a line for each change. */
+.whats-new {
+  display: grid;
+  gap: var(--space-8);
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-2);
 }
 
 .dialog-actions {

@@ -32,6 +32,8 @@ It writes `Daylens-<version>-win-x64.exe` and `latest.yml` into `build/release`.
 
 ## Releasing it
 
+Write what's new for the version in `v2/app/whatsNew.json`, up to six short lines in the words the owner approved. The build puts them in `latest.yml`, and Daylens shows them with the update. A version with no lines is offered without any.
+
 Every run on `main` leaves the tested pair in the `windows-installer` artifact, kept 30 days. Attach that pair from the commit being released to a GitHub pre-release tagged `v<version>`, in one go, then download it from the release page and open it once before the site links to it.
 
 Installed copies look only at the newest release on the page, by its tag. So every release after the first carries the Windows pair, even one made for the Mac, and its tag starts with `v`. Without `latest.yml` there, no Windows copy updates until the next release that has it.
@@ -53,7 +55,7 @@ Installed copies look only at the newest release on the page, by its tag. So eve
 - Installs for one person into `%LOCALAPPDATA%\Programs\daylens-v2`, with no admin prompt, adds Start menu and desktop shortcuts, and opens Daylens.
 - Replaces Daylens V1, which has the same app ID, in V1's folder.
 - Finishing onboarding adds a startup entry, `"…\Daylens.exe" --at-login`. Opened that way Daylens records without showing its window. Settings › General turns it off and on.
-- Checks the releases of `spcsorg/daylens` 10 seconds after it opens and every 4 hours, downloads an update in the background, checks it against the SHA-512 in `latest.yml`, and installs it when Daylens quits or from Restart to Update in the tray.
+- Checks the releases of `spcsorg/daylens` 10 seconds after it opens and every 4 hours, downloads an update in the background, checks it against the SHA-512 in `latest.yml`, says once what's new in it, and installs it when Daylens quits, or at once from that message, Settings › General or the tray. A download carries on from where the connection was lost. After a failure it tries again in 1, 5 and 15 minutes, on waking, and then every 4 hours, and reports only the third failure in a row.
 - Uninstalling removes the app, its shortcuts and its startup entry. The record in `%APPDATA%\Daylens V2` stays, so installing again carries on from it, without onboarding, and Daylens opens at login again if it did before.
 
 ## It isn't signed
