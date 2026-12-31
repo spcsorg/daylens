@@ -16,7 +16,7 @@ export function weekSummary(week: Pick<MyWeek, 'projects' | 'tracked'>, current:
     if (name) clients.set(name, (clients.get(name) ?? 0) + seconds)
   }
   const [first, second] = [...clients].filter(([, seconds]) => seconds >= LEAST).sort((a, b) => b[1] - a[1])
-  const said = [current ? `You’ve worked ${time(total)} so far this week.` : `You worked ${time(total)} that week.`]
+  const said = [current ? `Your firm has ${time(total)} from you so far this week.` : `Your firm has ${time(total)} from you for that week.`]
   if (first && first[1] >= total * 0.95) said.push(`${total - first[1] < 60 ? 'All' : 'Nearly all'} of it was for ${first[0]}.`)
   else if (first && first[1] * 2 > total) said.push(`Most of it was for ${first[0]}, ${time(first[1])}${second ? `, then ${second[0]}, ${time(second[1])}` : ''}.`)
   else if (first) said.push(`${first[0]} took the most, ${time(first[1])}${second ? `, then ${second[0]}, ${time(second[1])}` : ''}.`)
