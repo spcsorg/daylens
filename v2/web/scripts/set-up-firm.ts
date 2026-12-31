@@ -44,6 +44,7 @@ try {
   if (v.apply) await migrateDb(process.env.DATABASE_URL);
   const { applied, created, added, withoutProject } = await setUpFirm(file, db, { apply: v.apply });
   const items = [`${added.departments} departments`, `${added.clients} clients`, `${added.people} people`];
+  if (added.projects) items.push(`${added.projects} projects for clients already there`);
   if (added.reportingLines !== undefined) items.push(`${added.reportingLines} reporting lines`, `${added.assignments} project assignments`);
   const counts = items.slice(0, -1).join(", ") + " and " + items.at(-1);
   console.log(applied ? `${created ? "Created the firm and its owner, and added" : "Added"} ${counts}.\nThe owner signs in with their work email. No email was sent.` : `Dry run: nothing changed. It would add ${counts}. Run again with --apply.`);

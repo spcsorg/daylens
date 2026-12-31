@@ -112,7 +112,7 @@ export function connectFirm(db: Db, memberId: string, links: Links, apply: boole
       const matches = t.projects.filter((p) => p.clientId === client?.id && key(p.name) === title);
       const p = matches[0];
       if (client?.archivedAt || member?.status === "deactivated" || p?.archivedAt) continue;
-      if (matches.length > 1 || (client && !p)) throw new ValidationError({ [at]: "Project missing or ambiguous." });
+      if (matches.length > 1 || (apply && client && !p)) throw new ValidationError({ [at]: "Project missing or ambiguous." });
       if (!member || !p) {
         if (apply) throw new ValidationError({ [at]: "Missing project or member." });
         counts.assignments++;

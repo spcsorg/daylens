@@ -31,7 +31,7 @@ export type FirmFile = {
 const ROLES = ["staff", "approver", "director", "admin", "hr"] as const;
 type FileRole = (typeof ROLES)[number];
 
-export type FirmCounts = { departments: number; clients: number; people: number; reportingLines?: number; assignments?: number };
+export type FirmCounts = { departments: number; clients: number; people: number; /** On clients the firm already has. */ projects?: number; reportingLines?: number; assignments?: number };
 
 /** Every fault in the file, named by its place in it and never by what it says, so the list can be shown to anyone. */
 export function firmFaults(value: unknown): string[] {
@@ -112,8 +112,15 @@ export async function setUpFirm(file: FirmFile, db: Db, { apply = false } = {}):
   const now = await getSetup(session, db);
   const departments = wanted.departments.map((d) => d.trim()).filter((d) => !now.teams.some((t) => same(t.name, d)));
   const clients = wanted.clients.filter((c) => ![...now.clients, ...now.archived].some((x) => same(x.name, c.name.trim())));
+  // A client the firm has gets the projects it never had. It turns private only while nobody could have been working on it.
+  const { rows: had } = await db.execute<{ client: string; name: string }>(sql`select client_id as client, name from projects where org_id = (select org_id from members where id = ${memberId})`);
+  const grown = wanted.clients.flatMap((c) => {
+    const there = now.clients.find((x) => same(x.name, c.name.trim()));
+    const projects = there ? (c.projects ?? []).filter((p) => !had.some((x) => x.client === there.id && same(x.name, p.trim()))) : [];
+    return there && projects.length ? [{ name: there.name, code: there.code, billable: c.billable ?? there.billable, private: !!c.private && !there.projects.length, teamIds: [], projects }] : [];
+  });
   const people = wanted.people.filter((p) => ![...now.emails, ...now.deactivatedEmails].includes(p.email.trim().toLowerCase()));
-  const added: FirmCounts = { departments: departments.length, clients: clients.length, people: people.length };
+  const added: FirmCounts = { departments: departments.length, clients: clients.length, people: people.length, ...(grown.length && { projects: grown.reduce((n, c) => n + c.projects.length, 0) }) };
   if (hasLinks) Object.assign(added, await connectFirm(db, memberId, links, false));
   if (!apply) {
     const left = idle(file), listed = [file.owner, ...wanted.people].map((p) => p.email.trim().toLowerCase());
@@ -132,6 +139,7 @@ export async function setUpFirm(file: FirmFile, db: Db, { apply = false } = {}):
     codes.push(code);
     return { name: c.name.trim(), code, billable: c.billable ?? true, private: c.private ?? false, teamIds: (c.departments ?? []).map(team), projects: c.projects ?? [] };
   }), db);
+  if (grown.length) await addClients(session, grown, db);
   for (const { name, email, role = "staff", department, alsoDirects = [] } of people) {
     const person = { name, email, teamId: department ? team(department) : null };
     if (alsoDirects.length) await db.transaction(async (tx) => {
