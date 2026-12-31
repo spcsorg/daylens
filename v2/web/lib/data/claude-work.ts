@@ -1,6 +1,9 @@
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db } from "../db/client";
-import { loadOrg, loadRollups, splitClientTime } from "../db/store";
-import { addDays, datesBetween, localDate, mondayOf } from "../domain/time";
+import { clients as clientRows, orgs } from "../db/schema";
+import { emptyTables, loadOrg, loadRollups, splitClientTime } from "../db/store";
+import type { Org } from "../domain/model";
+import { addDays, datesBetween, isoWeekday, localDate, mondayOf } from "../domain/time";
 import { pages } from "../pages";
 import { getCatalog, getMe, getPeople, getReviewer, getTimesheetReview, getTimesheets } from ".";
 import { AccessError, membersInScope, requireAdmin, type Session } from "./access";
@@ -51,55 +54,100 @@ function named<T extends { name: string }>(all: T[], asked: unknown, what: strin
   throw new ValidationError({ form: found.length ? `More than one ${what} fits that. Use the full name.` : `There’s no ${what} by that name that you can see.` });
 }
 
-function byProject(week: MyWeek, dates: Set<string>, client?: string) {
-  const out = new Map<string, { client: string; project: string; recorded_hours: number; entered_hours: number; days: { date: string; recorded_hours: number; entered_hours: number; notes: string[] }[] }>();
-  for (const p of week.projects) {
-    if (client && lower(p.clientName) !== client) continue;
-    const days = week.tracked.filter((d) => dates.has(d.date)).flatMap((d) => {
-      const lines = week.lines.filter((l) => l.date === d.date && l.projectId === p.id);
-      const recorded = d.projects.find((x) => x.projectId === p.id)?.seconds ?? 0;
-      return recorded || lines.length ? [{ date: d.date, recorded_hours: hours(recorded), entered_hours: lines.reduce((n, l) => n + l.hours, 0), notes: [...new Set(lines.map((l) => l.description.trim()).filter(Boolean))] }] : [];
-    });
-    if (days.length) out.set(p.id, { client: p.clientName, project: p.name, recorded_hours: days.reduce((n, d) => n + d.recorded_hours, 0), entered_hours: days.reduce((n, d) => n + d.entered_hours, 0), days });
+type Day = { date: string; seconds: number; entered: number; notes: Set<string> };
+type Work = { client: string | null; project: string | null; onIt: boolean; days: Map<string, Day> };
+
+/**
+ * The person's own time between two days, all of it: what the timesheet can take, and also time on a project they aren't
+ * on or for a client without a project, which My week adds up as "without a project". Left out, a client's hours would be
+ * too low and nobody would know.
+ */
+async function ownTime(session: WorkSession, from: string, to: string, weeks: MyWeek[], db: Db) {
+  const mine = await asAdmin(db, session.memberId, async (tx) =>
+    (await tx.execute<{ mine: { rollups: { date: string; projectId: string | null; seconds: number; coreSeconds: number; billableSeconds: number; idleSeconds: number }[]; projects: { id: string; name: string; clientId: string; clientName: string }[] } | null }>(
+      sql`select app_my_summary(${from}::date, ${to}::date) as mine`)).rows[0]?.mine);
+  if (!mine) throw new AccessError("You need an active work account to see your time.");
+  const { orgId, memberId } = session;
+  const t = emptyTables();
+  t.dailyRollups = mine.rollups.map(({ projectId, ...r }) => ({ ...r, orgId, memberId, ...(projectId && { projectId }) }));
+  const names = new Map(mine.projects.map((p) => [p.id, { client: p.clientName, project: p.name }]));
+  const clients = new Map<string, string>();
+  // Only their own blocks, on the server's connection, because an employee's can't read blocks.
+  if (t.dailyRollups.some((r) => !r.projectId && r.seconds > 0)) await db.transaction(async (tx) => {
+    const [org] = await tx.select().from(orgs).where(eq(orgs.id, orgId));
+    await splitClientTime(tx, t, org as Org, from, to);
+    const ids = [...new Set(t.dailyRollups.flatMap((r) => r.clientId ?? []))];
+    if (ids.length) for (const c of await tx.select({ id: clientRows.id, name: clientRows.name }).from(clientRows).where(and(eq(clientRows.orgId, orgId), inArray(clientRows.id, ids)))) clients.set(c.id, c.name);
+  });
+  const out = new Map<string, Work>();
+  const at = (key: string, client: string | null, project: string | null, onIt: boolean, date: string) => {
+    const work = out.get(key) ?? out.set(key, { client, project, onIt, days: new Map() }).get(key)!;
+    return work.days.get(date) ?? work.days.set(date, { date, seconds: 0, entered: 0, notes: new Set() }).get(date)!;
+  };
+  for (const w of weeks) for (const p of w.projects) {
+    names.set(p.id, { client: p.clientName, project: p.name });
+    for (const l of w.lines) if (l.projectId === p.id && l.date >= from && l.date <= to) {
+      const d = at(p.id, p.clientName, p.name, true, l.date);
+      d.entered += l.hours;
+      if (l.description.trim()) d.notes.add(l.description.trim());
+    }
   }
-  return [...out.values()].map((x) => ({ ...x, recorded_hours: Math.round(x.recorded_hours * 100) / 100 }));
+  const onIt = new Set(weeks.flatMap((w) => w.projects.flatMap((p) => p.dates.map((date) => p.id + date))));
+  for (const r of t.dailyRollups) {
+    if (r.seconds <= 0 || r.date < from || r.date > to) continue;
+    const named = r.projectId ? names.get(r.projectId) : r.clientId ? { client: clients.get(r.clientId) ?? null, project: null } : null;
+    const can = !!r.projectId && onIt.has(r.projectId + r.date);
+    at(r.projectId ? r.projectId : r.clientId ?? "", named?.client ?? null, named?.project ?? null, can, r.date).seconds += r.seconds;
+    if (r.projectId && !can && !out.get(r.projectId)!.days.get(r.date)!.entered) out.get(r.projectId)!.onIt = false;
+  }
+  return [...out.values()];
 }
+const seconds = (work: Work[]) => work.reduce((n, w) => n + [...w.days.values()].reduce((m, d) => m + d.seconds, 0), 0);
+const entered = (work: Work[]) => work.reduce((n, w) => n + [...w.days.values()].reduce((m, d) => m + d.entered, 0), 0);
+const told = (work: Work[]) => work.map((w) => ({
+  client: w.client ?? "No client", project: w.project ?? "No project", recorded_hours: hours(seconds([w])), entered_hours: entered([w]),
+  ...(w.project && !w.onIt && { not_on_this_project: true }),
+  days: [...w.days.values()].sort((a, b) => a.date.localeCompare(b.date)).map((d) => ({ date: d.date, recorded_hours: hours(d.seconds), entered_hours: d.entered, notes: [...d.notes] })),
+})).sort((a, b) => b.recorded_hours - a.recorded_hours);
 
 const MINE: WorkTool[] = [
   {
     name: "my_week", title: "See my week",
-    description: "The person's own timesheet for one week: whether it was sent, what's entered for each client and project, what has no project yet, days with nothing, and the reviewer's note. Use it for “is my week ready?”.",
+    description: "The person's own timesheet for one week: whether it was sent, what's entered and recorded for each client and project, days with nothing entered, and the reviewer's note. Use it for “is my week ready?”.",
     properties: { week: WEEK },
     async run(args, session, db) {
       const now = await getMyWeek(session, undefined, db);
       const monday = weekOf(args, now.timeZone);
       const w = monday === now.weekStart ? now : await getMyWeek(session, monday, db);
       const today = localDate(Date.now(), w.timeZone);
-      const dates = new Set(datesBetween(monday, addDays(monday, 6)));
-      const entered = (date: string) => w.lines.filter((l) => l.date === date).reduce((n, l) => n + l.hours, 0);
+      const work = await ownTime(session, monday, addDays(monday, 6), [w], db);
+      const filled = new Set(work.flatMap((x) => [...x.days.values()].filter((d) => d.entered > 0).map((d) => d.date)));
       return {
         week_start: monday, today, status: STATUS[w.status],
-        entered_hours: w.lines.reduce((n, l) => n + l.hours, 0), recorded_hours: hours(w.tracked.reduce((n, d) => n + d.seconds, 0)),
-        hours_without_a_project: hours(w.tracked.reduce((n, d) => n + d.unassignedSeconds, 0)),
-        working_days_with_nothing_entered: w.tracked.filter((d) => d.date <= today && w.workingDays.includes(new Date(d.date + "T00:00:00Z").getUTCDay() || 7) && !entered(d.date)).map((d) => d.date),
+        entered_hours: entered(work), recorded_hours: hours(seconds(work)),
+        recorded_hours_that_cant_be_entered_yet: hours(seconds(work.filter((x) => !x.onIt))),
+        working_days_with_nothing_entered: w.tracked.filter((d) => d.date <= today && w.workingDays.includes(isoWeekday(d.date)) && !filled.has(d.date)).map((d) => d.date),
         reviewer_note: w.reviewNote, change_requested: w.changeRequest ?? null,
-        work: byProject(w, dates),
+        work: told(work),
       };
     },
   },
   {
     name: "my_time", title: "See my time",
-    description: "The person's own time between two days, by client and project with the notes on each entry. Use it for “what did I do for this client?”. Time that matched no client stays on their computer and isn't here.",
+    description: "The person's own time between two days, by client and project with the notes on each entry. Use it for “what did I do for this client?”. recorded_hours is the whole of it. not_on_this_project means they aren't on that project, so it can't go on their timesheet until someone adds them.",
     properties: { from: FROM, to: TO, client: CLIENT }, required: ["from", "to"],
     async run(args, session, db) {
       const { from, to } = range(args);
-      const dates = new Set(datesBetween(from, to));
       const weeks: MyWeek[] = [];
       for (let monday = mondayOf(from); monday <= to; monday = addDays(monday, 7)) weeks.push(await getMyWeek(session, monday, db));
-      const clients = [...new Map(weeks.flatMap((w) => w.projects).map((p) => [lower(p.clientName), { name: p.clientName }])).values()];
-      const client = args.client === undefined ? undefined : lower(named(clients, args.client, "client").name);
-      const work = weeks.flatMap((w) => byProject(w, dates, client).map((x) => ({ week_start: w.weekStart, status: STATUS[w.status], ...x })));
-      return { from, to, recorded_hours: Math.round(work.reduce((n, x) => n + x.recorded_hours, 0) * 100) / 100, entered_hours: work.reduce((n, x) => n + x.entered_hours, 0), ...(client === undefined && { hours_without_a_project: hours(weeks.flatMap((w) => w.tracked).filter((d) => dates.has(d.date)).reduce((n, d) => n + d.unassignedSeconds, 0)) }), work };
+      const all = await ownTime(session, from, to, weeks, db);
+      const known = [...new Map([...all.flatMap((w) => w.client ?? []), ...weeks.flatMap((w) => w.projects.map((p) => p.clientName))].map((name) => [lower(name), { name }])).values()];
+      const client = args.client === undefined ? undefined : named(known, args.client, "client").name;
+      const work = client === undefined ? all : all.filter((w) => w.client === client);
+      return {
+        from, to, ...(client !== undefined && { client }), recorded_hours: hours(seconds(work)), entered_hours: entered(work),
+        weeks: weeks.map((w) => ({ week_start: w.weekStart, status: STATUS[w.status] })), work: told(work),
+      };
     },
   },
 ];

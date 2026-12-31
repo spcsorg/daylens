@@ -17,7 +17,7 @@ const send = async (name: string, method: string, params: object = {}) => {
   return (body as { result: { tools?: { name: string }[]; isError?: boolean; content?: { text: string }[]; structuredContent?: Record<string, never> } }).result;
 };
 const tools = async (name: string) => (await send(name, "tools/list")).tools!.map((x) => x.name);
-const use = (name: string, tool: string, args: object = {}) => send(name, "tools/call", { name: tool, arguments: args });
+const ask = (name: string, tool: string, args: object = {}) => send(name, "tools/call", { name: tool, arguments: args });
 const week = mondayOf(localDate(NOW, "Africa/Kigali"));
 const span = { from: addDays(week, -28), to: addDays(week, 6) };
 const q = async <T extends object>(text: string, values: unknown[] = []) => (await env.pool.query<T>(text, values)).rows;
@@ -55,14 +55,31 @@ it("refuses a tool the level doesn't have, even when it is asked for by name", a
   }
 });
 
-it("answers what someone did for a client, and whether their week is ready, from their own time only", async () => {
-  const mine = (await use("Grace Mukamana", "my_time", span)).structuredContent as unknown as { recorded_hours: number; hours_without_a_project: number; work: { client: string; recorded_hours: number }[] };
-  const [{ seconds }] = await q<{ seconds: number }>("select coalesce(sum(seconds), 0)::float as seconds from daily_rollups where member_id = $1 and date between $2 and $3", [member("Grace Mukamana").id, span.from, span.to]) as [{ seconds: number }];
-  expect(mine.recorded_hours).toBeGreaterThan(20);
-  expect(Math.abs(mine.recorded_hours + mine.hours_without_a_project - seconds / 3600)).toBeLessThan(0.5);
-  const client = mine.work[0]!.client;
-  const one = (await use("Grace Mukamana", "my_time", { ...span, client: client.toUpperCase() })).structuredContent as unknown as typeof mine;
-  expect(new Set(one.work.map((x) => x.client))).toEqual(new Set([client]));
+it("answers what someone did for a client, and whether their week is ready, from all of their own time and nobody else's", async () => {
+  type Mine = { recorded_hours: number; entered_hours: number; work: { client: string; project: string; recorded_hours: number; not_on_this_project?: true }[] };
+  const grace = member("Grace Mukamana");
+  // An hour for a client with no project, which the dashboard counts for the client and a timesheet can't.
+  const zone = "Africa/Kigali", client = env.tables.clients.find((c) => c.name === "Hillcrest Schools Trust")!;
+  const recorded = async () => (await q<{ client: string; project: string; hours: number }>(`select coalesce(c.name, 'No client') as client, coalesce(p.name, 'No project') as project, sum(r.seconds)::float / 3600 as hours
+    from daily_rollups r left join projects p on p.id = r.project_id left join clients c on c.id = p.client_id where r.member_id = $1 and r.date between $2 and $3 group by 1, 2`, [grace.id, span.from, span.to]));
+  const time = async (args = {}) => (await use("Grace Mukamana", "my_time", { ...span, ...args })).structuredContent as unknown as Mine;
+  const truth = await recorded(), mine = await time();
+  expect(truth.length).toBeGreaterThan(3);
+  expect(mine.recorded_hours).toBeCloseTo(truth.reduce((n, r) => n + r.hours, 0), 1);
+  for (const r of truth.filter((x) => x.client !== "No client")) expect(mine.work.find((w) => w.client === r.client && w.project === r.project)?.recorded_hours, r.project).toBeCloseTo(r.hours, 1);
+  expect(mine.work.filter((w) => w.not_on_this_project).map((w) => w.client)).toContain("Kestrel & Vale (internal)");
+  for (const name of new Set(truth.map((r) => r.client).filter((x) => x !== "No client"))) {
+    const one = await time({ client: name.toUpperCase() });
+    expect(new Set(one.work.map((w) => w.client))).toEqual(new Set([name]));
+    expect(one.recorded_hours, name).toBeGreaterThanOrEqual(truth.filter((r) => r.client === name).reduce((n, r) => n + r.hours, 0) - 0.02);
+  }
+  const [loose] = await q<{ id: string }>("select id from blocks where member_id = $1 and project_id is null and client_id is null and kind = 'work' and not deleted and ("start" at time zone $2)::date between $3 and $4 order by "end" - "start" desc limit 1", [grace.id, zone, span.from, span.to]);
+  const before = (await time({ client: client.name })).recorded_hours;
+  await q("update blocks set client_id = $1 where id = $2", [client.id, loose!.id]);
+  const after = await time({ client: client.name });
+  expect(after.recorded_hours).toBeGreaterThan(before);
+  expect(after.work.map((w) => w.project)).toContain("No project");
+  expect((await time()).recorded_hours).toBeCloseTo(mine.recorded_hours, 1);
   const ready = (await use("Grace Mukamana", "my_week", { week })).structuredContent;
   expect(ready).toMatchObject({ week_start: week, status: expect.any(String), entered_hours: expect.any(Number), working_days_with_nothing_entered: expect.any(Array) });
   expect(JSON.stringify([mine, ready])).not.toMatch(/Patrick|Diane|Tomás/);
