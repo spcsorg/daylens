@@ -11,7 +11,12 @@ $out = (New-Item -ItemType Directory hosted).FullName
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 $root = [System.Windows.Automation.AutomationElement]::RootElement
 $all = [System.Windows.Automation.Condition]::TrueCondition
-function Note($value) { Add-Content -Encoding utf8 "$out\observations.txt" "$([DateTime]::UtcNow.ToString('o')) $value" }
+$oldBrowser = @()
+function Note($value) {
+  $line = "$([DateTime]::UtcNow.ToString('o')) $value"
+  Write-Host $line
+  Add-Content -Encoding utf8 "$out\observations.txt" $line
+}
 function Shot($label) {
   Start-Sleep -Milliseconds 550
   $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -23,11 +28,12 @@ function Shot($label) {
   } finally { $g.Dispose(); $bitmap.Dispose() }
   Note $label
 }
-function Elements($process) {
+function Elements($process, $onlyWindow = $null) {
   $ids = @(Get-Process -Name $process -ErrorAction SilentlyContinue | ForEach-Object Id)
   foreach ($window in $root.FindAll([System.Windows.Automation.TreeScope]::Children, $all)) {
     try {
-      if ($window.Current.ProcessId -notin $ids -or $window.Current.IsOffscreen) { continue }
+      if ($onlyWindow -and $window.Current.NativeWindowHandle -ne $onlyWindow.Current.NativeWindowHandle) { continue }
+      if ($window.Current.ProcessId -notin $ids -or $window.Current.ProcessId -in $oldBrowser -or $window.Current.IsOffscreen) { continue }
       foreach ($node in $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $all)) {
         $item = $node.Current
         if ($item.Name -and !$item.IsOffscreen -and $item.BoundingRectangle.Width -gt 0) {
@@ -62,6 +68,22 @@ function Choose($items,$pattern) {
 function HardBlock($items) {
   return [bool]($items.Name -match 'virus detected|malicious|blocked by|unsafe download|harmful|dangerous download|cannot be run|can.t run on your pc')
 }
+function WaitForLaunch([switch]$AfterRun) {
+  $until = [DateTime]::UtcNow.AddSeconds(30)
+  do {
+    if ($opening.State -in 'Failed','Stopped') { throw 'The Windows shell could not open the file' }
+    $windows = @($root.FindAll([System.Windows.Automation.TreeScope]::Children, $all) | Where-Object { !$_.Current.IsOffscreen })
+    $warnings = @($windows | Where-Object { $_.Current.Name -eq 'Open File - Security Warning' })
+    if ($warnings.Count -gt 1) { throw 'Ambiguous Windows file warning' }
+    if (!$AfterRun -and $warnings.Count -eq 1) { return $warnings[0] }
+    if ($windows.Current.Name -match 'Windows protected your PC|SmartScreen|Daylens Enterprise') { return }
+    if (Get-Process 'Daylens Enterprise' -ErrorAction SilentlyContinue) { return }
+    if ((Elements 'smartscreen').Name -match 'Windows protected your PC') { return }
+    Start-Sleep -Milliseconds 500
+  } while ([DateTime]::UtcNow -lt $until)
+  Shot '12-no-launch'
+  throw 'No recognized Windows prompt or Daylens window within 30 seconds'
+}
 function DownloadView {
   $items = @(Elements $Browser)
   $words = @($items.Name | Where-Object { $_ -match '^(Downloads|Keep|Discard|Delete|More options|More actions|Show more|Keep anyway|Open file|Cancel|Learn more|Remove|Download history|Show in folder)$' } | Select-Object -Unique)
@@ -87,7 +109,7 @@ try {
   if (!$available) { throw 'Local fixture unavailable' }
   Note 'Local fixture ready'
   $profileArg = ''
-  Start-Process $exe $site -WindowStyle Maximized
+  Start-Process $exe "--force-renderer-accessibility $site" -WindowStyle Maximized
   Start-Sleep 7
   Shot '01-first-open'
   $ready = @(Elements $Browser)
@@ -103,20 +125,22 @@ try {
     $ready = @(Elements $Browser)
   }
   if (($ready.Name -match $welcome) -or !($ready.Name -match '^Download for Windows$')) {
+    $oldBrowser = @(Get-Process $Browser -ErrorAction SilentlyContinue | ForEach-Object Id)
     $main = @(Get-Process $Browser | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Path -eq $exe })
     if ($main.Count -eq 1) { [void]$main[0].CloseMainWindow() }
     Note 'Welcome or link unavailable. Separate temporary browser profile with --no-first-run.'
     $profile = Join-Path $env:RUNNER_TEMP 'practice-profile'
     $profileArg = "--user-data-dir=`"$profile`" "
-    Start-Process $exe "--no-first-run $profileArg$site" -WindowStyle Maximized
+    Start-Process $exe "--force-renderer-accessibility --no-first-run $profileArg$site" -WindowStyle Maximized
     Start-Sleep 6
     $ready = @(Elements $Browser)
   }
   Shot '03-before-download'
-  if ($ready.Name -match $welcome) { throw 'First-run screen remains' }
+  if (($ready.Name -match $welcome) -and !($ready.Name -match '^Download for Windows$')) { throw 'First-run screen remains' }
   if ($server.HasExited) { throw 'Local fixture stopped' }
   if (!(Choose $ready '^Download for Windows$')) {
     if (!($ready.Name -match 'Practice download')) { throw 'Local download page not visible' }
+    Note 'Browser link not accessible. Opening the fixture download URL in the same browser.'
     Start-Process $exe "${profileArg}http://127.0.0.1:3259/setup"
   }
   Start-Sleep 5
@@ -157,9 +181,23 @@ try {
   if ((Get-FileHash $download).Hash -ne $expected) { throw 'Download mismatch' }
   $zone = Get-Content -LiteralPath $download -Stream Zone.Identifier -ErrorAction SilentlyContinue | Where-Object { $_ -match '^ZoneId=\d+$' }
   Note "Downloaded artifact SHA256 matches; $zone"
-  (New-Object -ComObject Shell.Application).ShellExecute($download, '', '', 'open', 1)
-  Start-Sleep 2
+  if ((Test-Path $installed) -or (Get-Process 'Daylens Enterprise' -ErrorAction SilentlyContinue)) { throw 'Daylens already present' }
+  $opening = Start-Job -ArgumentList $download,$expected -ScriptBlock {
+    param($download, $expected)
+    $ErrorActionPreference = 'Stop'
+    if ((Get-FileHash $download).Hash -ne $expected) { throw 'Download mismatch' }
+    (New-Object -ComObject Shell.Application).ShellExecute($download, '', '', 'open', 1)
+  }
+  $fileWarning = WaitForLaunch
   Shot '12-open'
+  if ($fileWarning) {
+    $owner = (Get-Process -Id $fileWarning.Current.ProcessId).ProcessName
+    $warning = @(Elements $owner $fileWarning)
+    if ((HardBlock $warning) -or !($warning.Name -like "*$name*") -or (Get-FileHash $download).Hash -ne $expected) { throw 'No matching Windows file warning' }
+    if (!(Choose $warning '^&?Run$')) { throw 'Windows did not offer Run' }
+    [void](WaitForLaunch -AfterRun)
+    Shot '12-after-run'
+  }
   $prompt = @(Elements 'smartscreen')
   if ($prompt.Name -match 'Windows protected your PC') {
     if ((HardBlock $prompt) -or !(Choose $prompt '^More info$')) { throw 'Stopped at Windows protection' }
