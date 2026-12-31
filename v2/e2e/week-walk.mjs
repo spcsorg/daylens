@@ -185,7 +185,7 @@ async function week() {
     await quit()
   } else {
     await launch(3)
-    await page.locator('.session').first().waitFor()
+    await page.getByText(/Lakeside stock count/).first().waitFor()
     previous = await recorded()
     assert(previous.every(ms => ms >= 8 * 3600000))
     note(`Beta 3 local day totals in ms: ${previous.join(', ')}`)
@@ -291,7 +291,7 @@ async function week() {
   await shot(lead, 'lead-approved')
   await page.reload()
   await openWeek()
-  await page.getByText('Approved', { exact: true }).waitFor()
+  await poll(page.locator('.firm-state')).toContainText('Approved')
   await shot(page, 'approved')
   assert.equal(await page.getByRole('spinbutton').count(), 0)
   await page.locator('.firm-day').last().scrollIntoViewIfNeeded()
