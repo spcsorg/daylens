@@ -344,6 +344,13 @@
       "when": 1798673049796,
       "tag": "0048_draft_task_evidence",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1798728942087,
+      "tag": "0049_member_manager",
+      "breakpoints": true
     }
   ]
 }

@@ -36,6 +36,7 @@ export const members = pgTable(
     orgId: orgId(),
     entraObjectId: text(),
     clerkSubject: text().unique(),
+    managerId: uuid(),
     approverId: uuid(),
     email: text().notNull(),
     name: text().notNull(),
@@ -58,6 +59,8 @@ export const members = pgTable(
     uniqueIndex().on(t.orgId, t.entraObjectId),
     uniqueIndex("members_org_email").on(t.orgId, sql`lower(btrim(${t.email}))`),
     foreignKey({ columns: [t.orgId, t.approverId], foreignColumns: [t.orgId, t.id] }),
+    foreignKey({ columns: [t.orgId, t.managerId], foreignColumns: [t.orgId, t.id] }),
+    check("members_no_self_manager", sql`${t.managerId} <> ${t.id}`),
     check("members_no_self_approval", sql`${t.approverId} <> ${t.id}`),
   ],
 );

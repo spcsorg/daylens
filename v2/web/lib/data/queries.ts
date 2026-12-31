@@ -107,6 +107,7 @@ export function directory(t: Tables, session: Session) {
       editable: canManage && (m.role === "employee" || m.role === "approver"),
       teams: inTeams.map((x) => x.name),
       teamIds: inTeams.filter((x) => !x.leadId).map((x) => x.id),
+      ...(m.managerId && joined.has(m.managerId) && { managerId: m.managerId }),
       approver: approver?.name ?? null,
       approverId: approver?.id ?? null,
       clients: clients.filter((c) => assigned.get(m.id)?.has(c.id)),

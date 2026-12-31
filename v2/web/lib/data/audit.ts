@@ -34,6 +34,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "member.role_changed": "Role changed",
   "member.access_changed": "Access changed",
   "member.teams_changed": "Teams changed",
+  "member.manager_changed": "Manager changed",
   "member.approver_changed": "Approver changed",
   "member.deactivated": "Person deactivated",
   "member.reactivated": "Person reactivated",

@@ -38,6 +38,7 @@ export type Member = {
   orgId: string;
   entraObjectId?: string | null;
   clerkSubject?: string | null;
+  managerId?: string | null;
   approverId?: string | null;
   email: string;
   name: string;

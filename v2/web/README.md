@@ -74,11 +74,20 @@ To set up a whole firm in one step, write its details in a private JSON file out
   "clients": [{ "name": "Corner Café", "departments": ["Audit"], "projects": ["Year-end audit"] }],
   "people": [
     { "name": "Eric Mugabo", "email": "eric@larchmont.example", "role": "director", "department": "Audit" },
-    { "name": "Divine Ishimwe", "email": "divine@larchmont.example", "department": "Tax" }
+    { "name": "Divine Ishimwe", "email": "divine@larchmont.example", "department": "Tax", "reportsTo": "eric@larchmont.example" }
+  ],
+  "projectAssignments": [
+    { "client": "Corner Café", "project": "Year-end audit", "assignedPeople": ["divine@larchmont.example"] }
   ],
   "chat": { "firm": 50, "person": 5 }
 }
 ```
+
+Use `reportsTo` on a person or the owner for their manager’s work email. Leave it out or use `null` for no manager. A manager gains no new role. If the manager is an approver, staff and approvers without a named reviewer also send them their weeks. An existing reviewer stays in place.
+
+List each project under its client. In `projectAssignments`, match that client and project by name and list individual work emails from this file. Use `"private": true` to keep a project limited to named people. Assigning a department to a non-private client still includes the whole department. Review notes under `reviewOnly` never grant access.
+
+The check rejects reporting loops, missing references and duplicate assignments. Reruns skip deactivated people, archived work and previously removed assignments. A conflicting manager stops the import. Migrate an older database before checking an existing firm.
 
 A role is `staff` (the default), `approver`, `director`, `admin` or `hr`. A director needs a department. `chat` is what firm Chat may cost in US dollars a month; leave it out to keep Chat off. A client can also be `"private": true` or `"billable": false`.
 

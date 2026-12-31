@@ -5,6 +5,8 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { getDirectory } from "@/lib/data";
+import { getMyWeek } from "@/lib/data/my-week";
+import { unassign } from "@/lib/data/catalog";
 import { getSetup } from "@/lib/data/setup";
 import { firmFaults, setUpFirm, type FirmFile } from "@/lib/data/firm-file";
 import { seededDatabase } from "./db";
@@ -112,3 +114,57 @@ it("the script prints counts and never a name, and refuses a file inside the che
     await rm(dir, { recursive: true, force: true });
   }
 }, 60_000);
+
+it("links people after creation and only assigns the named private project, even on retries", async () => {
+  const linked: FirmFile = {
+    name: "North", domains: ["north.example"], timeZone: "UTC",
+    owner: { name: "Owner", email: "owner@north.example", reportsTo: "director@north.example" },
+    departments: ["Tax"],
+    people: [
+      { name: "Staff", email: "staff@north.example", reportsTo: " LEAD@north.example " },
+      { name: "Lead", email: "lead@north.example", role: "approver", reportsTo: "director@north.example" },
+      { name: "Director", email: "director@north.example", role: "director", department: "Tax" },
+    ],
+    clients: [{ name: "First", private: true, projects: ["Audit", "Books"] }, { name: "Second", private: true, projects: ["Audit"] }],
+    projectAssignments: [{ client: "first", project: "Audit", assignedPeople: ["staff@north.example", "Director@north.example"] }],
+  };
+  expect((await setUpFirm(linked, env.db)).added).toMatchObject({ reportingLines: 3, assignments: 2 });
+  expect(users.createUser).not.toHaveBeenCalled();
+  const apply = () => setUpFirm(linked, env.db, { apply: true });
+  expect((await apply()).added).toMatchObject({ reportingLines: 3, assignments: 2 });
+  const query = () => env.pool.query(`select m.name, m.id, m.org_id, manager.name as manager, approver.name as approver
+    from members m left join members manager on m.manager_id = manager.id left join members approver on m.approver_id = approver.id
+    where m.email like '%@north.example' order by m.name`);
+  const { rows } = await query();
+  expect(rows.map((m) => [m.name, m.manager, m.approver])).toEqual([
+    ["Director", null, null], ["Lead", "Director", null], ["Owner", "Director", null], ["Staff", "Lead", "Lead"],
+  ]);
+  const session = { memberId: rows[2].id };
+  const directory = await getDirectory(session, env.db);
+  expect(directory.people.find((x) => x.name === "Staff")?.managerId).toBe(rows[1].id);
+  const read = async () => (await env.pool.query(`select a.id, m.name, c.name as client, p.name as project from assignments a
+    join projects p on p.id = a.project_id join clients c on c.id = p.client_id left join members m on m.id = a.member_id
+    where a.org_id = $1 order by m.name`, [rows[0].org_id])).rows;
+  const saved = await read();
+  expect(saved.map((x) => [x.name, x.client, x.project])).toEqual([["Director", "First", "Audit"], ["Staff", "First", "Audit"]]);
+  expect((await apply()).added).toMatchObject({ reportingLines: 0, assignments: 0 });
+  const week = (memberId: string) => getMyWeek({ memberId }, "2026-11-23", env.db);
+  expect((await week(rows[3].id)).projects.map((p) => [p.clientName, p.name])).toEqual([["First", "Audit"]]);
+  expect((await week(rows[1].id)).projects).toEqual([]);
+  await unassign(session, saved[0].id, env.db);
+  expect((await apply()).added.assignments).toBe(0);
+  expect(await read()).toEqual(saved.slice(1));
+  expect((await week(rows[0].id)).projects).toEqual([]);
+  const changed = { ...linked, owner: { ...linked.owner, reportsTo: "lead@north.example" } };
+  await expect(setUpFirm(changed, env.db, { apply: true })).rejects.toMatchObject({ fields: { "owner.reportsTo": expect.any(String) } });
+  expect((await query()).rows).toEqual(rows);
+
+  // A new report must not close a loop through managers already in the directory.
+  const circular = { ...linked, owner: { name: "Owner", email: linked.owner.email },
+    people: [{ name: "Director", email: "director@north.example", reportsTo: linked.owner.email }], projectAssignments: [] };
+  await expect(setUpFirm(circular, env.db, { apply: true })).rejects.toMatchObject({ fields: { "people[0].reportsTo": expect.any(String) } });
+  await env.pool.query("update members set status = 'deactivated' where id = $1", [rows[3].id]);
+  const inactive = { ...linked, projectAssignments: [{ client: "Second", project: "Audit", assignedPeople: ["staff@north.example"] }] };
+  expect((await setUpFirm(inactive, env.db, { apply: true })).added.assignments).toBe(0);
+  expect(await read()).toEqual(saved.slice(1));
+});

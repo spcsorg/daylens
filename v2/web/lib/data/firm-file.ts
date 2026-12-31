@@ -4,6 +4,7 @@ import type { Db } from "../db/client";
 import { chatCaps } from "../db/schema";
 import { madeCode, same } from "../domain/lists";
 import { ValidationError } from "./catalog";
+import { connectFirm, firmLinks, linkCounts } from "./firm-links";
 import { editDirectory } from "./directory";
 import { createOrg } from "./invite";
 import { setAccess } from "./settings";
@@ -19,20 +20,25 @@ export type FirmFile = {
   shortName?: string;
   domains: string[];
   timeZone: string;
-  owner: { name: string; email: string };
+  owner: { name: string; email: string; reportsTo?: string | null };
   departments?: string[];
   clients?: { name: string; departments?: string[]; projects?: string[]; billable?: boolean; private?: boolean }[];
-  people?: { name: string; email: string; role?: FileRole; department?: string }[];
+  people?: { name: string; email: string; role?: FileRole; department?: string; reportsTo?: string | null }[];
+  projectAssignments?: { client: string; project: string; assignedPeople: string[] }[];
   /** US dollars a month. */
   chat?: { firm: number; person: number };
 };
 const ROLES = ["staff", "approver", "director", "admin", "hr"] as const;
 type FileRole = (typeof ROLES)[number];
 
-export type FirmCounts = { departments: number; clients: number; people: number };
+export type FirmCounts = { departments: number; clients: number; people: number; reportingLines?: number; assignments?: number };
 
 /** Every fault in the file, named by its place in it and never by what it says, so the list can be shown to anyone. */
 export function firmFaults(value: unknown): string[] {
+  return checkFirm(value).faults;
+}
+
+function checkFirm(value: unknown) {
   const f = (value ?? {}) as Partial<FirmFile>;
   const faults: string[] = [];
   const text = (x: unknown, at: string) => typeof x === "string" && x.trim() && x.length <= 120 ? x.trim() : (faults.push(`${at}: needs up to 120 characters`), "");
@@ -68,12 +74,13 @@ export function firmFaults(value: unknown): string[] {
     const { firm, person } = f.chat ?? {};
     if (typeof firm !== "number" || typeof person !== "number" || !(firm >= 0 && firm <= 10_000) || !(person >= 0) || person > firm) faults.push("chat: needs firm and person in US dollars a month, up to 10,000, person no more than firm");
   }
-  return faults;
+  return { faults, links: firmLinks(f, faults) };
 }
 
 export async function setUpFirm(file: FirmFile, db: Db, { apply = false } = {}): Promise<{ applied: boolean; created: boolean; added: FirmCounts }> {
-  const faults = firmFaults(file);
+  const { faults, links } = checkFirm(file);
   if (faults.length) throw new ValidationError({ file: faults.join("\n") });
+  const hasLinks = links.reports.length || links.placements.length;
   const domains = file.domains.map((d) => d.trim().toLowerCase());
   const { rows: [there] } = await db.execute<{ owner: string }>(sql`
     select m.id as owner from orgs o join members m on m.org_id = o.id
@@ -83,7 +90,7 @@ export async function setUpFirm(file: FirmFile, db: Db, { apply = false } = {}):
   let memberId = there?.owner;
   if (!memberId) {
     const plan = await createOrg({ name: file.name, shortName: file.shortName, domains, timeZone: file.timeZone, ownerName: file.owner.name, ownerEmail: file.owner.email }, db, { apply });
-    if (!plan.ownerId) return { applied: false, created: false, added: { departments: wanted.departments.length, clients: wanted.clients.length, people: wanted.people.length } };
+    if (!plan.ownerId) return { applied: false, created: false, added: { departments: wanted.departments.length, clients: wanted.clients.length, people: wanted.people.length, ...linkCounts(links) } };
     memberId = plan.ownerId;
   }
   const session = { memberId };
@@ -91,7 +98,8 @@ export async function setUpFirm(file: FirmFile, db: Db, { apply = false } = {}):
   const departments = wanted.departments.map((d) => d.trim()).filter((d) => !now.teams.some((t) => same(t.name, d)));
   const clients = wanted.clients.filter((c) => ![...now.clients, ...now.archived].some((x) => same(x.name, c.name.trim())));
   const people = wanted.people.filter((p) => ![...now.emails, ...now.deactivatedEmails].includes(p.email.trim().toLowerCase()));
-  const added = { departments: departments.length, clients: clients.length, people: people.length };
+  const added: FirmCounts = { departments: departments.length, clients: clients.length, people: people.length };
+  if (hasLinks) Object.assign(added, await connectFirm(db, memberId, links, false));
   if (!apply) return { applied: false, created: false, added };
 
   for (const name of departments) await editDirectory(session, { kind: "createTeam", name }, db);
@@ -112,6 +120,7 @@ export async function setUpFirm(file: FirmFile, db: Db, { apply = false } = {}):
       await setAccess(session, id, { hr: true, firm: null, teams: {}, leave: false, approve: false, export: false, add: false }, tx);
     });
   }
+  if (hasLinks) Object.assign(added, await connectFirm(db, memberId, links, true));
   if (file.chat) {
     const { rows: [org] } = await db.execute<{ id: string }>(sql`select org_id as id from members where id = ${memberId}`);
     const [cap] = await db.select().from(chatCaps).where(eq(chatCaps.orgId, org!.id));
