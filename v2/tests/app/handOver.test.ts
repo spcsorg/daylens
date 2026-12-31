@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, unwatchFile, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -64,6 +64,52 @@ test('one opened by itself waits until the other has stopped', async () => {
   for (let i = 0; i < 40 && !asked; i++) await wait(50)
   assert.ok(asked > 0, 'personal was told')
   await personal.leave(undefined, async () => {})
+})
+
+test('a switch before the first file sample is noticed even without a file polling event', async () => {
+  const c = computer()
+  const personal = await c.run('personal')
+  let asked = 0
+  personal.watch(() => asked++)
+  // If the first sample already sees Enterprise there is no later change to notify this listener.
+  unwatchFile(path.join(c.dir, 'open.json'))
+  c.living.clear()
+  await c.run('enterprise')
+  for (let i = 0; i < 40 && !asked; i++) await wait(50)
+  assert.equal(asked, 1)
+})
+
+test('declining to quit prompts once per arrival and still notices a later launch', async () => {
+  const c = computer()
+  const work = await c.run('enterprise')
+  let asked = 0
+  work.watch(() => asked++)
+  c.living.clear()
+  unwatchFile(path.join(c.dir, 'open.json'))
+  await wait(650)
+  const personal = await c.run('personal')
+  for (let i = 0; i < 40 && !asked; i++) await wait(50)
+  assert.equal(asked, 1)
+  personal.shown()
+  await wait(600)
+  assert.equal(asked, 1)
+  await c.run('personal')
+  for (let i = 0; i < 40 && asked === 1; i++) await wait(50)
+  assert.equal(asked, 2)
+})
+
+test('a deliberate switch stops watching before the other app opens', async () => {
+  const c = computer()
+  const personal = await c.run('personal')
+  personal.found(c.at.enterprise)
+  let asked = 0
+  personal.watch(() => asked++)
+  assert.equal(await personal.leave(undefined, async () => {
+    const work = await c.run('enterprise')
+    work.shown()
+  }), true)
+  await wait(600)
+  assert.equal(asked, 0)
 })
 
 test('when both open at login, the one in use last stays', async () => {

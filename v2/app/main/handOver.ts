@@ -1,7 +1,7 @@
 // Personal Daylens and Daylens Enterprise on one computer. Only the one opened last runs, and each keeps its own record.
 // They find each other through a folder of their own, which holds where each app is, which one is open and where its
 // window was, and nothing from either record. That only one records is kept by the recorders (capture/turn.ts).
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, unwatchFile, watchFile, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, unwatchFile, watch, watchFile, writeFileSync, type FSWatcher } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -42,6 +42,7 @@ export function createHandOver({ dir, me, self, alive = isAlive, log = () => {},
   let switched = false
   let review: string | undefined
   let previous: number | undefined
+  let stopWatching: (() => void) | undefined
 
   function read<T>(name: string): T | null {
     try {
@@ -138,9 +139,32 @@ export function createHandOver({ dir, me, self, alive = isAlive, log = () => {},
 
     /** `asked` runs once the other has been opened. */
     watch(asked: () => void): void {
-      if (!file) return
-      const look = () => state()?.open === them && asked()
-      watchFile(file, { interval: 500 }, look)
+      if (!file || !dir) return
+      stopWatching?.()
+      let changes: FSWatcher | undefined
+      let last: State | undefined
+      const look = () => {
+        if (stopWatching !== stop) return
+        const next = state()
+        if (next?.open !== them || (last?.at === next.at && last?.pid === next.pid)) return
+        last = next
+        asked()
+      }
+      const stop = () => {
+        changes?.close()
+        unwatchFile(file, look)
+        stopWatching = undefined
+      }
+      stopWatching = stop
+      // Watch the rename too: the first asynchronous file sample can already include the switch.
+      const failed = (err: unknown) => log(`hand-over: watching the file alone: ${err}`)
+      try {
+        changes = watch(dir, { persistent: false }, look)
+        changes.on('error', failed)
+      } catch (err) {
+        failed(err)
+      }
+      watchFile(file, { interval: 500, persistent: false }, look)
       // The other may have opened since this one arrived.
       look()
     },
@@ -149,7 +173,7 @@ export function createHandOver({ dir, me, self, alive = isAlive, log = () => {},
     async leave(from: Bounds | undefined, open: (at: string) => Promise<void>, waitMs = openMs, onWaiting?: () => void, review?: string): Promise<boolean> {
       const at = other()
       if (!at) return false
-      if (file) unwatchFile(file)
+      stopWatching?.()
       if (!write('open.json', { open: them, pid: 0, at: Date.now(), bounds: from, review, previous: onWaiting ? process.pid : undefined } satisfies State)) return false
       try {
         await open(at)
