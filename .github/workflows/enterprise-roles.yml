@@ -2,6 +2,11 @@ name: Enterprise dashboard on Windows
 
 on:
   workflow_dispatch:
+    inputs:
+      hosted:
+        description: One clean hosted welcome diagnostic
+        type: boolean
+        default: false
   push:
     branches: [enterprise-wip]
     paths:
@@ -16,6 +21,32 @@ permissions:
   contents: read
 
 jobs:
+  hosted:
+    if: inputs.hosted && github.run_attempt == '1' && github.ref == 'refs/heads/test/windows-week-walk'
+    runs-on: windows-2025
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: windows-enterprise-x64-pilot
+          path: pilot
+          github-token: ${{ github.token }}
+          run-id: 52928566012
+      - run: ./v2/e2e/hosted-walk.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: Windows-hosted
+          path: |
+            hosted/*.png
+            hosted/*.txt
+          retention-days: 1
   roles:
     runs-on: windows-2025
     timeout-minutes: 25
@@ -27,6 +58,7 @@ jobs:
       DAYLENS_DEV_SIGN_IN: '1'
       NEXT_TELEMETRY_DISABLED: '1'
       DAYLENS_PROOF_DIR: proof
+      VITE_DAYLENS_ENTERPRISE: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -39,6 +71,21 @@ jobs:
       - run: npm ci
       - run: npm ci
         working-directory: v2
+      - run: npm run build:sqlite
+        working-directory: v2
+      - run: npm run app:build
+        working-directory: v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: bd743b16e0bd256fb193268ce825e74377e06dba
+          path: earlier
+      - name: Build the previous Enterprise desktop from source
+        working-directory: earlier/v2
+        run: |
+          New-Item -ItemType Junction -Path node_modules -Target "$env:GITHUB_WORKSPACE\v2\node_modules" | Out-Null
+          Copy-Item "$env:GITHUB_WORKSPACE\v2\e2e\week-record.mjs" e2e
+          npm run app:build
       - name: Create a disposable local Postgres database
         run: |
           $pg = Get-ChildItem "$env:ProgramFiles\PostgreSQL\*\bin\initdb.exe" | Sort-Object FullName -Descending | Select-Object -First 1
@@ -51,10 +98,15 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           createdb -h 127.0.0.1 -p 55437 -U fixture daylens_role_fixture
       - run: npm run db:migrate
-      - run: npm run db:seed
-      - name: Check all five roles in Edge with invented work
+      - run: node --require ./scripts/practice-clock.cjs --import tsx scripts/seed.ts
+        env:
+          PRACTICE_DATE: '2026-12-18T16:00:00Z'
+      - name: Walk both weeks with invented work
         run: |
+          $env:PRACTICE_DATE = '2027-01-15T16:00:00Z'
+          $env:NODE_OPTIONS = "--require=$((Resolve-Path 'scripts/practice-clock.cjs').Path)"
           $web = Start-Process node -ArgumentList 'node_modules/next/dist/bin/next dev -H 127.0.0.1 -p 3257' -PassThru
+          Remove-Item Env:NODE_OPTIONS
           try {
             for ($attempt = 0; $attempt -lt 60; $attempt++) {
               if ($web.HasExited) { throw 'Dashboard did not start.' }
@@ -63,7 +115,7 @@ jobs:
                 break
               } catch { Start-Sleep -Seconds 1 }
             }
-            node --import tsx scripts/windows-roles.mjs
+            node --import tsx scripts/week-fixture.mjs
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           } finally {
             if (!$web.HasExited) { $web.Kill($true) }
@@ -72,6 +124,8 @@ jobs:
         if: always()
         with:
           name: Windows-dashboard-screens
-          path: v2/web/proof/*.png
+          path: |
+            v2/web/proof/*.png
+            v2/web/proof/*.txt
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
