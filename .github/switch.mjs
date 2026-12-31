@@ -53,7 +53,20 @@ async function page(app) {
   }
   const press = (text) => js(`(() => { const b = [...document.querySelectorAll('button')].find((b) => (b.textContent.trim() === ${JSON.stringify(text)} || b.getAttribute('aria-label') === ${JSON.stringify(text)}) && !b.disabled); b?.click(); return !!b })()`)
   const enter = async () => { for (const type of ['rawKeyDown', 'char', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'char' && { text: '\r' }) }) }
-  return { js, press, enter, type: (text) => send('Input.insertText', { text }), shell: () => js('window.daylens.shell()'), text: () => js('document.body.innerText'),
+  // The click can close this renderer before it can reply. Verify the target first and the result from outside it.
+  const openPersonal = async (from) => {
+    const point = await until('visible return button on ' + from, () => js(`(() => {
+      const b = [...document.querySelectorAll('button:enabled')].find(b => b.textContent.trim() === 'Open personal Daylens')
+      if (!b?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return null
+      const box = b.getBoundingClientRect()
+      const x = box.left + box.width / 2, y = box.top + box.height / 2
+      return b.contains(document.elementFromPoint(x, y)) ? { x, y } : null
+    })()`))
+    const down = await send('Input.dispatchMouseEvent', { ...point, type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1 })
+    assert.ok(down.result, 'pressed Open personal Daylens on ' + from)
+    await send('Input.dispatchMouseEvent', { ...point, type: 'mouseReleased', button: 'left', buttons: 0, clickCount: 1 })
+  }
+  return { js, press, enter, openPersonal, type: (text) => send('Input.insertText', { text }), shell: () => js('window.daylens.shell()'), text: () => js('document.body.innerText'),
     at: () => js('[screenX, screenY, outerWidth, outerHeight].join()'), screen: () => js("document.querySelector('nav [aria-current=page]')?.getAttribute('aria-label')"), close: () => ws.close() }
 }
 
@@ -124,10 +137,18 @@ try {
   let e = await page(enterprise)
   assert.equal((await p.shell()).capture, 'running')
   if (WIN) {
-    await until('back from sign-in', () => e.press('Open personal Daylens'))
+    await until('sign-in with personal available', async () => {
+      const state = await e.shell()
+      return state.other_app && state.workAccount && !state.workAccount.member
+    })
+    await e.openPersonal('sign-in')
     await until('cancelled sign-in closes Enterprise', () => !running(enterprise), 20_000)
     e.close()
     await until('personal remains open', async () => (await p.shell()).capture === 'running' && (await p.shell()).other_app)
+    await until('personal is ready after cancelling', async () => {
+      const install = (await p.shell()).enterprise_install
+      return !install.step && !install.failed && await p.js("document.visibilityState === 'visible' && !document.querySelector('[role=dialog]')")
+    })
     assert.equal(database(enterprise), undefined)
     assert.deepEqual(pages(personal), ['garden plan'])
     say('PASS opening personal from sign-in leaves Enterprise without a record')
@@ -212,7 +233,7 @@ try {
     const label = (await e.shell()).workAccount.member.name + ', account'
     await until('account menu', () => e.press(label))
     forget(personal)
-    await until('back from the account menu', () => e.press('Open personal Daylens'))
+    await e.openPersonal('the account menu')
     p = await page(personal)
     await until('Enterprise leaves the screen', () => !running(enterprise), 20_000)
     e.close()
