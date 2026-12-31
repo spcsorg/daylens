@@ -3,6 +3,7 @@ import { appDb } from "@/lib/db/client";
 import { setAccess, setMemberActive } from "@/lib/data";
 import { claudeSession } from "@/lib/data/claude";
 import { runWork, workTools } from "@/lib/data/claude-work";
+import { getMyWeek, saveMyWeek } from "@/lib/data/my-week";
 import { answer } from "@/lib/mcp";
 import { addDays, mondayOf, localDate } from "@/lib/domain/time";
 import { NOW, seededDatabase } from "./db";
@@ -84,6 +85,13 @@ it("answers what someone did for a client, and whether their week is ready, from
   const open = await time();
   expect(open.recorded_hours).toBeCloseTo(mine.recorded_hours, 1);
   expect(open.work.filter((w) => w.hours_they_cant_enter).map((w) => w.client)).toContain("Kestrel & Vale (internal)");
+  // An hour entered, and then off the project: only the rest of the day is stuck.
+  const [day] = await q<{ date: string; project: string; hours: number }>("select r.date::text, r.project_id as project, r.seconds::float / 3600 as hours from daily_rollups r where r.member_id = $1 and r.date between $2 and $3 and r.project_id is not null order by r.seconds desc limit 1", [grace.id, span.from, span.to]) as [{ date: string; project: string; hours: number }];
+  const monday = mondayOf(day.date), { version } = await getMyWeek(as("Grace Mukamana"), monday, env.db);
+  const { projects } = await saveMyWeek(as("Grace Mukamana"), { weekStart: monday, version, submit: false, lines: [{ date: day.date, projectId: day.project, hours: 1, description: "Books" }] }, env.db);
+  await q("delete from assignments where project_id = $1", [day.project]);
+  const off = (await ask("Grace Mukamana", "my_time", { from: day.date, to: day.date })).structuredContent as unknown as Mine;
+  expect(off.work.find((w) => w.project === projects.find((p) => p.id === day.project)!.name)!.hours_they_cant_enter).toBeCloseTo(day.hours - 1, 1);
   const ready = (await ask("Grace Mukamana", "my_week", { week })).structuredContent;
   expect(ready).toMatchObject({ week_start: week, status: expect.any(String), entered_hours: expect.any(Number), working_days_with_nothing_entered: expect.any(Array) });
   expect(JSON.stringify([mine, ready])).not.toMatch(/Patrick|Diane|Tomás/);
@@ -127,6 +135,13 @@ it("gives the same hours by client as by person, with time that had no project a
   expect((await people()).find((p) => p.name === "Brian Otieno")).toMatchObject({ has_left: true });
   expect(sum(await people())).toBeCloseTo(all, 0);
   await q("update members set status = 'active' where id = $1", [member("Brian Otieno").id]);
+});
+
+it("means the client the firm still has when an archived one has the same name", async () => {
+  const [{ id }] = await q<{ id: string }>("insert into clients (id, org_id, name, code, aliases, domains, billable, archived_at) values (gen_random_uuid(), $1, 'Lakeside Breweries', 'LAKEOLD', '{}', '{}', true, now()) returning id", [member("Paul Mwangi").orgId]) as [{ id: string }];
+  const got = (await ask("Paul Mwangi", "client_time", { ...span, client: "lakeside breweries" })).structuredContent as unknown as { clients: { recorded_hours: number }[] };
+  expect(got.clients[0]!.recorded_hours).toBeGreaterThan(10);
+  await q("delete from clients where id = $1", [id]);
 });
 
 it("reads the staff list for the week a day is in, and says when a reviewer can't see who is missing", async () => {

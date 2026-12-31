@@ -47,10 +47,11 @@ function range(args: Args) {
 }
 const weekOf = (args: Args, timeZone: string) => mondayOf(args.week === undefined ? localDate(Date.now(), timeZone) : day(args.week, "week"));
 /** The one thing by that name, or a refusal that names nothing the person didn't already say. */
-function named<T extends { name: string }>(all: T[], asked: unknown, what: string): T {
+function named<T extends { name: string; archivedAt?: unknown }>(all: T[], asked: unknown, what: string): T {
   if (typeof asked !== "string" || !asked.trim()) throw new ValidationError({ form: `Say which ${what}, by name.` });
   const exact = all.filter((x) => lower(x.name) === lower(asked));
-  const found = exact.length ? exact : all.filter((x) => lower(x.name).includes(lower(asked)));
+  const live = exact.filter((x) => !x.archivedAt);
+  const found = live.length ? live : exact.length ? exact : all.filter((x) => lower(x.name).includes(lower(asked)));
   if (found.length === 1) return found[0]!;
   throw new ValidationError({ form: found.length ? `More than one ${what} fits that. Use the full name.` : `There’s no ${what} by that name that you can see.` });
 }
@@ -99,8 +100,10 @@ async function ownTime(session: WorkSession, from: string, to: string, weeks: My
     const named = r.projectId ? names.get(r.projectId) : r.clientId ? { client: clients.get(r.clientId) ?? null, project: null } : null;
     const d = at(r.projectId ? r.projectId : r.clientId ?? "", named?.client ?? null, named?.project ?? null, r.date);
     d.seconds += r.seconds;
-    if (!d.entered && !(r.projectId && onIt.has(r.projectId + r.date))) d.stuck += r.seconds;
+    if (!(r.projectId && onIt.has(r.projectId + r.date))) d.stuck += r.seconds;
   }
+  // What was entered before they came off a project is on the timesheet already.
+  for (const w of out.values()) for (const d of w.days.values()) d.stuck = Math.max(0, d.stuck - d.entered * 3600);
   return [...out.values()];
 }
 const seconds = (work: Work[]) => work.reduce((n, w) => n + [...w.days.values()].reduce((m, d) => m + d.seconds, 0), 0);

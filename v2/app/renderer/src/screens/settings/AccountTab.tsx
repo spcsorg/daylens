@@ -56,7 +56,7 @@ export function AccountTab({ work }: { work: NonNullable<ShellState['workAccount
           </Row>
         )}
         {claude && (
-          <Row label="Claude" value={claude.connected ? 'Connected' : undefined} detail="Sees what you can see at your firm. It can’t change or approve hours.">
+          <Row label="Claude" detail={claude.connected ? 'Connected' : 'Not connected'}>
             {!claude.connected && <Button onClick={() => void act({ a: 'open_url', url: claude.url })}>Connect</Button>}
           </Row>
         )}

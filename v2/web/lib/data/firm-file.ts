@@ -87,8 +87,8 @@ function idle(f: FirmFile) {
   return [{ ...f.owner, department: undefined }, ...(f.people ?? [])].filter(({ email, department }) => {
     const own = department?.trim();
     if (named.has(email.trim().toLowerCase()) || (own && all.length)) return false;
-    // Outside every department, only the firm's own work reaches them.
-    return own ? !shared.some((c) => c.departments?.some((d) => same(d.trim(), own))) : !all.some((c) => c.billable === false);
+    // Outside every department, only the firm's own work reaches them, and with two such clients nothing says which that is.
+    return own ? !shared.some((c) => c.departments?.some((d) => same(d.trim(), own))) : all.filter((c) => c.billable === false).length !== 1;
   }).map(({ name, email }) => ({ name, email: email.trim().toLowerCase() }));
 }
 
@@ -115,10 +115,11 @@ export async function setUpFirm(file: FirmFile, db: Db, { apply = false } = {}):
   // A client the firm has gets the projects it never had, for the departments it's under now, or for nobody yet, whatever the file says.
   // It turns private only when the file says so, and while nobody could have been working on it.
   const { rows: had } = await db.execute<{ client: string; name: string }>(sql`select client_id as client, name from projects where org_id = (select org_id from members where id = ${memberId})`);
-  const grown = wanted.clients.flatMap((c) => {
+  const grown = wanted.clients.flatMap((c, i) => {
     const there = now.clients.find((x) => same(x.name, c.name.trim()));
     const projects = there ? (c.projects ?? []).filter((p) => !had.some((x) => x.client === there.id && same(x.name, p.trim()))) : [];
-    return there && projects.length ? [{ name: there.name, code: there.code, billable: c.billable ?? there.billable, private: !!c.private && !there.projects.length, teamIds: [], projects, nobody: !!c.private || (!there.teamIds.length && !there.own) }] : [];
+    if (projects.length && c.private && !there!.private && there!.projects.length) throw new ValidationError({ [`clients[${i}].private`]: "The firm has this client, and it isn’t private." });
+    return there && projects.length ? [{ name: there.name, code: there.code, billable: c.billable ?? there.billable, private: !!c.private && !there.projects.length, teamIds: [], projects, added: c.private || !there.teamIds.length ? "nobody" as const : "departments" as const }] : [];
   });
   const people = wanted.people.filter((p) => ![...now.emails, ...now.deactivatedEmails].includes(p.email.trim().toLowerCase()));
   const added: FirmCounts = { departments: departments.length, clients: clients.length, people: people.length, ...(grown.length && { projects: grown.reduce((n, c) => n + c.projects.length, 0) }) };
@@ -131,6 +132,7 @@ export async function setUpFirm(file: FirmFile, db: Db, { apply = false } = {}):
     return { applied: false, created: false, added, withoutProject: names };
   }
 
+  if (there) await openOwnWorkToAll(session, db);
   for (const name of departments) await editDirectory(session, { kind: "createTeam", name }, db);
   const { teams, clients: before, archived } = await getSetup(session, db);
   const team = (name: string) => teams.find((t) => same(t.name, name.trim()))!.id;

@@ -30,7 +30,7 @@ export type Org = {
   policy: { appRules?: import("../../../app/shared/managedApps").AppRule[]; timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[]; deadlineDay: number; deadlineTime: number; ai?: ChatChoice };
   retention: { activityMonths: number; timesheetYears: number };
   /** firstDay is when staff start using Daylens, as the owner picked it. */
-  setup?: { done: SetupStep[]; firstDay?: string };
+  setup?: { done: SetupStep[]; firstDay?: string; ownWork?: string };
 };
 
 export type Member = {

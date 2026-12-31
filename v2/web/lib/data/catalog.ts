@@ -325,10 +325,10 @@ export function teamsFor(t: Tables, access: Access, clientId?: string) {
  * `joining` teams go on every open project. A private client waits for people to be added.
  * Needs loadAssignments first.
  */
-export async function putTeamsOn(tx: Tx, t: Tables, access: Access, client: { id: string; private?: boolean }, joining: string[] = []) {
+export async function putTeamsOn(tx: Tx, t: Tables, access: Access, client: { id: string; private?: boolean }, joining: string[] = [], only?: Set<string>) {
   if (client.private) return;
   const teams = teamsFor(t, access, client.id);
-  for (const p of t.projects.filter((x) => x.clientId === client.id && !x.archivedAt)) {
+  for (const p of t.projects.filter((x) => x.clientId === client.id && !x.archivedAt && (!only || only.has(x.id)))) {
     const on = t.assignments.filter((a) => a.projectId === p.id);
     for (const teamId of on.length ? joining.filter((id) => mayList(t, access, id) && !on.some((a) => a.teamId === id)) : teams) {
       const [{ id }] = (await tx.insert(s.assignments).values({ orgId: access.org.id, projectId: p.id, teamId }).returning({ id: s.assignments.id })) as [{ id: string }];

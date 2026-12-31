@@ -1,7 +1,7 @@
 import { SignOutButton } from "@clerk/nextjs";
 import { webIdentity } from "@/lib/auth";
 import { AccessError } from "@/lib/data/access";
-import { changeAccount, onThisComputer, readRequest } from "@/lib/data/claude";
+import { changeAccount, getClaude, onThisComputer, readRequest } from "@/lib/data/claude";
 import { requireSession } from "@/lib/session";
 import { webOrigin, webSignIn } from "@/lib/web-config";
 import { SignInShell } from "../../sign-in/SignInStage";
@@ -52,13 +52,14 @@ export default async function Authorize({ searchParams }: { searchParams: Promis
     if (!(e instanceof AccessError)) throw e;
     return <Message title="You can’t connect Claude" line="Use your own work account to connect Claude." />;
   }
+  const adds = await getClaude(session).then(() => true, (e) => { if (e instanceof AccessError) return false; throw e; });
   return (
     <Message
       title={`Connect Claude to ${account.firm}?`}
       line={`${account.email}. ${onThisComputer(asked.redirectUri) ? "Only continue if you just started Claude Code on this computer." : "You’ll go back to claude.ai."}`}
     >
       <form className="wl-content wl-actions">
-        <p>Claude will see what you can see in Daylens, and can ask your reviewer to send one of your weeks back. It can’t change or approve hours.</p>
+        <p>Claude can see what you see in Daylens{adds ? ", ask your reviewer to send a week back, and send you clients to check" : " and ask your reviewer to send a week back"}. It can’t change or approve hours.</p>
         <button className="btn primary small" formAction={allow.bind(null, params, session.memberId, "work")}>Allow</button>
         <button className="btn quiet small" formAction={cancel.bind(null, params)}>Cancel</button>
       </form>

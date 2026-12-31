@@ -66,6 +66,4 @@
   .week-line textarea.field { grid-column: 1 / -1; }
 }
 
-.week-claude { max-width: 720px; margin-top: 32px; padding: 16px 0; border-top: 1px solid var(--ent-line); color: var(--ent-secondary); overflow-wrap: anywhere; }
-.week-claude summary { cursor: pointer; }
-.week-claude p, .week-claude .btn { margin-top: 12px; }
+.week-claude { max-width: 720px; margin-top: 32px; border-top: 1px solid var(--ent-line); border-bottom: 0; }

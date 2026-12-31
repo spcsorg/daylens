@@ -147,7 +147,7 @@ export async function addProject(session: Session, clientId: string, name: strin
   return createProject(session, { clientId, name, code, billable, keywords: [] }, db);
 }
 
-export type NewClient = { name: string; code: string; billable: boolean; private: boolean; teamIds: string[]; projects: string[]; /** Leaves its new projects for someone to put people on. */ nobody?: boolean };
+export type NewClient = { name: string; code: string; billable: boolean; private: boolean; teamIds: string[]; projects: string[]; /** For a client the firm has: who goes on the projects added now, and never on its others. */ added?: "nobody" | "departments" };
 
 /**
  * Adds a checked list: all of it or none. A client the firm has gets the teams and projects it lacks, a removed one
@@ -158,7 +158,7 @@ export function addClients(session: Session, rows: NewClient[], db: Db = appDb()
     const orgId = access.org.id;
     const taken = codes(t.projects);
     await loadAssignments(tx, t, orgId);
-    for (const { projects, nobody, ...fields } of rows) {
+    for (const { projects, added, ...fields } of rows) {
       const { name, billable } = fields;
       let client = t.clients.find((c) => same(c.name, name.trim()));
       if (!client) client = await addClient(tx, t, access, { ...fields, aliases: [], domains: [], emailDomains: [] });
@@ -183,16 +183,17 @@ export function addClients(session: Session, rows: NewClient[], db: Db = appDb()
       const joining = fields.teamIds.filter((x) => !before.has(x));
       t.clientTeams.push(...joining.map((teamId) => ({ orgId, clientId, teamId })));
       const open = t.projects.some((p) => p.clientId === clientId && !p.archivedAt);
+      const made = new Set<string>();
       for (const title of projects.length || open ? projects : [DEFAULT_PROJECT]) {
         const had = t.projects.find((p) => p.clientId === clientId && same(p.name, title.trim()));
-        if (!had) await insertProject(tx, t, access, { clientId, name: title, code: freeCode(`${code} ${title}`, taken), billable, keywords: [] });
+        if (!had) made.add((await insertProject(tx, t, access, { clientId, name: title, code: freeCode(`${code} ${title}`, taken), billable, keywords: [] })).id);
         else if (had.archivedAt) {
           await tx.update(s.projects).set({ archivedAt: null, billable }).where(and(eq(s.projects.id, had.id), eq(s.projects.orgId, orgId)));
           await audit(tx, access, "project.restored", `project:${had.id}`);
           had.archivedAt = undefined;
         }
       }
-      if (!nobody) await putTeamsOn(tx, t, access, client, joining);
+      if (added !== "nobody") await putTeamsOn(tx, t, access, client, joining, added && made);
     }
   }, "clients");
 }
@@ -274,10 +275,11 @@ async function fillGaps(tx: Tx, t: Tables, access: Access) {
     return id;
   };
   await loadAssignments(tx, t, orgId);
+  const { emptied } = await takenOff(tx, orgId);
   for (const c of t.clients) {
     if (c.archivedAt) continue;
     if (!t.projects.some((p) => p.clientId === c.id && !p.archivedAt)) await project(c.id, DEFAULT_PROJECT, `${c.code} work`, c.billable);
-    await putTeamsOn(tx, t, access, c);
+    await putTeamsOn(tx, t, access, c, [], new Set(t.projects.flatMap((p) => (emptied.has(p.id) ? [] : [p.id]))));
   }
   if (t.clients.some((c) => isOwnWork(t, c))) return openOwnWork(tx, t, access);
   const name = `${org.shortName}’s own work`;
@@ -286,24 +288,45 @@ async function fillGaps(tx: Tx, t: Tables, access: Access) {
   await audit(tx, access, "client.created", `client:${id}`);
   await project(id, name, `${org.shortName.slice(0, 20)} own`, false);
   t.clients.push({ id, orgId, name, code, billable: false, aliases: [], domains: [], emailDomains: [] });
-  await openOwnWork(tx, t, access);
+  await openOwnWork(tx, t, access, { made: id });
 }
 
-/** The firm's own work is for everyone: each department, and by name whoever is in none. One taken off it stays off. */
-async function openOwnWork(tx: Tx, t: Tables, access: Access) {
-  const orgId = access.org.id;
-  const people = t.members.filter((m) => m.orgId === orgId && m.status === "active" && !t.teamMembers.some((r) => r.memberId === m.id));
-  const everyone = [...t.teams.filter((x) => x.orgId === orgId && !x.leadId).map((x) => ({ teamId: x.id })), ...people.map((m) => ({ memberId: m.id }))];
-  const open = t.projects.filter((p) => !p.archivedAt && t.clients.some((c) => c.id === p.clientId && !c.archivedAt && !c.private && isOwnWork(t, c)));
-  if (!open.length) return;
+/** Who was taken off which project by hand, and the projects that happened on. */
+async function takenOff(tx: Tx, orgId: string) {
   const { rows } = await tx.execute<{ target: string }>(sql`select target from audit_log where org_id = ${orgId} and action = 'assignment.removed'`);
-  const removed = new Set(rows.map((r) => r.target));
-  // Unbilled work for some people isn't the firm's own. That has nobody on it yet, or every department not taken off it.
-  const own = open.filter((p) => {
+  return { removed: new Set(rows.map((r) => r.target)), emptied: new Set(rows.map((r) => r.target.split("/")[0]!.replace("project:", ""))) };
+}
+
+/**
+ * The firm's own work is for everyone: each department, and by name whoever is in none. One taken off it stays off.
+ * Which client that is gets saved the first time it's sure, because unbilled work for one person looks the same later.
+ * `made`: the client setup just made for it. `staffed`: only one that already has the departments on it will do.
+ */
+async function openOwnWork(tx: Tx, t: Tables, access: Access, { made, staffed = false }: { made?: string; staffed?: boolean } = {}) {
+  const { org } = access;
+  const orgId = org.id;
+  const { removed, emptied } = await takenOff(tx, orgId);
+  const departments = t.teams.filter((x) => x.orgId === orgId && !x.leadId);
+  const projects = (id: string) => t.projects.filter((p) => p.clientId === id && !p.archivedAt);
+  const could = t.clients.filter((c) => c.orgId === orgId && !c.archivedAt && !c.private && isOwnWork(t, c) && projects(c.id).length);
+  const everyones = (id: string) => projects(id).every((p) => {
     const on = t.assignments.filter((a) => a.projectId === p.id);
-    return !on.length || (on.some((a) => a.teamId) && t.teams.every((x) => x.orgId !== orgId || x.leadId || on.some((a) => a.teamId === x.id) || removed.has(`project:${p.id}/team:${x.id}`)));
+    if (!on.length) return !(staffed && departments.length) && !emptied.has(p.id);
+    return on.some((a) => a.teamId) && departments.every((x) => on.some((a) => a.teamId === x.id) || removed.has(`project:${p.id}/team:${x.id}`));
   });
-  for (const p of own) for (const who of everyone) {
+  let own = could.find((c) => c.id === (made ?? org.setup?.ownWork));
+  if (made || !org.setup?.ownWork) {
+    const sure = made ? could.filter((c) => c.id === made) : could.filter((c) => everyones(c.id));
+    if (sure.length !== 1) return;
+    own = sure[0]!;
+    await tx.update(s.orgs).set({ setup: sql`jsonb_set(${s.orgs.setup}, '{ownWork}', to_jsonb(${own.id}::text))` }).where(eq(s.orgs.id, orgId));
+  }
+  if (!own) return;
+  const people = t.members.filter((m) => m.orgId === orgId && m.status === "active" && !t.teamMembers.some((r) => r.memberId === m.id));
+  const everyone = [...departments.map((x) => ({ teamId: x.id })), ...people.map((m) => ({ memberId: m.id }))];
+  // A project the owner took everyone off stays empty, for whoever joins later too.
+  const kept = projects(own.id).filter((p) => !emptied.has(p.id) || t.assignments.some((a) => a.projectId === p.id));
+  for (const p of kept) for (const who of everyone) {
     const target = `project:${p.id}/${"teamId" in who ? `team:${who.teamId}` : `member:${who.memberId}`}`;
     if (removed.has(target) || t.assignments.some((a) => a.projectId === p.id && ("teamId" in who ? a.teamId === who.teamId : a.memberId === who.memberId))) continue;
     const [{ id }] = (await tx.insert(s.assignments).values({ orgId, projectId: p.id, ...who }).returning({ id: s.assignments.id })) as [{ id: string }];
@@ -312,12 +335,12 @@ async function openOwnWork(tx: Tx, t: Tables, access: Access) {
   }
 }
 
-/** The same once a list of people has been added after the firm's own work. */
+/** The same around an import: before it, so a firm's own work is known by what's there now, and after it for whoever joined. */
 export function openOwnWorkToAll(session: Session, db: Db = appDb()) {
   return asWriter(session, db, async (tx, t, access) => {
     requireOwner(access);
     await loadAssignments(tx, t, access.org.id);
-    await openOwnWork(tx, t, access);
+    await openOwnWork(tx, t, access, { staffed: true });
   }, "clients");
 }
 
@@ -334,7 +357,7 @@ function firstWorkDay({ policy, setup }: Org) {
   do day = addDays(day, 1); while (policy.workingDays.length && !policy.workingDays.includes(isoWeekday(day)));
   return day;
 }
-const NO_PROJECT = (names: string[]) => `${names.join(", ")} ${names.length === 1 ? "has" : "have"} no project for their timesheet.`;
+const NO_PROJECT = (names: string[]) => `${names.join(", ")} ${names.length === 1 ? "has" : "have"} no project.`;
 
 async function markDone(tx: Tx, access: Access, step: SetupStep) {
   if (access.org.setup?.done.includes(step)) return;
@@ -349,7 +372,7 @@ export function finishStep(session: Session, step: SetupStep, db: Db = appDb()) 
       await loadAssignments(tx, t, access.org.id);
       await openOwnWork(tx, t, access);
       const left = withoutProject(t, access.org.id, firstWorkDay(access.org));
-      if (left.length) throw new ValidationError({ form: NO_PROJECT(left.map((m) => m.name)) });
+      if (left.length) throw new ValidationError({ people: NO_PROJECT(left.map((m) => m.name)) });
     }
     await markDone(tx, access, step);
     // With nobody but the owner seeing anyone's hours, there's nothing to check about who sees whom.
@@ -425,9 +448,10 @@ export function markSetUp(db: Db, name: string, { apply = false, who = false } =
     const { id, done } = rows[0]!;
     const left = SETUP_STEPS.filter((x) => !done.includes(x));
     if (left.length) {
-      const { rows: idle } = await tx.execute<{ name: string }>(sql`select m.name from members m where m.org_id = ${id} and m.status = 'active' and not m.support and not exists (
+      const { rows: idle } = await tx.execute<{ name: string }>(sql`select m.name from members m join orgs o on o.id = m.org_id where m.org_id = ${id} and m.status = 'active' and not m.support and not exists (
         select 1 from assignments a join projects p on p.id = a.project_id join clients c on c.id = p.client_id
         where a.org_id = m.org_id and p.archived_at is null and c.archived_at is null and (a.ends_at is null or a.ends_at >= current_date)
+          and (a.starts_at is null or a.starts_at <= greatest(current_date, (o.setup->>'firstDay')::date))
           and (a.member_id = m.id or a.team_id in (select r.team_id from team_members r where r.member_id = m.id))) order by m.name`);
       if (idle.length) throw new ValidationError({ people: who ? NO_PROJECT(idle.map((m) => m.name)) : `${idle.length} ${idle.length === 1 ? "person has" : "people have"} no project to put hours on. Add --who to see who.` });
     }

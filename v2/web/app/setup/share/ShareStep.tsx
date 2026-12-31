@@ -62,7 +62,8 @@ export function ShareStep({ data, today, suggested, link }: { data: Setup; today
     }
     const r = await finish("share").catch(saveFailed);
     if (r.ok) setDone(true);
-    else setLeft(r.message);
+    else if ("field" in r && r.field === "people") setLeft(r.message);
+    else notify({ text: r.message, error: true });
   });
 
   if (done) return (

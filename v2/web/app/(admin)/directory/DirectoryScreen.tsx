@@ -28,7 +28,7 @@ export function DirectoryScreen({ data, sample, link = "", inviting = false }: {
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<string | null>();
   const [form, setForm] = useState<Form | null>(inviting && canManage ? "invite" : null);
-  const [added, setAdded] = useState<{ name: string; clients: boolean } | null>(null);
+  const [added, setAdded] = useState<string | null>(null);
   const details = useRef<HTMLElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const activeView = useRef<HTMLButtonElement>(null);
@@ -120,20 +120,18 @@ export function DirectoryScreen({ data, sample, link = "", inviting = false }: {
       }}>
         <PersonDetails key={person.id} person={person} data={data} onClose={() => setSelected(null)} />
       </aside>}
-      {form && <DirectoryDialog sample={sample} form={form} teams={data.teams} givesRoles={data.givesRoles} onClose={closeForm} onSaved={(name, id, role) => {
+      {form && <DirectoryDialog sample={sample} form={form} teams={data.teams} givesRoles={data.givesRoles} onClose={closeForm} onSaved={(name, id) => {
         closeForm();
         if (form !== "invite") return notify({ text: `Created ${name}.` });
         if (id) setSelected(id);
-        setAdded({ name, clients: role === "staff" || role === "approver" });
+        setAdded(name);
       }} />}
       {added && (
-        <Dialog title={`${first(added.name)} is in`} onClose={() => setAdded(null)} onSubmit={() => setAdded(null)}>
-          <p>Send {first(added.name)} this link. They sign in with their work email and download Daylens.</p>
+        <Dialog title={`Send ${first(added)} this link`} onClose={() => setAdded(null)} onSubmit={() => setAdded(null)}>
           <div className="directory-link">
             <b>{link.replace(/^https?:\/\//, "")}</b>
             <CopyButton text={link}>Copy link</CopyButton>
           </div>
-          <p className="muted">Everyone uses the same link.{added.clients && ` Next, choose ${first(added.name)}’s clients.`}</p>
           <div className="dialog-actions"><button type="submit" className="btn primary small">Done</button></div>
         </Dialog>
       )}
@@ -219,7 +217,7 @@ export function PersonDetails({ person, data, onClose }: { person: Person; data:
 }
 
 function DirectoryDialog({ form, teams, givesRoles, sample, onClose, onSaved }: {
-  sample: boolean; form: Form; teams: Directory["teams"]; givesRoles: boolean; onClose: () => void; onSaved: (name: string, id?: string, role?: GivenRole) => void;
+  sample: boolean; form: Form; teams: Directory["teams"]; givesRoles: boolean; onClose: () => void; onSaved: (name: string, id?: string) => void;
 }) {
   const invite = form === "invite";
   const nameInput = useRef<HTMLInputElement>(null);
@@ -237,13 +235,13 @@ function DirectoryDialog({ form, teams, givesRoles, sample, onClose, onSaved }: 
       const result = await save(invite
         ? { kind: "invite", name, email, role, teamId: teamId || null }
         : { kind: "createTeam", name });
-      if (result.ok) onSaved(name.trim(), result.id, role);
+      if (result.ok) onSaved(name.trim(), result.id);
       else setError(result.message);
     });
   };
   return (
     <Dialog title={invite ? "Invite people" : "Create team"} onClose={() => { if (!busy) onClose(); }} onSubmit={submit}>
-      {invite && <p>{sample ? "Sample directory only. No work account or invitation will be created." : "Next you’ll get the link to send them. Daylens sends no email itself."}</p>}
+      {invite && sample && <p>Sample directory only. No work account or invitation will be created.</p>}
       <Field label={invite ? "Name" : "Team name"}>
         <input ref={nameInput} className="field" required readOnly={busy} value={name} onChange={(e) => setName(e.target.value)} />
       </Field>

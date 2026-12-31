@@ -94,6 +94,14 @@ it("gives a client without a project one, and the firm's own work a place, once"
   expect(own).toMatchObject([{ name: `${after.firm}’s own work`, billable: false }]);
   const { rows } = await env.pool.query("select a.team_id from assignments a join projects p on p.id = a.project_id where p.client_id = $1", [own[0]!.id]);
   expect(rows.map((r) => r.team_id).sort()).toEqual(after.teams.map((t) => t.id).sort());
+
+  // Billed to someone after all, so the firm needs a new one, and that is the one everybody goes on.
+  await env.pool.query("update clients set billable = true where id = $1", [own[0]!.id]);
+  await finishStep(as(owner), "clients", env.db);
+  const next = (await read()).clients.filter((c) => c.own);
+  expect(next).toHaveLength(1);
+  const { rows: on } = await env.pool.query("select 1 from assignments a join projects p on p.id = a.project_id where p.client_id = $1", [next[0]!.id]);
+  expect(on.length).toBeGreaterThanOrEqual(after.teams.length);
 });
 
 it("puts teams on clients loaded without anyone, so staff get them on their computer and in My week", async () => {

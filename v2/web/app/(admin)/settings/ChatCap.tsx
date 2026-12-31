@@ -27,16 +27,15 @@ export function ChatCap({ firm, person, keyed }: { firm: number; person: number;
       }}>{firm ? "Change" : "Set limits"}</button>
       {open && (
         <Dialog title="Monthly limits for firm Chat" onClose={() => { if (!busy) setOpen(false); }} onSubmit={save}>
-          <p>{keyed ? "Firm Chat is paid for by your firm. It stops when a limit is reached and starts again next month." : "This server has no AI key yet, so firm Chat stays off until one is added. You can set the limits now."}</p>
+          <p>{keyed ? "Your firm pays for firm Chat." : "This server has no AI key yet."}</p>
           <div className="form-row">
             <Field label="Whole firm, US dollars a month">
-              <input className="field" type="number" inputMode="decimal" min={0} max={10000} step="0.01" placeholder="0" value={limits.firm} onChange={(e) => setLimits({ ...limits, firm: e.target.value })} />
+              <input className="field" type="number" inputMode="decimal" min={0} max={10000} step="0.01" placeholder="Off" value={limits.firm} onChange={(e) => setLimits({ ...limits, firm: e.target.value })} />
             </Field>
             <Field label="Each person, US dollars a month">
-              <input className="field" type="number" inputMode="decimal" min={0} max={10000} step="0.01" placeholder="0" value={limits.person} onChange={(e) => setLimits({ ...limits, person: e.target.value })} />
+              <input className="field" type="number" inputMode="decimal" min={0} max={10000} step="0.01" placeholder="Off" value={limits.person} onChange={(e) => setLimits({ ...limits, person: e.target.value })} />
             </Field>
           </div>
-          <p className="muted">0 for either turns firm Chat off.</p>
           {error && <p role="alert" className="form-error">{error}</p>}
           <div className="dialog-actions">
             <button type="button" className="btn quiet small" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
