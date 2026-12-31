@@ -9,7 +9,7 @@ import { ROLES } from "@/lib/domain/roles";
 import { serverFailure } from "@/lib/serverFailures";
 import { requireSession } from "@/lib/session";
 
-export type Result = { ok: true; id?: string } | { ok: false; message: string };
+export type Result = { ok: true; id?: string } | { ok: false; message: string; field?: string };
 
 const str = (x: unknown) => (typeof x === "string" ? x : "");
 const strs = (x: unknown) => (Array.isArray(x) ? x.map(str).filter(Boolean) : []);
@@ -25,7 +25,7 @@ async function run(write: (session: Session) => Promise<string | void>): Promise
     const id = await write(session);
     return { ok: true, id: id ?? undefined };
   } catch (e) {
-    if (e instanceof ValidationError) return { ok: false, message: e.message };
+    if (e instanceof ValidationError) return { ok: false, message: e.message, field: Object.keys(e.fields)[0] };
     if (e instanceof AccessError) return { ok: false, message: `${e.message}.` };
     serverFailure("SetupWrite");
     return { ok: false, message: "We couldn’t save that. Check your connection and try again." };

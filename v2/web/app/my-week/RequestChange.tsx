@@ -42,22 +42,19 @@ export function RequestChange({ week, memberId }: { week: MyWeek; memberId: stri
 export function ClaudeRequests({ origin, connected, memberId }: { origin: string; connected: boolean; memberId: string }) {
   const [busy, start] = useTransition();
   const [error, setError] = useState(false);
-  const url = origin + "/mcp";
-  const add = addToClaude(origin);
   return (
-    <details className="week-claude">
-      <summary>{connected ? "Claude is connected" : "Connect Claude"}</summary>
-      <p>Claude sees what you can see in Daylens, and can ask your reviewer to send a week back. It can’t change or approve hours.</p>
+    <div className="week-claude settings-row">
+      <div className="settings-row-text">
+        <span className="settings-row-label">Claude</span>
+        <span className="settings-row-detail">{connected ? "Connected" : "Not connected"}</span>
+        {error && <span role="alert">Couldn’t disconnect Claude. Try again.</span>}
+      </div>
       {connected ? (
-        <button className="btn secondary small" disabled={busy} onClick={() => start(async () => {
+        <button type="button" className="btn secondary small" disabled={busy} aria-busy={busy} onClick={() => start(async () => {
           setError(false);
           try { await disconnectRequests(memberId); } catch { setError(true); }
-        })}>{busy ? "Disconnecting…" : "Disconnect"}</button>
-      ) : <>
-        <p>Add <code>{url}</code> in Claude.</p>
-        <a className="btn secondary small" href={add} target="_blank" rel="noreferrer">Connect Claude</a>
-      </>}
-      {error && <p role="alert">Couldn’t disconnect Claude. Try again.</p>}
-    </details>
+        })}>Disconnect</button>
+      ) : <a className="btn secondary small" href={addToClaude(origin)} target="_blank" rel="noreferrer">Connect</a>}
+    </div>
   );
 }

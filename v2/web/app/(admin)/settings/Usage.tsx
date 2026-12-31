@@ -26,7 +26,7 @@ export async function Usage({ date }: { date?: string }) {
         <Stat label="AI cost" value={usd(data.cost / 1e6)} />
       </div>
       <h2 className="settings-heading">Firm Chat</h2>
-      <p className="settings-lead">{state} What people pay for their own Claude or ChatGPT isn’t counted here.</p>
+      <p className="settings-lead">{state}</p>
       <div className="settings-card">
         <div className="settings-row">
           <div className="settings-row-text">

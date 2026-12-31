@@ -115,10 +115,11 @@ export async function setUpFirm(file: FirmFile, db: Db, { apply = false } = {}):
   // A client the firm has gets the projects it never had, for the departments it's under now, or for nobody yet, whatever the file says.
   // It turns private only when the file says so, and while nobody could have been working on it.
   const { rows: had } = await db.execute<{ client: string; name: string }>(sql`select client_id as client, name from projects where org_id = (select org_id from members where id = ${memberId})`);
-  const grown = wanted.clients.flatMap((c) => {
+  const grown = wanted.clients.flatMap((c, i) => {
     const there = now.clients.find((x) => same(x.name, c.name.trim()));
     const projects = there ? (c.projects ?? []).filter((p) => !had.some((x) => x.client === there.id && same(x.name, p.trim()))) : [];
-    return there && projects.length ? [{ name: there.name, code: there.code, billable: c.billable ?? there.billable, private: !!c.private && !there.projects.length, teamIds: [], projects, nobody: !!c.private || (!there.teamIds.length && !there.own) }] : [];
+    if (projects.length && c.private && !there!.private && there!.projects.length) throw new ValidationError({ [`clients[${i}].private`]: "The firm has this client, and it isn’t private." });
+    return there && projects.length ? [{ name: there.name, code: there.code, billable: c.billable ?? there.billable, private: !!c.private && !there.projects.length, teamIds: [], projects, added: c.private || !there.teamIds.length ? "nobody" as const : "departments" as const }] : [];
   });
   const people = wanted.people.filter((p) => ![...now.emails, ...now.deactivatedEmails].includes(p.email.trim().toLowerCase()));
   const added: FirmCounts = { departments: departments.length, clients: clients.length, people: people.length, ...(grown.length && { projects: grown.reduce((n, c) => n + c.projects.length, 0) }) };
@@ -155,7 +156,8 @@ export async function setUpFirm(file: FirmFile, db: Db, { apply = false } = {}):
     });
   }
   if (hasLinks) Object.assign(added, await connectFirm(db, memberId, links, true));
-  await openOwnWorkToAll(session, db);
+  const own = wanted.clients.find((c) => c.billable === false && !c.private && !c.departments?.length)?.name.trim() ?? null;
+  await openOwnWorkToAll(session, own, clients.some((c) => c.name.trim() === own), db);
   if (file.chat) {
     const { rows: [org] } = await db.execute<{ id: string }>(sql`select org_id as id from members where id = ${memberId}`);
     const [cap] = await db.select().from(chatCaps).where(eq(chatCaps.orgId, org!.id));
