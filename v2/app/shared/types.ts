@@ -163,6 +163,8 @@ export interface ShellState {
   browser_host_error: string | null
   // A Wayland session on GNOME or KDE, whose add-on can show Daylens the window in front, and whether it is installed.
   wayland_addon: { desktop: 'gnome' | 'kde'; on: boolean } | null
+  // Nothing recorded can be written, most often because the disk is full.
+  not_saving?: boolean
   bench: boolean
   // Both personal Daylens and Daylens Enterprise are on this computer.
   connecting?: boolean

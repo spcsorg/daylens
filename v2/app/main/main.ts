@@ -339,6 +339,7 @@ function shellState(): ShellState {
     capture_error: capture.error,
     browser_host_error: browserHostError,
     wayland_addon: waylandAddon(),
+    ...(capture.notSaving && { not_saving: true }),
     bench: BENCH,
     other_app: !!handOver.other(),
     review_history: !!handOver.review() && started && (!work || verified),

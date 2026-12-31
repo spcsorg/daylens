@@ -75,6 +75,19 @@ test('a recorder that can’t start again says so, and the next restart starts i
   await capture.stop()
 })
 
+test('a record that can’t be written is known, until it can be again', async () => {
+  const capture = recording()
+  let told = 0
+  capture.on('state', () => told++)
+  const health = (failingSinceWallMs: number | null) => world.child!.stdout.write(JSON.stringify({ op: 'capture_health', store: { failingSinceWallMs } }) + '\n')
+  for (const [since, says, times] of [[null, false, 0], [5, true, 1], [5, true, 1], [null, false, 2]] as const) {
+    health(since)
+    await wait(5)
+    assert.deepEqual([capture.notSaving, told], [says, times])
+  }
+  await capture.stop()
+})
+
 test('a recorder stopped to start again hasn’t failed, and one that stops by itself has', async () => {
   const capture = recording()
   let failed = 0

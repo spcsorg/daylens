@@ -41,6 +41,8 @@ export class Capture extends EventEmitter {
   state: 'starting' | 'running' | 'stopped' | 'failed' = 'stopped'
   error: string | null = null
   helper: HelperStatus = { running: false, accessibility: null, titles: null, windows: null }
+  // Set while nothing can be written, most often for want of space. What is recorded meanwhile waits, then is lost.
+  notSaving = false
   private child: UtilityProcess | null = null
   private init: UtilityProcess | null = null
   private readonly o: CaptureOptions
@@ -144,13 +146,17 @@ export class Capture extends EventEmitter {
     } else if (msg.op === 'activity') {
       this.emit('activity')
     } else if (msg.op === 'capture_health') {
-      this.emit('health', msg.store)
+      const failing = (msg.store as { failingSinceWallMs?: number | null } | undefined)?.failingSinceWallMs != null
+      if (failing === this.notSaving) return
+      this.notSaving = failing
+      this.emit('state')
     }
   }
 
   private onExit(child: UtilityProcess, code: number): void {
     if (this.child !== child) return
     this.child = null
+    this.notSaving = false
     this.helper = { running: false, accessibility: null, titles: null, windows: null }
     for (const [id, p] of this.pending) {
       clearTimeout(p.timer)
