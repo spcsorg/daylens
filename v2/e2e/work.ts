@@ -10,9 +10,19 @@ import { member } from './member.ts'
 
 export { member }
 
-export const attach = async (d: Daylens, name: string) => test.info().attach(name, {
-  body: await d.window.screenshot({ path: test.info().outputPath(name + '.png'), animations: 'disabled', scale: 'css' }), contentType: 'image/png',
-})
+export async function attach(d: Daylens, name: string) {
+  const theme = /-(light|dark)$/.exec(name)?.[1]
+  // The OS change can reach the renderer after Playwright has already disabled animations for the screenshot.
+  if (theme) {
+    await d.window.waitForFunction(expected => {
+      if (document.documentElement.dataset.theme !== expected) return false
+      return !document.getAnimations().some(a => a instanceof CSSTransition && a.transitionProperty.endsWith('color') && (a.pending || a.playState === 'running'))
+    }, theme, { timeout: 5000 })
+  }
+  await test.info().attach(name, {
+    body: await d.window.screenshot({ path: test.info().outputPath(name + '.png'), animations: 'disabled', scale: 'css' }), contentType: 'image/png',
+  })
+}
 
 // Keep the real account, IPC and vault paths. Stub the network, browser and OS keyring.
 export async function fakeServices(d: Daylens, offline = false, person: typeof member & Pick<SyncConfig, 'appRules'> = member) {
