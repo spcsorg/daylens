@@ -217,9 +217,9 @@ function Hours({ review }: { review: Review }) {
               {r.descriptions.length > 0 && <small>{r.descriptions.join(' · ')}</small>}
             </th>
             {r.hours.map((h, i) => (
-              <td key={i}>{cell(h)}</td>
+              <td key={i} data-day={shortDay(review.days[i]!)}>{cell(h)}</td>
             ))}
-            <td>{cell(r.total)}</td>
+            <td data-day="Total">{cell(r.total)}</td>
           </tr>
         ))}
       </tbody>
@@ -227,16 +227,16 @@ function Hours({ review }: { review: Review }) {
         <tr>
           <th scope="row">Total</th>
           {review.claimed.map((h, i) => (
-            <td key={i}>{cell(h)}</td>
+            <td key={i} data-day={shortDay(review.days[i]!)}>{cell(h)}</td>
           ))}
-          <td>{cell(sum(review.claimed))}</td>
+          <td data-day="Total">{cell(sum(review.claimed))}</td>
         </tr>
         <tr className="firm-recorded">
           <th scope="row">Recorded</th>
           {tracked.map((seconds, i) => (
-            <td key={i}>{recorded(seconds)}</td>
+            <td key={i} data-day={shortDay(review.days[i]!)}>{recorded(seconds)}</td>
           ))}
-          <td>{recorded(sum(tracked))}</td>
+          <td data-day="Total">{recorded(sum(tracked))}</td>
         </tr>
       </tfoot>
     </table>

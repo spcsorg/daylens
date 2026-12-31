@@ -254,15 +254,9 @@
     display: block;
   }
 
-  /* A week with its weekend can still need more room than a small window has. */
-  .firm-table {
-    overflow-x: auto;
-  }
-
   .firm-table tr {
     display: grid;
-    grid-template-columns: repeat(var(--cells), minmax(48px, 1fr));
-    min-width: max-content;
+    grid-template-columns: repeat(var(--cells), minmax(0, 1fr));
     padding: var(--space-8) 0;
     border-bottom: 1px solid var(--line);
   }
@@ -285,6 +279,38 @@
 
   .firm-table thead th:empty {
     display: none;
+  }
+}
+
+/* Too narrow for a column a day: each day that has time carries its own name, and they run on to the next line. */
+@container (max-width: 440px) {
+  .firm-table thead {
+    display: none;
+  }
+
+  .firm-table tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-4) var(--space-16);
+  }
+
+  .firm-table th[scope='row'] {
+    width: 100%;
+  }
+
+  .firm-table td:empty {
+    display: none;
+  }
+
+  .firm-table td {
+    text-align: left;
+  }
+
+  .firm-table td::before {
+    content: attr(data-day);
+    display: block;
+    font: var(--caption);
+    color: var(--text-3);
   }
 }
 
