@@ -278,7 +278,7 @@ test('an update downloads by itself and is in place after Quit, or at once from 
     if (!existsSync(file)) return void r.writeHead(404).end()
     if (name === next && interrupt) {
       r.writeHead(200, { 'content-length': statSync(file).size, connection: 'close' })
-      createReadStream(file, { end: 32767 }).pipe(r).on('finish', () => { interrupted = true })
+      createReadStream(file, { end: 8 * 1024 * 1024 - 1 }).pipe(r).on('finish', () => { interrupted = true })
       return
     }
     const size = statSync(file).size
