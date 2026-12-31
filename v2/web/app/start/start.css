@@ -29,6 +29,6 @@
 .start-mark { justify-self: start; align-self: center; padding: 3px 6px; border-radius: 4px; outline: 1.5px solid #ffd84d; }
 .start-run { justify-self: end; }
 
-.dialog:has(> .start-list) { width: 660px; margin-block: min(5dvh, 40px); }
+.dialog:has(> .start-list) { width: 660px; margin-block: min(4dvh, 32px); gap: 14px; }
 .start-list h3 { font: var(--ent-body-strong); margin-bottom: 4px; }
 .start-list ul { margin: 0; padding-left: 18px; color: var(--ent-ink-2, inherit); }

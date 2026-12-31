@@ -79,7 +79,7 @@ export function Download({ name, firm, email, ask, platform }: { platform: WorkP
           <p className="muted">{FIRM_FOLDERS}</p>
           <p className="muted">{FIRM_WHEN}</p>
           <p className="muted">{FIRM_CHAT}</p>
-          <div className="dialog-actions"><button type="submit" className="btn primary">Done</button></div>
+          <div className="wl-actions"><button type="submit" className="btn primary">Done</button></div>
         </Dialog>
       )}
     </div>

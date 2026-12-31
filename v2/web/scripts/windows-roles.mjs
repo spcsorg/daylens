@@ -77,6 +77,8 @@ try {
         await capture("start-privacy");
         const close = dialog.getByRole("button", { name: "Done" });
         await close.scrollIntoViewIfNeeded();
+        const target = await close.boundingBox();
+        assert(target && target.height >= 44 && target.width >= 72, "Done needs the full welcome button");
         await capture("start-sharing");
         await close.click();
         await dialog.waitFor({ state: "hidden" });
