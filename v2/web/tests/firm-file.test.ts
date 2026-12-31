@@ -58,7 +58,7 @@ it("names every fault by its place in the file, never by what it says", () => {
 });
 
 it("sets up a whole firm once, says what it would do first, and finishes a run that stopped halfway", async () => {
-  expect(await setUpFirm(file, env.db)).toEqual({ applied: false, created: false, added: { departments: 2, clients: 2, people: 4 } });
+  expect(await setUpFirm(file, env.db)).toEqual({ applied: false, created: false, added: { departments: 2, clients: 2, people: 4 }, withoutProject: ["Solange Mutesi", "Sonia Uwase"] });
   expect(await firm()).toEqual([]);
   expect(users.createUser).not.toHaveBeenCalled();
 
@@ -69,8 +69,8 @@ it("sets up a whole firm once, says what it would do first, and finishes a run t
   });
   await expect(setUpFirm(file, env.db, { apply: true })).rejects.toThrow();
   users.createUser.mockImplementation(make);
-  expect(await setUpFirm(file, env.db, { apply: true })).toEqual({ applied: true, created: false, added: { departments: 0, clients: 0, people: 2 } });
-  expect(await setUpFirm(file, env.db, { apply: true })).toEqual({ applied: true, created: false, added: { departments: 0, clients: 0, people: 0 } });
+  expect(await setUpFirm(file, env.db, { apply: true })).toEqual({ applied: true, created: false, added: { departments: 0, clients: 0, people: 2 }, withoutProject: expect.arrayContaining(["Solange Mutesi", "Sonia Uwase"]) });
+  expect(await setUpFirm(file, env.db, { apply: true })).toEqual({ applied: true, created: false, added: { departments: 0, clients: 0, people: 0 }, withoutProject: expect.arrayContaining(["Solange Mutesi", "Sonia Uwase"]) });
 
   const [{ id }] = await firm();
   const { rows: [owner] } = await env.pool.query("select id from members where org_id = $1 and role = 'owner'", [id]);
@@ -212,4 +212,33 @@ it("gives everyone somewhere to put hours, in a department or not, and refuses t
   const { rows: [on] } = await env.pool.query("select a.id from assignments a join members m on m.id = a.member_id where m.email = 'sonia@nyungwe.example'");
   await unassign(session, on.id, env.db);
   expect((await setUpFirm(whole, env.db, { apply: true })).withoutProject).toEqual(["Sonia Uwase"]);
+});
+
+it("adds projects to clients the firm already has, private only while nobody could be on them, and brings nothing back", async () => {
+  const kivu: FirmFile = {
+    name: "Kivu Partners", domains: ["kivu.example"], timeZone: "Africa/Kigali", owner: { name: "Aline Keza", email: "aline@kivu.example" }, departments: ["Audit"],
+    clients: [{ name: "Kivu Partners", billable: false, projects: ["Internal"] }, { name: "Rubavu Press", departments: ["Audit"] }],
+    people: [{ name: "Jean Mugisha", email: "jean@kivu.example", department: "Audit" }, { name: "Grace Uwera", email: "grace@kivu.example", department: "Audit" }],
+  };
+  await setUpFirm(kivu, env.db, { apply: true });
+  const [{ id: org }] = (await env.pool.query("select id from orgs where name = 'Kivu Partners'")).rows;
+  // As on a site where a list of clients was loaded with no projects at all.
+  await env.pool.query("insert into clients (id, org_id, name, code, aliases, domains, billable) values (gen_random_uuid(), $1, 'Nyungwe Lodge', 'NYU', '{}', '{}', true)", [org]);
+  const more: FirmFile = {
+    ...kivu,
+    clients: [...kivu.clients!, { name: "nyungwe lodge", private: true, projects: ["Audit 2031", "Tax return"] }].map((c) => c.name === "Rubavu Press" ? { ...c, private: true, departments: [], projects: ["Payroll"] } : c),
+    projectAssignments: [{ client: "Nyungwe Lodge", project: "Audit 2031", assignedPeople: ["jean@kivu.example"] }],
+  };
+  expect((await setUpFirm(more, env.db)).added).toEqual({ departments: 0, clients: 0, people: 0, projects: 3, reportingLines: 0, assignments: 1 });
+  expect((await setUpFirm(more, env.db, { apply: true })).added).toEqual({ departments: 0, clients: 0, people: 0, projects: 3, reportingLines: 0, assignments: 1 });
+  const { rows: clients } = await env.pool.query("select name, private from clients where org_id = $1 order by name", [org]);
+  expect(clients).toEqual([{ name: "Kivu Partners", private: false }, { name: "Nyungwe Lodge", private: true }, { name: "Rubavu Press", private: false }]);
+  const sees = async (email: string) => {
+    const { rows: [m] } = await env.pool.query("select id from members where email = $1", [email]);
+    return (await getMyWeek({ memberId: m.id }, "2031-01-06", env.db)).projects.map((p) => p.name).sort();
+  };
+  expect(await sees("jean@kivu.example")).toEqual(["Audit 2031", "Client work", "Internal", "Payroll"]);
+  expect(await sees("grace@kivu.example")).toEqual(["Client work", "Internal", "Payroll"]);
+  await env.pool.query("update projects set archived_at = now() where org_id = $1 and name = 'Tax return'", [org]);
+  expect((await setUpFirm(more, env.db, { apply: true })).added).toEqual({ departments: 0, clients: 0, people: 0, reportingLines: 0, assignments: 0 });
 });
