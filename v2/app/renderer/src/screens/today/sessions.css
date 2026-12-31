@@ -191,8 +191,25 @@
 }
 
 .session-when {
+  flex: none;
   font: var(--body);
   color: var(--text-2);
+}
+
+.session-client {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  margin-left: var(--space-4);
+  font: var(--body);
+  color: var(--text);
+}
+
+.session-client > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .session-places {

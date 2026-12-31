@@ -140,20 +140,26 @@ export class ReaderSync {
 
   /** What the firm gets of the time between two moments. */
   share(startMs: number, endMs: number): FirmShare | null {
+    return this.shares([{ startMs, endMs }])?.[0] ?? null
+  }
+
+  /** The same for several stretches of one day, which is read once for all of them. */
+  shares(spans: Interval[]): FirmShare[] | null {
     const config = this.queue.config()
     if (!config) return null
-    const date = dateOf(startMs)
-    const inside = (blocks: DayBlock[]) => blocks.filter((b) => b.clientId && b.startMs < endMs && b.endMs > startMs)
-    const matched = inside(this.blocks(date, config, []))
-    const kept = this.kept(date).some((k) => k.startMs < endMs && k.until > startMs)
-    // Time that matches no client here any more can still be with the firm, and be kept private.
-    if (!matched.length) return { state: kept ? 'private' : this.queue.held({ startMs, endMs }).length ? 'firm' : 'here', clients: [], waits: false }
-    const ids = [...new Set(matched.map((b) => b.clientId))]
-    return {
-      state: 'firm',
-      clients: config.clients.filter((c) => ids.includes(c.id)).map((c) => c.name),
-      waits: !inside(this.blocks(date, config, [], this.waiting(date, config.timeZone))).length,
-    }
+    if (!spans.length) return []
+    const date = dateOf(spans[0]!.startMs)
+    const all = this.blocks(date, config, [])
+    const now = this.blocks(date, config, [], this.waiting(date, config.timeZone))
+    const kept = this.kept(date)
+    return spans.map(({ startMs, endMs }) => {
+      const inside = (blocks: DayBlock[]) => blocks.filter((b) => b.clientId && b.startMs < endMs && b.endMs > startMs)
+      const matched = inside(all)
+      // Time that matches no client here any more can still be with the firm, and be kept private.
+      if (!matched.length) return { state: kept.some((k) => k.startMs < endMs && k.until > startMs) ? 'private' : this.queue.held({ startMs, endMs }).length ? 'firm' : 'here', clients: [], waits: false }
+      const ids = [...new Set(matched.map((b) => b.clientId))]
+      return { state: 'firm', clients: config.clients.filter((c) => ids.includes(c.id)).map((c) => c.name), waits: !inside(now).length }
+    })
   }
 
   /** Keeps a stretch private, taking back what the firm already had of it, or lets the firm have it. */

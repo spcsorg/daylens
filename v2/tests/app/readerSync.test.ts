@@ -238,6 +238,8 @@ test('only time matched to a client leaves, web work waits a day, and a private 
   assert.deepEqual(sync.days(day), [{ date: day, here_ms: 30 * MIN, waits_ms: 15 * MIN }])
   assert.deepEqual(sync.share(nine + 20 * MIN, nine + 50 * MIN), { state: 'here', clients: [], waits: false })
   assert.deepEqual(sync.share(nine + 70 * MIN, nine + 85 * MIN), { state: 'firm', clients: ['Pine Works'], waits: true })
+  assert.deepEqual(sync.shares([[0, 20], [20, 50], [70, 85]].map(([a, b]) => ({ startMs: nine + a! * MIN, endMs: nine + b! * MIN })))!.map((x) => [x.state, x.clients, x.waits]),
+    [['firm', ['Pine Works'], false], ['here', [], false], ['firm', ['Pine Works'], true]], 'a day’s sessions, each with its own client')
 
   sync.release(day)
   assert.deepEqual(await send(), [[70, 85, 'Chrome', 'Moved my own savings.']])

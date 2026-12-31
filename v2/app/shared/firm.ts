@@ -194,11 +194,13 @@ export interface FirmShare {
 }
 
 // Answered on this computer, from the clients the firm last sent. Null before it has sent any.
-export type FirmQuery = { q: 'firm_days'; start: string } | { q: 'firm_share'; start_ms: number; end_ms: number } | { q: 'firm_keep'; start_ms: number; end_ms: number; on: boolean } | { q: 'firm_release'; date: string }
+export type FirmQuery = { q: 'firm_days'; start: string } | { q: 'firm_share'; start_ms: number; end_ms: number } | { q: 'firm_shares'; spans: { start_ms: number; end_ms: number }[] } | { q: 'firm_keep'; start_ms: number; end_ms: number; on: boolean } | { q: 'firm_release'; date: string }
 
 export interface FirmResults {
   firm_days: FirmDay[] | null
   firm_share: FirmShare | null
+  // One for each span asked about, all of one day.
+  firm_shares: (FirmShare & { start_ms: number })[] | null
   firm_keep: null
   firm_release: null
 }

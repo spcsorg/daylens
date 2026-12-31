@@ -1,15 +1,27 @@
 // A day: its length, a ribbon of when each session ran, and the sessions.
-import { memo, useCallback, useLayoutEffect, useRef, type CSSProperties } from 'react'
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react'
+import type { FirmShare } from '../../../../shared/firm.ts'
 import type { DaySessions, SessionView } from '../../../../shared/sessions.ts'
 import { emptyDayText, identity } from './calendarTime.ts'
 import { useSessionGesture, useTargets } from './SessionGesture.tsx'
+import { useQuery } from '../../lib/api.ts'
 import { duration, longDay, parseKey } from '../../lib/format.ts'
+import { Icon } from '../../ui/Icon.tsx'
 import { Clamp } from '../../ui/Clamp.tsx'
 import { hourName, hourOf, hoursShown } from './hoursShown.ts'
 import { sessionAt } from './sessionAt.ts'
 import { PlaceIcon, SessionCard, when } from './SessionCard.tsx'
 import type { TodayNav } from './Today.tsx'
 import type { ReactNode } from 'react'
+
+const ENTERPRISE = import.meta.env.VITE_DAYLENS_ENTERPRISE === '1'
+
+/** Who a session's time is for at the firm, as its row says it. Time that matches no client says nothing. */
+function clientsOf({ state, clients }: FirmShare): string | null {
+  if (state === 'private') return 'Private'
+  const [a, b, ...more] = clients
+  return !a ? null : !b ? a : more.length ? `${a}, ${b} and ${more.length} more` : `${a} and ${b}`
+}
 
 export function SessionDay({ day, nav, setNav, onAsk, onMark, notice }: { day: DaySessions; nav: TodayNav; setNav: (n: TodayNav) => void; onAsk?: (question: string) => void; onMark: (name: string) => void; notice: ReactNode }) {
   const list = useRef<HTMLDivElement>(null)
@@ -25,6 +37,9 @@ export function SessionDay({ day, nav, setNav, onAsk, onMark, notice }: { day: D
   }, [openId, nav.jump])
   const close = useCallback(() => setNav({ ...nav, openHour: null }), [nav, setNav])
   const targets = useTargets(day.sessions)
+  const spans = useMemo(() => day.sessions.map(({ recorded, start_ms, end_ms }) => ({ start_ms: recorded?.start_ms ?? start_ms, end_ms: recorded?.end_ms ?? end_ms })), [day.sessions])
+  const { data: shares } = useQuery(ENTERPRISE && spans.length ? { q: 'firm_shares', spans } : null, { live: day.date === day.today })
+  const shared = new Map(shares?.map((x) => [x.start_ms, x]))
   const toggle = useCallback((s: SessionView) => setNav({ date: day.date, scope: 'day', openHour: identity(s) }), [day.date, setNav])
   return (
     <div className="scroll">
@@ -35,9 +50,10 @@ export function SessionDay({ day, nav, setNav, onAsk, onMark, notice }: { day: D
         </header>
         {notice}
         <Ribbon day={day} onOpen={toggle} />
-        {day.sessions.map((s) => (
-          <SessionRow key={identity(s)} s={s} all={targets} onOpen={toggle} />
-        ))}
+        {day.sessions.map((s, i) => {
+          const share = shared.get(spans[i]!.start_ms)
+          return <SessionRow key={identity(s)} s={s} all={targets} client={share ? clientsOf(share) : null} kept={share?.state === 'private'} onOpen={toggle} />
+        })}
         {day.sessions.length === 0 && <p className="session-none">{emptyDayText(day)}</p>}
       </div>
       {open && <SessionCard key={nav.openHour} s={open} from={from} onClose={close} onAsk={onAsk} onMark={onMark} />}
@@ -46,7 +62,7 @@ export function SessionDay({ day, nav, setNav, onAsk, onMark, notice }: { day: D
 }
 
 /** Drawing a row measures its words, so one that says the same is left alone. */
-const SessionRow = memo(function SessionRow({ s, all, onOpen }: { s: SessionView; all: SessionView[]; onOpen: (s: SessionView) => void }) {
+const SessionRow = memo(function SessionRow({ s, all, client, kept, onOpen }: { s: SessionView; all: SessionView[]; client: string | null; kept: boolean; onOpen: (s: SessionView) => void }) {
   const gesture = useSessionGesture(s, all)
   return (
     <button type="button" className="session" {...gesture.props} data-title={s.title} data-current={s.current || undefined} data-untimed={s.ms === null || undefined} data-project={s.work[0]?.color ?? 0} onClick={() => onOpen(s)}>
@@ -64,7 +80,9 @@ const SessionRow = memo(function SessionRow({ s, all, onOpen }: { s: SessionView
           ))}
         </span>
         <span className="session-line">
-          <span className="session-when grow">{when(s)}</span>
+          <span className="session-when">{when(s)}</span>
+          {client && <span className="session-client"><Icon name={kept ? 'lock' : 'clients'} size={14} /><span>{client}</span></span>}
+          <span className="grow" />
           {s.places.length > 1 && (
             <span className="session-places">
               {s.places.slice(1).map((p) => (
