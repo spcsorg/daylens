@@ -1,0 +1,178 @@
+# Real mouse and keyboard on a hosted Windows desktop. Finds things by UI Automation, then by reading the screen.
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Hosted runner only' }
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes, System.Runtime.WindowsRuntime
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+public class Pane { public IntPtr Handle; public string Title; public string Class; public int Pid; public string Process; public int X, Y, Width, Height; }
+public static class Hand {
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
+  delegate bool Each(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l);
+  [StructLayout(LayoutKind.Sequential)] struct Rect { public int left, top, right, bottom; }
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Rect rect);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int size);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
+  public static void Move(int x, int y) { SetCursorPos(x, y); mouse_event(1, 1, 0, 0, UIntPtr.Zero); mouse_event(1, -1, 0, 0, UIntPtr.Zero); }
+  public static void Click(int x, int y) {
+    Move(x, y); System.Threading.Thread.Sleep(350);
+    mouse_event(2, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(80); mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+  }
+  public static void RightClick(int x, int y) {
+    Move(x, y); System.Threading.Thread.Sleep(350);
+    mouse_event(8, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(80); mouse_event(16, 0, 0, 0, UIntPtr.Zero);
+  }
+  public static List<Pane> Windows() {
+    var found = new List<Pane>();
+    EnumWindows((h, l) => {
+      int cloaked = 0; DwmGetWindowAttribute(h, 14, out cloaked, 4);
+      Rect r;
+      if (!IsWindowVisible(h) || IsIconic(h) || cloaked != 0 || !GetWindowRect(h, out r) || r.right - r.left < 20 || r.bottom - r.top < 20) return true;
+      uint pid; GetWindowThreadProcessId(h, out pid);
+      var title = new StringBuilder(256); GetWindowTextW(h, title, 256);
+      var cls = new StringBuilder(256); GetClassNameW(h, cls, 256);
+      string name = ""; try { name = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch {}
+      found.Add(new Pane { Handle = h, Title = title.ToString(), Class = cls.ToString(), Pid = (int)pid, Process = name, X = r.left, Y = r.top, Width = r.right - r.left, Height = r.bottom - r.top });
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
+}
+'@
+[void][Hand]::SetProcessDPIAware()
+$out = Join-Path $env:GITHUB_WORKSPACE 'hosted'
+[void](New-Item -ItemType Directory -Force $out)
+$script:step = 0
+function Note($value) {
+  $line = "$([DateTime]::UtcNow.ToString('HH:mm:ss')) $value"
+  Write-Host $line
+  Add-Content -Encoding utf8 "$out\observations.txt" $line
+}
+function Area($pane) {
+  $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  if (!$pane) { return $screen }
+  return [System.Drawing.Rectangle]::Intersect($screen, [System.Drawing.Rectangle]::new($pane.X, $pane.Y, $pane.Width, $pane.Height))
+}
+function Grab($r) {
+  $bitmap = [System.Drawing.Bitmap]::new($r.Width, $r.Height)
+  $g = [System.Drawing.Graphics]::FromImage($bitmap)
+  try { $g.CopyFromScreen($r.Location, [System.Drawing.Point]::Empty, $r.Size) } finally { $g.Dispose() }
+  return $bitmap
+}
+function Shot($label, $pane) {
+  Start-Sleep -Milliseconds 500
+  $r = Area $pane
+  if ($r.IsEmpty) { return }
+  $script:step++
+  $file = '{0:d2}-{1}' -f $script:step, $label
+  $bitmap = Grab $r
+  try { $bitmap.Save("$out\$file.png", [System.Drawing.Imaging.ImageFormat]::Png) } finally { $bitmap.Dispose() }
+  Note "picture $file"
+}
+# Front to back.
+function Panes($process) { @([Hand]::Windows() | Where-Object { !$process -or $_.Process -match $process }) }
+function NoteWindows { foreach ($p in Panes) { Note "window [$($p.Process)] '$($p.Title)' $($p.Class) $($p.X),$($p.Y) $($p.Width)x$($p.Height)" } }
+
+$null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
+$null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Foundation, ContentType = WindowsRuntime]
+$null = [Windows.Graphics.Imaging.SoftwareBitmap, Windows.Foundation, ContentType = WindowsRuntime]
+$null = [Windows.Storage.StorageFile, Windows.Foundation, ContentType = WindowsRuntime]
+$null = [Windows.Storage.Streams.IRandomAccessStream, Windows.Foundation, ContentType = WindowsRuntime]
+$asTask = @([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+function Await($operation, $type) {
+  $task = $asTask.MakeGenericMethod($type).Invoke($null, @($operation))
+  if (!$task.Wait(20000)) { throw 'Reading the screen took too long' }
+  return $task.Result
+}
+$ocr = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+# Lines of text on the screen, with where each word is.
+function ReadScreen($pane) {
+  $r = Area $pane
+  if (!$ocr -or $r.IsEmpty) { return }
+  $small = Grab $r
+  $big = [System.Drawing.Bitmap]::new($small, $r.Width * 2, $r.Height * 2)
+  $temp = Join-Path $env:RUNNER_TEMP 'read.png'
+  try { $big.Save($temp, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $small.Dispose(); $big.Dispose() }
+  $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($temp)) ([Windows.Storage.StorageFile])
+  $stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+  try {
+    $decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+    $image = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+    $read = Await ($ocr.RecognizeAsync($image)) ([Windows.Media.Ocr.OcrResult])
+  } finally { ([IDisposable]$stream).Dispose() }
+  foreach ($line in $read.Lines) {
+    $words = @($line.Words | ForEach-Object { $b = $_.BoundingRect; [PSCustomObject]@{ Text = $_.Text; X = $r.X + $b.X / 2; Y = $r.Y + $b.Y / 2; Right = $r.X + ($b.X + $b.Width) / 2; Bottom = $r.Y + ($b.Y + $b.Height) / 2 } })
+    [PSCustomObject]@{ Text = ($words.Text -join ' '); Words = $words }
+  }
+}
+function FindRead($pattern, $pane) {
+  foreach ($line in @(ReadScreen $pane)) {
+    $match = [regex]::Match($line.Text, $pattern, 'IgnoreCase')
+    if (!$match.Success) { continue }
+    $at = 0
+    $hit = @()
+    foreach ($word in $line.Words) {
+      if ($at + $word.Text.Length -gt $match.Index -and $at -lt $match.Index + $match.Length) { $hit += $word }
+      $at += $word.Text.Length + 1
+    }
+    return [PSCustomObject]@{ Name = $match.Value; How = 'read from the screen'; X = [int](($hit[0].X + $hit[-1].Right) / 2); Y = [int](($hit[0].Y + $hit[0].Bottom) / 2) }
+  }
+}
+function Controls($pane) {
+  try {
+    $from = [System.Windows.Automation.AutomationElement]::FromHandle($pane.Handle)
+    $nodes = $from.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+  } catch { return }
+  foreach ($node in $nodes) {
+    try {
+      $c = $node.Current
+      if ($c.Name -and !$c.IsOffscreen -and $c.BoundingRectangle.Width -gt 0) {
+        [PSCustomObject]@{ Name = $c.Name; Type = $c.ControlType.ProgrammaticName -replace '^ControlType\.', ''; Enabled = $c.IsEnabled; Rect = $c.BoundingRectangle }
+      }
+    } catch { continue }
+  }
+}
+$pressable = 'Button|MenuItem|Hyperlink|SplitButton|ListItem|TabItem|CheckBox|Edit|RadioButton'
+function FindControl($pattern, $pane) {
+  foreach ($c in @(Controls $pane)) {
+    if (($c.Name -replace '&', '') -match $pattern -and $c.Type -match "^($pressable)$" -and $c.Enabled) {
+      return [PSCustomObject]@{ Name = $c.Name; How = "UI Automation $($c.Type)"; X = [int]($c.Rect.X + $c.Rect.Width / 2); Y = [int]($c.Rect.Y + $c.Rect.Height / 2) }
+    }
+  }
+}
+function Find($pattern, $panes) {
+  foreach ($pane in @($panes)) { if ($pane) { $hit = FindControl $pattern $pane; if ($hit) { return $hit } } }
+  foreach ($pane in @($panes)) { if ($pane) { $hit = FindRead $pattern $pane; if ($hit) { return $hit } } }
+}
+# A real mouse click on the thing a person would see. False when it isn't there.
+function Press($pattern, $panes) {
+  $hit = Find $pattern $panes
+  if (!$hit) { return $false }
+  [Hand]::Click($hit.X, $hit.Y)
+  Note "clicked '$($hit.Name)' at $($hit.X),$($hit.Y) ($($hit.How))"
+  Start-Sleep -Milliseconds 900
+  return $true
+}
+function Keys($keys) { [System.Windows.Forms.SendKeys]::SendWait($keys); Note "keys $keys"; Start-Sleep -Milliseconds 700 }
+function NoteWords($pane) { foreach ($line in @(ReadScreen $pane)) { Note "  reads: $($line.Text)" } }
+function NoteControls($pane) { foreach ($c in @(Controls $pane)) { Note "  control: $($c.Type) '$($c.Name)'" } }
+function Reg($path, $name) { try { (Get-ItemProperty -LiteralPath $path -Name $name -ErrorAction Stop).$name } catch { 'not set' } }
+function NoteWindowsVersion {
+  $info = Get-ComputerInfo -Property OsName, OsBuildNumber, OsArchitecture, WindowsEditionId, OSDisplayVersion
+  Note "$($info.OsName), $($info.WindowsEditionId) $($info.OSDisplayVersion), build $($info.OsBuildNumber).$(Reg 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' 'UBR'), $($info.OsArchitecture)"
+  Note "SmartScreen for apps: $(Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer' 'SmartScreenEnabled'); policy: $(Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' 'EnableSmartScreen'), level $(Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' 'ShellSmartScreenLevel')"
+  Note "Smart App Control (0 off, 1 on, 2 evaluating): $(Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' 'VerifiedAndReputablePolicyState')"
+  Note "User Account Control: $(Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' 'EnableLUA'); SaveZoneInformation: $(Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Attachments' 'SaveZoneInformation')"
+  try { $mp = Get-MpComputerStatus; Note "Defender real-time: $($mp.RealTimeProtectionEnabled); Smart App Control in Defender: $($mp.SmartAppControlState)" } catch { Note 'Defender status unavailable' }
+  $s = Area
+  Note "Screen $($s.Width)x$($s.Height); screen reading: $(if ($ocr) { $ocr.RecognizerLanguage.LanguageTag } else { 'none' })"
+}

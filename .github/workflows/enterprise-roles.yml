@@ -11,6 +11,11 @@ on:
         description: Rehearse a signed-out local fixture update
         type: boolean
         default: false
+      hands:
+        description: Use the real Windows 11 desktop
+        type: choice
+        options: ['no', chrome, update, week]
+        default: 'no'
   push:
     branches: [enterprise-wip]
     paths:
@@ -25,6 +30,34 @@ permissions:
   contents: read
 
 jobs:
+  chrome:
+    if: inputs.hands == 'chrome' && github.ref == 'refs/heads/test/windows-11-hands'
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: windows-enterprise-x64-pilot
+          path: pilot
+          github-token: ${{ github.token }}
+          run-id: 52928566012
+      - shell: powershell
+        timeout-minutes: 9
+        run: ./v2/e2e/chrome-hands.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: Windows-11-chrome
+          path: |
+            hosted/*.png
+            hosted/*.txt
+          retention-days: 1
   updater:
     if: inputs.updater && !inputs.browsers && github.run_attempt == '1' && github.ref == 'refs/heads/test/windows-week-walk'
     runs-on: windows-2025
@@ -118,7 +151,7 @@ jobs:
             hosted/*.txt
           retention-days: 1
   roles:
-    if: ${{ !inputs.browsers && !inputs.updater }}
+    if: ${{ !inputs.browsers && !inputs.updater && (inputs.hands || 'no') == 'no' }}
     runs-on: windows-2025
     timeout-minutes: 25
     defaults:
