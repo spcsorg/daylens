@@ -3,7 +3,7 @@ import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import { loadAssignments, loadOrg } from "../db/store";
 import { same, teamInUse } from "../domain/lists";
-import { SETUP_STEPS, type AccessLevel, type Client, type Member, type Org, type SetupStep, type Tables } from "../domain/model";
+import { SETUP_STEPS, type AccessLevel, type Client, type Org, type SetupStep, type Tables } from "../domain/model";
 import { roleNameOf, roleOf, type GivenRole } from "../domain/roles";
 import { dashboardAccess, type Access, type Session } from "./access";
 import { addDays, isoWeekday, localDate } from "../domain/time";
