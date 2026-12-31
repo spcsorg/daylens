@@ -68,6 +68,54 @@ function Choose($items,$pattern) {
 function HardBlock($items) {
   return [bool]($items.Name -match 'virus detected|malicious|blocked by|unsafe download|harmful|dangerous download|cannot be run|can.t run on your pc')
 }
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class PracticeMouse {
+  [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+  public static void Click() {
+    mouse_event(2,0,0,0,UIntPtr.Zero);
+    mouse_event(4,0,0,0,UIntPtr.Zero);
+  }
+}
+'@
+function RevealDetails([ValidateSet('EdgeArrow','MoreInfo')]$control) {
+  $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  if ($screen.Width -ne 1024 -or $screen.Height -ne 768) { return $false }
+  if ($control -eq 'EdgeArrow') {
+    if ($Browser -ne 'msedge' -or (Test-Path $download) -or (Get-FileHash $file).Hash -ne $expected) { return $false }
+    $region = [System.Drawing.Rectangle]::new(555,124,344,426)
+    $fingerprint = 'BBD7F092B373F509A7FBE53EDE70272A6A7A293D34D86D26B8287D968571BB41'
+    $point = [System.Drawing.Point]::new(865,527)
+  } else {
+    if (!(Test-Path $download) -or (Get-FileHash $download).Hash -ne $expected) { return $false }
+    [System.Windows.Forms.Cursor]::Position = [System.Drawing.Point]::new(755,111)
+    Start-Sleep -Milliseconds 500
+    $region = [System.Drawing.Rectangle]::new(248,98,528,490)
+    $fingerprint = 'F12CBFB06B8D1D45EF402E01BE73C857D0BA53AB9D75D3BE80588879A9F2E4D0'
+    $point = [System.Drawing.Point]::new(296,223)
+  }
+  $format = [System.Drawing.Imaging.PixelFormat]::Format24bppRgb
+  $picture = [System.Drawing.Bitmap]::new($region.Width,$region.Height,$format)
+  $g = [System.Drawing.Graphics]::FromImage($picture)
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  try {
+    $g.CopyFromScreen($region.Location,[System.Drawing.Point]::Empty,$region.Size)
+    $box = [System.Drawing.Rectangle]::new(0,0,$region.Width,$region.Height)
+    $bits = $picture.LockBits($box,[System.Drawing.Imaging.ImageLockMode]::ReadOnly,$format)
+    try {
+      if ($bits.Stride -ne $region.Width*3) { return $false }
+      $pixels = [byte[]]::new($bits.Stride*$region.Height)
+      [System.Runtime.InteropServices.Marshal]::Copy($bits.Scan0,$pixels,0,$pixels.Length)
+      if ([BitConverter]::ToString($sha.ComputeHash($pixels)).Replace('-','') -ne $fingerprint) { return $false }
+    } finally { $picture.UnlockBits($bits) }
+    [System.Windows.Forms.Cursor]::Position = $point
+    if (![System.Windows.Forms.Cursor]::Position.Equals($point)) { return $false }
+    [PracticeMouse]::Click()
+    Note "Matched the complete warning and selected $control"
+    return $true
+  } finally { $sha.Dispose(); $g.Dispose(); $picture.Dispose() }
+}
 function WaitForLaunch([switch]$AfterRun) {
   $until = [DateTime]::UtcNow.AddSeconds(30)
   do {
@@ -82,6 +130,11 @@ function WaitForLaunch([switch]$AfterRun) {
     Start-Sleep -Milliseconds 500
   } while ([DateTime]::UtcNow -lt $until)
   Shot '12-no-launch'
+  if (!$AfterRun -and (RevealDetails 'MoreInfo')) {
+    Start-Sleep 1
+    Shot '13-windows-info'
+    throw 'Stopped at matched Windows More info'
+  }
   throw 'No recognized Windows prompt or Daylens window within 30 seconds'
 }
 function DownloadView {
@@ -91,25 +144,34 @@ function DownloadView {
   if (HardBlock $items) { throw 'Browser block: stopping here' }
   return $items
 }
-function ExpandOptions($items) {
-  if ($Browser -ne 'msedge' -or (Test-Path $download) -or !($items.Name -like "*$name*") -or
-      !($items.Name -match 'Make sure you trust') -or !($items.Name -match 'isn.t commonly downloaded') -or
+function ExpandOptions($items,$original) {
+  $text = ($items.Name -join ' ') -replace '\s+',' '
+  $known = ($text -replace '\s','').Contains($name)
+  $trust = $text -match 'Make sure you trust'
+  $uncommon = ($original -replace '\s+',' ') -match 'isn.t commonly downloaded'
+  $delete = @($items | Where-Object { $_.Name -eq 'Delete' })
+  Note "Warning: filename=$known trust=$trust uncommon=$uncommon Delete=$($delete.Count)"
+  if ($Browser -ne 'msedge' -or (Test-Path $download) -or !$known -or !$trust -or !$uncommon -or
       (HardBlock $items) -or (Get-FileHash $file).Hash -ne $expected) { return $false }
-  $delete = @($items | Where-Object { $_.Name -eq 'Delete' -and $_.Type -match '\.(Button|SplitButton)$' })
   if ($delete.Count -ne 1) { return $false }
   $box = $delete[0].Rect
-  $expand = $null
-  if ($delete[0].Node.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$expand)) {
-    $expand.Expand()
-    Note 'Expanded the split menu'
-    return $true
-  }
   $arrows = @($items | Where-Object {
     $_.Type -match '\.(Button|SplitButton)$' -and $_.Rect.Left -gt $box.Left -and
       $_.Rect.Left -le $box.Right+12 -and [Math]::Abs(($_.Rect.Top + $_.Rect.Height/2) - ($box.Top + $box.Height/2)) -le 8
   })
   Note "Adjacent menu controls: $($arrows.Count)"
-  return (Choose $arrows '^(More|More actions|More options|Show options|Show more options|Show more actions|Other actions|Open menu|Show menu|More choices|Additional options|Additional actions)$')
+  foreach ($arrow in $arrows) {
+    if ($arrow.Name -match '^[A-Za-z ]{1,40}$') { Note "Menu control: $($arrow.Name)" }
+  }
+  if (Choose $arrows '^(More|More actions|More options|Show options|Show more options|Show more actions|Other actions|Open menu|Show menu|More choices|Additional options|Additional actions|More download options|More download actions|Show dropdown|Show drop-down menu|Open dropdown menu)$') { return $true }
+  $expand = $null
+  if ($delete[0].Node.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$expand) -and
+      $expand.Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Collapsed) {
+    try { $expand.Expand() } catch { return $false }
+    Note 'Requested split menu expansion'
+    return $true
+  }
+  return $false
 }
 Note (Get-CimInstance Win32_OperatingSystem).Caption
 $exe = if ($Browser -eq 'msedge') { "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" } else { "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" }
@@ -179,6 +241,7 @@ try {
     Hover $row
     Shot '06-hover'
     $items = @(DownloadView)
+    $original = $items.Name -join ' '
     $delete = @($items | Where-Object { $_.Name -eq 'Delete' -and $_.Type -eq 'ControlType.Button' })
     $actions = @($items | Where-Object {
       $y = $_.Rect.Top + $_.Rect.Height/2
@@ -194,11 +257,12 @@ try {
     if (!(Test-Path $download) -and (Choose $items '^Keep$')) {
       Shot '08-keep'
       $items = @(DownloadView)
-      if (ExpandOptions $items) {
+      if ((ExpandOptions $items $original) -or (RevealDetails 'EdgeArrow')) {
         Start-Sleep -Milliseconds 500
         Shot '09-details'
         $items = @(DownloadView)
-        if (($items.Name -like "*$name*") -and !(Test-Path $download) -and (Get-FileHash $file).Hash -eq $expected -and (Choose $items '^Keep anyway$')) { Shot '10-kept' }
+        $known = (($items.Name -join ' ') -replace '\s','').Contains($name)
+        if ($known -and !(Test-Path $download) -and (Get-FileHash $file).Hash -eq $expected -and (Choose $items '^Keep anyway$')) { Shot '10-kept' }
       }
     }
   }
