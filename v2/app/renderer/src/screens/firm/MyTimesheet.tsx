@@ -89,7 +89,7 @@ function RequestChange({ week, onClose }: { week: MyWeek; onClose: () => void })
 
 function WeekHeader({ monday, seconds }: { monday: string; seconds?: number }) {
   return (
-    <div className="header">
+    <div className="header" data-page="sheet">
       <h1 className="title grow">{rangeTitle(monday, addDays(monday, 6))}</h1>
       {seconds !== undefined && <p className="apps-total">{time(seconds)}</p>}
     </div>
@@ -293,9 +293,9 @@ function Here({ here, beyond, projects, choosing, onAdd }: { here: FirmDay; beyo
       {left >= QUARTER && (
         <div className="firm-here">
           <Icon name="lock" size={14} />
-          <span className="grow">{time(left / 1000)} not sent to {firm}</span>
-          {firms.length === 1 && <Button kind="quiet" onClick={() => add(firms[0]!.id)}>Firm work</Button>}
-          {projects.length > 0 && !choosing && <Button kind="quiet" onClick={() => add('')}>Add</Button>}
+          <span className="grow">{time(left / 1000)} without a client, kept on this computer</span>
+          {firms.length === 1 && <Button kind="quiet" onClick={() => add(firms[0]!.id)}><span className="firm-clip">Add as {firms[0]!.name}</span></Button>}
+          {projects.length > 0 && !choosing && <Button kind="quiet" onClick={() => add('')}>Add to timesheet</Button>}
         </div>
       )}
       {here.waits_ms >= 60_000 && (

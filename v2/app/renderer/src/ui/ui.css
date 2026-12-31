@@ -468,7 +468,10 @@
 }
 
 .dialog {
-  margin-top: 140px;
+  /* On a short screen it moves up, then scrolls. */
+  margin: clamp(24px, 100vh - 580px, 140px) 0 24px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
   width: 420px;
   max-width: calc(100% - 64px);
   background: var(--bg-float);

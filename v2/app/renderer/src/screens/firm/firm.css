@@ -201,6 +201,10 @@
   font: var(--label);
 }
 
+.firm-table thead tr > :last-child {
+  font: var(--caption);
+}
+
 .firm-table tfoot tr:last-child > * {
   border-bottom: 0;
 }
@@ -226,11 +230,65 @@
   color: var(--danger);
 }
 
-/* My timesheet */
-.firm-sheet {
-  max-width: 760px;
+.firm-review {
+  container-type: inline-size;
 }
 
+.firm-review .app-time {
+  text-wrap: balance;
+}
+
+/* With no room beside them, the name gets the card's width, and each piece of work goes above its hours. */
+@container (max-width: 520px) {
+  .firm-review > .app-head {
+    flex-wrap: wrap;
+    gap: var(--space-12);
+  }
+
+  .firm-review > .app-head > .grow {
+    flex-basis: 100%;
+  }
+
+  .firm-table,
+  .firm-table :is(thead, tbody, tfoot) {
+    display: block;
+  }
+
+  /* A week with its weekend can still need more room than a small window has. */
+  .firm-table {
+    overflow-x: auto;
+  }
+
+  .firm-table tr {
+    display: grid;
+    grid-template-columns: repeat(var(--cells), minmax(48px, 1fr));
+    min-width: max-content;
+    padding: var(--space-8) 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .firm-table tfoot tr:last-child {
+    border-bottom: 0;
+  }
+
+  .firm-table :is(th, td) {
+    padding: 0;
+    border: 0;
+    font-size: 12px;
+  }
+
+  .firm-table th[scope='row'] {
+    grid-column: 1 / -1;
+    width: auto;
+    font-size: 13px;
+  }
+
+  .firm-table thead th:empty {
+    display: none;
+  }
+}
+
+/* My timesheet */
 .firm-state {
   display: flex;
   gap: var(--space-12);
@@ -274,10 +332,6 @@
   align-items: center;
   gap: var(--space-8);
   padding-top: var(--space-8);
-}
-
-.firm-sheet:has(.firm-task) {
-  max-width: 920px;
 }
 
 .firm-sheet:has(.firm-task) .firm-line {
@@ -377,6 +431,16 @@
   font: var(--caption);
 }
 
+.firm-here > .grow {
+  min-width: 220px;
+}
+
+.firm-clip {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .firm-more {
   margin-left: calc(-1 * var(--space-16));
 }
@@ -409,7 +473,7 @@
 /* Reports */
 .firm-stats {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-16);
   margin: 0 0 var(--space-32);
 }

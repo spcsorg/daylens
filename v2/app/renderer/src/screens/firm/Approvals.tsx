@@ -1,5 +1,5 @@
 // The weeks people sent, and what they sent, to approve or send back.
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import type { QueueRow, Review } from '../../../../shared/firm.ts'
 import { change, prepare, useFirm } from '../../lib/firm.ts'
 import { addDays, firmWeek, dayMonth, rangeTitle, shortDay } from '../../lib/format.ts'
@@ -148,7 +148,7 @@ function Sheet({ row, admin, timeZone, busy, approve, refreshQueue }: {
   const requested = !!data?.changeRequest || !!row.changeRequested
   const currentTotals = !data || (data.id === row.sheet?.id && data.version === row.sheet.version)
   return (
-    <div className="app-detail" aria-label={row.name}>
+    <div className="app-detail firm-review" aria-label={row.name}>
       <div className="app-head">
         <div className="grow">
           <h2 className="app-name">{row.name}</h2>
@@ -199,7 +199,7 @@ function Hours({ review }: { review: Review }) {
   const tracked = review.trackedSeconds ?? review.tracked.map((h) => Math.round(h * 3_600_000) / 1000)
   const sum = (xs: number[]) => xs.reduce((a, x) => a + x, 0)
   return (
-    <table className="firm-table">
+    <table className="firm-table" style={{ '--cells': review.days.length + 1 } as CSSProperties}>
       <thead>
         <tr>
           <th />

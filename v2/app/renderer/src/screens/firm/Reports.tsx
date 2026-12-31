@@ -18,7 +18,7 @@ export function Reports({ timeZone, week, onWeek, onClient, onPerson }: { timeZo
   return (
     <>
       <WeekControls current={current} read="reports" week={week} onWeek={onWeek} />
-      <div className="header">
+      <div className="header" data-page="report">
         <h1 className="title grow">{rangeTitle(monday, addDays(monday, 6))}</h1>
       </div>
       <div className="scroll">

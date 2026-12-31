@@ -1,7 +1,7 @@
 // The week as a calendar: a column a day, each session as tall as it was long, in its project's colour.
 import { memo, useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { SessionView, WeekSessions } from '../../../../shared/sessions.ts'
-import { addDays, clock, duration, parseKey, rangeTitle, shortDay } from '../../lib/format.ts'
+import { addDays, clock, duration, parseKey, rangeTitle, shortDay, span } from '../../lib/format.ts'
 import { HOUR_PX, identity, lanes } from './calendarTime.ts'
 import { useSessionGesture, useTargets } from './SessionGesture.tsx'
 import { hourName, hourOf, hoursShown } from './hoursShown.ts'
@@ -94,7 +94,7 @@ const Block = memo(function Block({ s, all, top, height, lane, lanes, onOpen }: 
   return (
     <button {...gesture.props} type="button" className="week-session" data-title={s.title} data-untimed={s.ms === null || undefined} data-project={s.work[0]?.color ?? 0} data-size={height < 14 ? 'bar' : height < 32 ? 'line' : undefined} style={style} title={`${s.title}\n${when(s)}`} aria-label={`${s.title}, ${when(s)}`} onClick={() => onOpen(identity(s))}>
       {height >= 14 && <span className="week-session-title" style={{ WebkitLineClamp: lines }}>{s.title}</span>}
-      {time && <span className="week-session-ms">{clock(s.start_ms)} – {clock(s.end_ms)}</span>}
+      {time && <span className="week-session-ms"><span>{span(s.start_ms, s.end_ms)}</span><span>{clock(s.start_ms)}</span></span>}
       {icons && <span className="week-meta">
         <span className="week-icons">{s.places.slice(0, 3).map(p => <PlaceIcon key={p.site ?? p.app.id} place={p} size={17} />)}</span>
         {s.ms !== null && <span>{duration(s.ms)}</span>}

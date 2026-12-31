@@ -117,7 +117,8 @@
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-8) 12px 12px;
-  overflow: hidden;
+  overflow: hidden auto;
+  scrollbar-width: none;
   -webkit-app-region: drag;
   transition:
     width var(--fold) var(--curve),
@@ -323,6 +324,26 @@
   flex: none;
 }
 
+/* On a big screen a page stops growing and centres, its title and total over its own edges. */
+.main:has(> .apps, > [data-page='report']) {
+  --wide: var(--spread);
+}
+
+.main:has(> [data-page='sheet']) {
+  --wide: var(--column);
+}
+
+.main[class] > :is(.header, .apps, .firm-foot),
+.main:has(> [data-page]) > .scroll {
+  padding-inline: max(var(--space-24), (100% - var(--wide, 100%)) / 2);
+}
+
+/* The room a scrollbar takes below comes out of the header too, so its total ends where the rows do. */
+.main:has(> .scroll) > .header {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+
 .title {
   font: var(--page-title);
   letter-spacing: -0.025em;
@@ -335,6 +356,8 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* Days with and without a scrollbar keep their rows in the same place. */
+  scrollbar-gutter: stable;
   padding: 0 var(--space-24) var(--space-40);
 }
 

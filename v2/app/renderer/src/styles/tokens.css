@@ -98,6 +98,9 @@
   --space-40: 40px;
   --space-48: 48px;
   --space-64: 64px;
+  /* How wide a page of rows, and a list beside its card, may grow before they centre. */
+  --column: 840px;
+  --spread: 1200px;
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
