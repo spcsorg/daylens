@@ -1,4 +1,4 @@
-// Switches between installed personal Daylens and Daylens Enterprise on a disposable Mac, with an invented account and
+// Switches between installed personal Daylens and Daylens Enterprise on a disposable Mac or Windows runner, with an invented account and
 // invented browser history, and checks that only one ever records and neither record takes the other's pages.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -71,9 +71,7 @@ function visit(title) {
   exec(`INSERT INTO urls (url, title) VALUES ('https://${title.replaceAll(' ', '-')}.example/', '${title}'); INSERT INTO visits (url, visit_time, transition) VALUES (last_insert_rowid(), ${at}, 805306368);`)
 }
 
-/** The word and Enter in Search, then Switch only. The answer is how long until the other's window was there. */
-async function change(w, word, to) {
-  const from = await w.at()
+async function selectEdition(w, word, to, choice = 'Switch only') {
   await until('Search', () => w.press('Search'))
   await until('the field', () => w.js("document.activeElement?.tagName === 'INPUT'"))
   await w.type(word)
@@ -83,7 +81,14 @@ async function change(w, word, to) {
   assert.ok(running(to === enterprise ? personal : enterprise) && !running(to), 'the choice leaves both histories alone')
   forget(to)
   const began = Date.now()
-  await until('Switch only', () => w.press('Switch only'))
+  await until(choice, () => w.press(choice))
+  return began
+}
+
+/** The word and Enter in Search, then Switch only. The answer is how long until the other's window was there. */
+async function change(w, word, to) {
+  const from = await w.at()
+  const began = await selectEdition(w, word, to)
   const next = await page(to)
   const took = Date.now() - began
   w.close()
@@ -118,6 +123,17 @@ try {
   await until('Enterprise installer', () => p.press('Install'))
   let e = await page(enterprise)
   assert.equal((await p.shell()).capture, 'running')
+  if (WIN) {
+    await until('back from sign-in', () => e.press('Open personal Daylens'))
+    await until('cancelled sign-in closes Enterprise', () => !running(enterprise), 20_000)
+    e.close()
+    await until('personal remains open', async () => (await p.shell()).capture === 'running' && (await p.shell()).other_app)
+    assert.equal(database(enterprise), undefined)
+    assert.deepEqual(pages(personal), ['garden plan'])
+    say('PASS opening personal from sign-in leaves Enterprise without a record')
+    await selectEdition(p, 'enterprise', enterprise, 'Review history')
+    e = await page(enterprise)
+  }
   await until('email fallback', () => e.press('Use an email code instead'))
   await until('sign-in page', () => e.js("!!document.querySelector('input[type=email]')"))
   assert.ok((await e.text()).includes('Open personal Daylens'))
@@ -189,6 +205,22 @@ try {
   await sleep(65_000)
   assert.deepEqual(pages(personal), ['before start', 'garden plan', 'seed shop'])
   say('PASS after four switches each record has only its own pages, and personal came back on Chat')
+
+  if (WIN) {
+    e = (await change(p, 'enterprise', enterprise)).next
+    await until('signed-in Enterprise resumes', async () => (await e.shell()).capture === 'running')
+    const label = (await e.shell()).workAccount.member.name + ', account'
+    await until('account menu', () => e.press(label))
+    forget(personal)
+    await until('back from the account menu', () => e.press('Open personal Daylens'))
+    p = await page(personal)
+    await until('Enterprise leaves the screen', () => !running(enterprise), 20_000)
+    e.close()
+    await until('personal resumes', async () => (await p.shell()).capture === 'running')
+    assert.deepEqual(pages(personal), ['before start', 'garden plan', 'seed shop'])
+    assert.deepEqual(pages(enterprise), [])
+    say('PASS opening personal from the signed-in account menu keeps both records separate')
+  }
 
   // Both opened at once: one stays.
   start(enterprise); start(personal)
