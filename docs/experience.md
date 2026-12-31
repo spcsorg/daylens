@@ -49,6 +49,8 @@ Answers that fail these rules don't ship. Ask has an evaluation that checks them
 
 **In a firm.** Daylens Enterprise is the same app: Today, Week, Month, Apps, Chat, Search and Settings are the same screens from the same code, so a change to one is a change to both. Only setup and what belongs to the firm differ. At the bottom of the sidebar, the signed-in person's initials and name stand where Settings does, and never say whether Daylens is recording. They open a menu with the person's email and firm, Settings, What the firm sees, Open personal Daylens where that is installed too, and Sign out. Settings has an Account page with the same three things and when their work last synced, and no Assistants page. Signing in and the welcome share the painted lake of the firm's setup on the web.
 
+**Where the window opens.** Where it last was and as big, maximised or not, moved and shrunk only as far as today's screens need. The first time it is centred, and never bigger than the screen has room for. On a wide screen a page stops growing and centres: 840 for Today and My timesheet, 1200 for a list beside its card and for Reports. Off a Mac, scrollbars are slim and in Daylens's colours.
+
 There is no permanent "Recording" indicator. Recording status appears in the app only when Daylens is paused or something is broken. Pausing lives in the tray or menu bar menu and in Settings.
 
 ## Today

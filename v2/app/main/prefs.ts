@@ -3,6 +3,7 @@ import path from 'node:path'
 import { paths } from './paths.ts'
 import type { AiProvider } from '../shared/ai.ts'
 import type { Cli } from '../shared/chat.ts'
+import type { Bounds } from './handOver.ts'
 import type { Place } from '../shared/types.ts'
 import type { UsageLog } from './usage.ts'
 
@@ -14,6 +15,8 @@ export interface Prefs {
   sawFirm?: boolean
   /** Where the person was when they switched to the other Daylens on this computer. */
   place?: Place
+  /** Where the window was and how big, as it last closed. */
+  window?: Bounds
   /** When Start Daylens was last pressed, or this person last signed in. Nothing earlier joins the record. */
   recordFrom?: number
   /** Enterprise: the AI the firm last said its people use in Chat. */

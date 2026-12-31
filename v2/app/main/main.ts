@@ -52,6 +52,7 @@ import { startWorkSync } from './workSync.ts'
 import { answerOver } from '../shared/chatPort.ts'
 import { hostedFor, pickedAi, type Firm, type Hosted } from '../shared/firm.ts'
 import { keepAside, windowAt } from './windowAt.ts'
+import { windowPlace } from './windowPlace.ts'
 import { OFFSET_ARG } from '../shared/clock.ts'
 
 // A hand-written assistant config that starts the MCP server without ELECTRON_RUN_AS_NODE lands here; it must never open the window.
@@ -356,24 +357,24 @@ function pushShell(): void {
   win?.webContents.send('shell', shellState())
 }
 
-/** Where the other Daylens's window was, unless its screen has gone. */
-function inPlace() {
-  const b = handOver.bounds()
-  if (!b) return
-  const { x, y, width, height } = screen.getDisplayMatching(b).workArea
-  return b.x < x + width && b.x + b.width > x && b.y >= y && b.y < y + height ? b : undefined
+function rememberWindow(): void {
+  // Minimised, Windows no longer says whether it was maximised.
+  if (BENCH || !started || !win || win.isMinimized()) return
+  try {
+    savePrefs({ window: { ...win.getNormalBounds(), maximized: win.isMaximized() } })
+  } catch (err) {
+    log(`Saving the window’s place failed: ${err}`)
+  }
 }
 
 function createWindow(): BrowserWindow {
-  const place = inPlace()
+  // Where the other Daylens on this computer was, or this one.
+  const last = handOver.bounds() ?? prefs.window
+  const { maximized, ...place } = windowPlace((last ? screen.getDisplayMatching(last) : screen.getPrimaryDisplay()).workArea, screen.getAllDisplays().map((d) => d.workArea), last)
   const w = new BrowserWindow({
-    width: 1120,
-    height: 720,
-    minWidth: 880,
-    minHeight: 560,
+    ...place,
     show: false,
     title: app.name,
-    ...(place && { x: place.x, y: place.y, width: place.width, height: place.height }),
     ...(at !== 'hidden' && at),
     ...chrome(enterpriseEdition, prefs.onboarded),
     webPreferences: { preload: paths.preload, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: !at, additionalArguments: testOffsetMs ? [`${OFFSET_ARG}${testOffsetMs}`] : [] },
@@ -383,7 +384,7 @@ function createWindow(): BrowserWindow {
     app.exit(65)
   })
   w.once('ready-to-show', () => {
-    if (place?.maximized) w.maximize()
+    if (maximized) w.maximize()
     if (!BENCH || process.env.DAYLENS_BENCH_SHOW === '1') w.show()
     handOver.shown()
   })
@@ -401,7 +402,13 @@ function createWindow(): BrowserWindow {
     pushShell()
     checkAgain()
   })
+  // Windows can shut down without closing it first.
+  w.on('resized', rememberWindow)
+  w.on('moved', rememberWindow)
+  w.on('maximize', rememberWindow)
+  w.on('unmaximize', rememberWindow)
   w.on('close', (e) => {
+    rememberWindow()
     if (quitting || BENCH) return
     e.preventDefault()
     if (work && !started) void quit()
@@ -819,6 +826,7 @@ function stopServices() {
 }
 
 async function prepareToQuit(): Promise<void> {
+  rememberWindow()
   quitting = true
   stopServer()
   clearPages()
