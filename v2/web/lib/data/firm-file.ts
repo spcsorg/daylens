@@ -112,13 +112,13 @@ export async function setUpFirm(file: FirmFile, db: Db, { apply = false } = {}):
   const now = await getSetup(session, db);
   const departments = wanted.departments.map((d) => d.trim()).filter((d) => !now.teams.some((t) => same(t.name, d)));
   const clients = wanted.clients.filter((c) => ![...now.clients, ...now.archived].some((x) => same(x.name, c.name.trim())));
-  // A client the firm has gets the projects it never had, with nobody on them unless the file names a department or a person.
+  // A client the firm has gets the projects it never had, for the departments it's under now, or for nobody yet, whatever the file says.
   // It turns private only when the file says so, and while nobody could have been working on it.
   const { rows: had } = await db.execute<{ client: string; name: string }>(sql`select client_id as client, name from projects where org_id = (select org_id from members where id = ${memberId})`);
   const grown = wanted.clients.flatMap((c) => {
     const there = now.clients.find((x) => same(x.name, c.name.trim()));
     const projects = there ? (c.projects ?? []).filter((p) => !had.some((x) => x.client === there.id && same(x.name, p.trim()))) : [];
-    return there && projects.length ? [{ name: there.name, code: there.code, billable: c.billable ?? there.billable, private: !!c.private && !there.projects.length, departments: c.departments ?? [], projects }] : [];
+    return there && projects.length ? [{ name: there.name, code: there.code, billable: c.billable ?? there.billable, private: !!c.private && !there.projects.length, teamIds: [], projects, nobody: !!c.private || (!there.teamIds.length && !there.own) }] : [];
   });
   const people = wanted.people.filter((p) => ![...now.emails, ...now.deactivatedEmails].includes(p.email.trim().toLowerCase()));
   const added: FirmCounts = { departments: departments.length, clients: clients.length, people: people.length, ...(grown.length && { projects: grown.reduce((n, c) => n + c.projects.length, 0) }) };
@@ -140,7 +140,7 @@ export async function setUpFirm(file: FirmFile, db: Db, { apply = false } = {}):
     codes.push(code);
     return { name: c.name.trim(), code, billable: c.billable ?? true, private: c.private ?? false, teamIds: (c.departments ?? []).map(team), projects: c.projects ?? [] };
   }), db);
-  if (grown.length) await addClients(session, grown.map(({ departments: on, ...c }) => ({ ...c, teamIds: on.map(team), nobody: !on.length && c.billable })), db);
+  if (grown.length) await addClients(session, grown, db);
   for (const { name, email, role = "staff", department, alsoDirects = [] } of people) {
     const person = { name, email, teamId: department ? team(department) : null };
     if (alsoDirects.length) await db.transaction(async (tx) => {

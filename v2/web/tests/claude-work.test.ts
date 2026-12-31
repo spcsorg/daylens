@@ -56,7 +56,7 @@ it("refuses a tool the level doesn't have, even when it is asked for by name", a
 });
 
 it("answers what someone did for a client, and whether their week is ready, from all of their own time and nobody else's", async () => {
-  type Mine = { recorded_hours: number; entered_hours: number; work: { client: string; project: string; recorded_hours: number; not_on_this_project?: true }[] };
+  type Mine = { recorded_hours: number; entered_hours: number; work: { client: string; project: string; recorded_hours: number; hours_they_cant_enter?: number }[] };
   const grace = member("Grace Mukamana");
   // An hour for a client with no project, which the dashboard counts for the client and a timesheet can't.
   const zone = "Africa/Kigali", client = env.tables.clients.find((c) => c.name === "Hillcrest Schools Trust")!;
@@ -83,7 +83,7 @@ it("answers what someone did for a client, and whether their week is ready, from
   await q("delete from timesheets where member_id = $1", [grace.id]);
   const open = await time();
   expect(open.recorded_hours).toBeCloseTo(mine.recorded_hours, 1);
-  expect(open.work.filter((w) => w.not_on_this_project).map((w) => w.client)).toContain("Kestrel & Vale (internal)");
+  expect(open.work.filter((w) => w.hours_they_cant_enter).map((w) => w.client)).toContain("Kestrel & Vale (internal)");
   const ready = (await ask("Grace Mukamana", "my_week", { week })).structuredContent;
   expect(ready).toMatchObject({ week_start: week, status: expect.any(String), entered_hours: expect.any(Number), working_days_with_nothing_entered: expect.any(Array) });
   expect(JSON.stringify([mine, ready])).not.toMatch(/Patrick|Diane|Tomás/);
@@ -108,11 +108,32 @@ it("shows a lead and a director only the people they answer for, and says nothin
   for (const c of env.tables.clients) expect(staff).not.toContain(c.name);
 });
 
-it("adds up one client's people to the client's own time", async () => {
-  const clients = ((await ask("Paul Mwangi", "client_time", span)).structuredContent as unknown as { clients: { client: string; recorded_hours: number }[] }).clients;
-  const top = clients[0]!;
-  const { people } = (await ask("Paul Mwangi", "people_time", { ...span, client: top.client })).structuredContent as unknown as { people: { recorded_hours: number }[] };
-  expect(people.reduce((n, p) => n + p.recorded_hours, 0)).toBeGreaterThanOrEqual(top.recorded_hours - 0.1);
+it("gives the same hours by client as by person, with time that had no project and people who have left", async () => {
+  type Clients = { clients: { client: string; recorded_hours: number; projects: { project: string }[] }[] };
+  type People = { people: { name: string; recorded_hours: number; has_left?: true }[] };
+  const clients = async (args = {}) => ((await ask("Paul Mwangi", "client_time", { ...span, ...args })).structuredContent as unknown as Clients).clients;
+  const people = async (args = {}) => ((await ask("Paul Mwangi", "people_time", { ...span, ...args })).structuredContent as unknown as People).people;
+  const sum = (rows: { recorded_hours: number }[]) => rows.reduce((n, r) => n + r.recorded_hours, 0);
+  const [{ all }] = await q<{ all: number }>("select sum(seconds)::float / 3600 as all from daily_rollups where org_id = $1 and date between $2 and $3", [member("Paul Mwangi").orgId, span.from, span.to]) as [{ all: number }];
+  expect(sum(await clients())).toBeCloseTo(all, 0);
+  expect(sum(await people())).toBeCloseTo(all, 0);
+  const loose = (await clients()).find((c) => c.client === "Hillcrest Schools Trust")!;
+  expect(loose.projects.map((p) => p.project), "given a block with no project above").toContain("No project");
+  for (const c of (await clients()).filter((x) => x.client !== "No client")) {
+    expect(Math.abs(sum(await people({ client: c.client })) - c.recorded_hours), c.client).toBeLessThan(0.2);
+    expect((await clients({ client: c.client }))[0]!.recorded_hours).toBe(c.recorded_hours);
+  }
+  await q("update members set status = 'deactivated' where id = $1", [member("Brian Otieno").id]);
+  expect((await people()).find((p) => p.name === "Brian Otieno")).toMatchObject({ has_left: true });
+  expect(sum(await people())).toBeCloseTo(all, 0);
+  await q("update members set status = 'active' where id = $1", [member("Brian Otieno").id]);
+});
+
+it("reads the staff list for the week a day is in, and says when a reviewer can't see who is missing", async () => {
+  const today = localDate(Date.now(), "Africa/Kigali");
+  expect((await ask("Zainab Bello", "staff_list", { week: today })).structuredContent).toMatchObject({ week_start: mondayOf(today) });
+  expect((await ask("Patrick Mugisha", "weeks_to_review", { week })).structuredContent).toMatchObject({ missing_not_shown: true });
+  expect((await ask("Paul Mwangi", "weeks_to_review", { week })).structuredContent).not.toHaveProperty("missing_not_shown");
 });
 
 it("logs that other people were read, and never the person's own week", async () => {

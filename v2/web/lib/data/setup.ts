@@ -298,7 +298,12 @@ async function openOwnWork(tx: Tx, t: Tables, access: Access) {
   if (!open.length) return;
   const { rows } = await tx.execute<{ target: string }>(sql`select target from audit_log where org_id = ${orgId} and action = 'assignment.removed'`);
   const removed = new Set(rows.map((r) => r.target));
-  for (const p of open) for (const who of everyone) {
+  // Unbilled work for some people isn't the firm's own. That has nobody on it yet, or every department not taken off it.
+  const own = open.filter((p) => {
+    const on = t.assignments.filter((a) => a.projectId === p.id);
+    return !on.length || (on.some((a) => a.teamId) && t.teams.every((x) => x.orgId !== orgId || x.leadId || on.some((a) => a.teamId === x.id) || removed.has(`project:${p.id}/team:${x.id}`)));
+  });
+  for (const p of own) for (const who of everyone) {
     const target = `project:${p.id}/${"teamId" in who ? `team:${who.teamId}` : `member:${who.memberId}`}`;
     if (removed.has(target) || t.assignments.some((a) => a.projectId === p.id && ("teamId" in who ? a.teamId === who.teamId : a.memberId === who.memberId))) continue;
     const [{ id }] = (await tx.insert(s.assignments).values({ orgId, projectId: p.id, ...who }).returning({ id: s.assignments.id })) as [{ id: string }];
@@ -329,7 +334,7 @@ function firstWorkDay({ policy, setup }: Org) {
   do day = addDays(day, 1); while (policy.workingDays.length && !policy.workingDays.includes(isoWeekday(day)));
   return day;
 }
-const NO_PROJECT = (names: string[]) => `${names.join(", ")} ${names.length === 1 ? "has" : "have"} no project for their timesheet. Add one in Clients.`;
+const NO_PROJECT = (names: string[]) => `${names.join(", ")} ${names.length === 1 ? "has" : "have"} no project for their timesheet.`;
 
 async function markDone(tx: Tx, access: Access, step: SetupStep) {
   if (access.org.setup?.done.includes(step)) return;
@@ -413,7 +418,7 @@ export function setFirstDay(session: Session, date: string, db: Db = appDb()) {
 }
 
 /** For the operator, on the server's own connection: marks a firm that needs no setup as set up, so its owner lands on the Firm page. */
-export function markSetUp(db: Db, name: string, { apply = false } = {}) {
+export function markSetUp(db: Db, name: string, { apply = false, who = false } = {}) {
   return db.transaction(async (tx) => {
     const { rows } = await tx.execute<{ id: string; done: SetupStep[] }>(sql`select id, setup->'done' as done from orgs where name = ${name} ${apply ? sql`for update` : sql``}`);
     if (rows.length !== 1) throw new ValidationError({ name: rows.length ? `${rows.length} firms are named “${name}”. Rename one first.` : `No firm is named “${name}”.` });
@@ -424,7 +429,7 @@ export function markSetUp(db: Db, name: string, { apply = false } = {}) {
         select 1 from assignments a join projects p on p.id = a.project_id join clients c on c.id = p.client_id
         where a.org_id = m.org_id and p.archived_at is null and c.archived_at is null and (a.ends_at is null or a.ends_at >= current_date)
           and (a.member_id = m.id or a.team_id in (select r.team_id from team_members r where r.member_id = m.id))) order by m.name`);
-      if (idle.length) throw new ValidationError({ people: NO_PROJECT(idle.map((m) => m.name)) });
+      if (idle.length) throw new ValidationError({ people: who ? NO_PROJECT(idle.map((m) => m.name)) : `${idle.length} ${idle.length === 1 ? "person has" : "people have"} no project to put hours on. Add --who to see who.` });
     }
     if (apply && left.length) {
       await tx.update(s.orgs).set({ setup: sql`jsonb_set(${s.orgs.setup}, '{done}', ${JSON.stringify(SETUP_STEPS)}::jsonb)` }).where(eq(s.orgs.id, id));

@@ -5,7 +5,7 @@ import { emptyTables, loadOrg, loadRollups, splitClientTime } from "../db/store"
 import type { Org } from "../domain/model";
 import { addDays, datesBetween, isoWeekday, localDate, mondayOf } from "../domain/time";
 import { pages } from "../pages";
-import { getCatalog, getMe, getPeople, getReviewer, getTimesheetReview, getTimesheets } from ".";
+import { getMe, getReviewer, getTimesheetReview, getTimesheets } from ".";
 import { AccessError, membersInScope, requireAdmin, type Session } from "./access";
 import { audit, validDate, ValidationError } from "./catalog";
 import { getMyRole, getMyWeek, type MyWeek } from "./my-week";
@@ -54,8 +54,8 @@ function named<T extends { name: string }>(all: T[], asked: unknown, what: strin
   throw new ValidationError({ form: found.length ? `More than one ${what} fits that. Use the full name.` : `There’s no ${what} by that name that you can see.` });
 }
 
-type Day = { date: string; seconds: number; entered: number; notes: Set<string> };
-type Work = { client: string | null; project: string | null; onIt: boolean; days: Map<string, Day> };
+type Day = { date: string; seconds: number; entered: number; stuck: number; notes: Set<string> };
+type Work = { client: string | null; project: string | null; days: Map<string, Day> };
 
 /**
  * The person's own time between two days, all of it: what the timesheet can take, and also time on a project they aren't
@@ -80,14 +80,14 @@ async function ownTime(session: WorkSession, from: string, to: string, weeks: My
     if (ids.length) for (const c of await tx.select({ id: clientRows.id, name: clientRows.name }).from(clientRows).where(and(eq(clientRows.orgId, orgId), inArray(clientRows.id, ids)))) clients.set(c.id, c.name);
   });
   const out = new Map<string, Work>();
-  const at = (key: string, client: string | null, project: string | null, onIt: boolean, date: string) => {
-    const work = out.get(key) ?? out.set(key, { client, project, onIt, days: new Map() }).get(key)!;
-    return work.days.get(date) ?? work.days.set(date, { date, seconds: 0, entered: 0, notes: new Set() }).get(date)!;
+  const at = (key: string, client: string | null, project: string | null, date: string) => {
+    const work = out.get(key) ?? out.set(key, { client, project, days: new Map() }).get(key)!;
+    return work.days.get(date) ?? work.days.set(date, { date, seconds: 0, entered: 0, stuck: 0, notes: new Set() }).get(date)!;
   };
   for (const w of weeks) for (const p of w.projects) {
     names.set(p.id, { client: p.clientName, project: p.name });
     for (const l of w.lines) if (l.projectId === p.id && l.date >= from && l.date <= to) {
-      const d = at(p.id, p.clientName, p.name, true, l.date);
+      const d = at(p.id, p.clientName, p.name, l.date);
       d.entered += l.hours;
       if (l.description.trim()) d.notes.add(l.description.trim());
     }
@@ -96,24 +96,25 @@ async function ownTime(session: WorkSession, from: string, to: string, weeks: My
   for (const r of t.dailyRollups) {
     if (r.seconds <= 0 || r.date < from || r.date > to) continue;
     const named = r.projectId ? names.get(r.projectId) : r.clientId ? { client: clients.get(r.clientId) ?? null, project: null } : null;
-    const can = !!r.projectId && onIt.has(r.projectId + r.date);
-    at(r.projectId ? r.projectId : r.clientId ?? "", named?.client ?? null, named?.project ?? null, can, r.date).seconds += r.seconds;
-    if (r.projectId && !can && !out.get(r.projectId)!.days.get(r.date)!.entered) out.get(r.projectId)!.onIt = false;
+    const d = at(r.projectId ? r.projectId : r.clientId ?? "", named?.client ?? null, named?.project ?? null, r.date);
+    d.seconds += r.seconds;
+    if (!d.entered && !(r.projectId && onIt.has(r.projectId + r.date))) d.stuck += r.seconds;
   }
   return [...out.values()];
 }
 const seconds = (work: Work[]) => work.reduce((n, w) => n + [...w.days.values()].reduce((m, d) => m + d.seconds, 0), 0);
 const entered = (work: Work[]) => work.reduce((n, w) => n + [...w.days.values()].reduce((m, d) => m + d.entered, 0), 0);
+const stuck = (work: Work[]) => work.reduce((n, w) => n + [...w.days.values()].reduce((m, d) => m + d.stuck, 0), 0);
 const told = (work: Work[]) => work.map((w) => ({
   client: w.client ?? "No client", project: w.project ?? "No project", recorded_hours: hours(seconds([w])), entered_hours: entered([w]),
-  ...(w.project && !w.onIt && { not_on_this_project: true }),
+  ...(stuck([w]) > 0 && { hours_they_cant_enter: hours(stuck([w])) }),
   days: [...w.days.values()].sort((a, b) => a.date.localeCompare(b.date)).map((d) => ({ date: d.date, recorded_hours: hours(d.seconds), entered_hours: d.entered, notes: [...d.notes] })),
 })).sort((a, b) => b.recorded_hours - a.recorded_hours);
 
 const MINE: WorkTool[] = [
   {
     name: "my_week", title: "See my week",
-    description: "The person's own timesheet for one week: whether it was sent, what's entered and recorded for each client and project, days with nothing entered, and the reviewer's note. Use it for “is my week ready?”.",
+    description: "The person's own timesheet for one week: whether it was sent, what's entered and recorded for each client and project, days with nothing entered, and the reviewer's note. filled_in_by_daylens means the entries are Daylens's own and the person hasn't checked them yet. Use it for “is my week ready?”.",
     properties: { week: WEEK },
     async run(args, session, db) {
       const now = await getMyWeek(session, undefined, db);
@@ -123,9 +124,9 @@ const MINE: WorkTool[] = [
       const work = await ownTime(session, monday, addDays(monday, 6), [w], db);
       const filled = new Set(work.flatMap((x) => [...x.days.values()].filter((d) => d.entered > 0).map((d) => d.date)));
       return {
-        week_start: monday, today, status: STATUS[w.status],
+        week_start: monday, today, status: STATUS[w.status], ...(!w.id && { filled_in_by_daylens: true }),
         entered_hours: entered(work), recorded_hours: hours(seconds(work)),
-        recorded_hours_that_cant_be_entered_yet: hours(seconds(work.filter((x) => !x.onIt))),
+        recorded_hours_they_cant_enter: hours(stuck(work)),
         working_days_with_nothing_entered: w.tracked.filter((d) => d.date <= today && w.workingDays.includes(isoWeekday(d.date)) && !filled.has(d.date)).map((d) => d.date),
         reviewer_note: w.reviewNote, change_requested: w.changeRequest ?? null,
         work: told(work),
@@ -134,7 +135,7 @@ const MINE: WorkTool[] = [
   },
   {
     name: "my_time", title: "See my time",
-    description: "The person's own time between two days, by client and project with the notes on each entry. Use it for “what did I do for this client?”. recorded_hours is the whole of it. not_on_this_project means they aren't on that project, so it can't go on their timesheet until someone adds them.",
+    description: "The person's own time between two days, by client and project with the notes on each entry. Use it for “what did I do for this client?”. recorded_hours is the whole of it. hours_they_cant_enter is time with no project, or on a project they weren't on that day, so it can't go on their timesheet as it is.",
     properties: { from: FROM, to: TO, client: CLIENT }, required: ["from", "to"],
     async run(args, session, db) {
       const { from, to } = range(args);
@@ -146,7 +147,7 @@ const MINE: WorkTool[] = [
       const work = client === undefined ? all : all.filter((w) => w.client === client);
       return {
         from, to, ...(client !== undefined && { client }), recorded_hours: hours(seconds(work)), entered_hours: entered(work),
-        weeks: weeks.map((w) => ({ week_start: w.weekStart, status: STATUS[w.status] })), work: told(work),
+        weeks: weeks.map((w) => ({ week_start: w.weekStart, status: STATUS[w.status], ...(!w.id && { filled_in_by_daylens: true }) })), work: told(work),
       };
     },
   },
@@ -155,14 +156,14 @@ const MINE: WorkTool[] = [
 const REVIEW: WorkTool[] = [
   {
     name: "weeks_to_review", title: "See weeks to review", others: true,
-    description: "The weeks of the people this person reviews: who is waiting for approval, who was sent back, who hasn't sent, and who asked for a change. Use it for “what is my team waiting on?”. It can't approve or send back.",
+    description: "The weeks of the people this person reviews: who is waiting for approval, who was sent back, and who asked for a change. When missing_not_shown is there, people who haven't sent aren't in the list, so never say everyone has. Use it for “what is my team waiting on?”. It can't approve or send back.",
     properties: { week: WEEK },
     async run(args, session, db) {
       const reviewer = await getReviewer(session, db);
       const week = weekOf(args, reviewer?.timeZone ?? (await getMe(session, db)).org.timeZone);
       const { people, waitingElsewhere } = await getTimesheets(session, { weekStart: week }, db);
       return {
-        week_start: week,
+        week_start: week, ...(reviewer && { missing_not_shown: true }),
         waiting_for_approval: people.filter((p) => p.status === "submitted").length,
         people: people.map((p) => ({ name: p.name, teams: p.teams, status: STATUS[p.status], entered_hours: p.hours, recorded_hours: hours(p.trackedSeconds), ...(p.changeRequested && { asked_for_a_change: true }) })),
         other_weeks_waiting: waitingElsewhere.map((w) => ({ week_start: w.weekStart, waiting: w.count })),
@@ -189,25 +190,28 @@ const REVIEW: WorkTool[] = [
   },
 ];
 
-const most = <T extends { seconds: number }>(all: T[]) => all.filter((x) => x.seconds > 0).sort((a, b) => b.seconds - a.seconds).map(({ seconds, ...x }) => ({ ...x, recorded_hours: hours(seconds) }));
-
-/** Each person's time for one client, among the people this one sees, those who have left included, as Clients counts it. */
-function peopleOn(session: Session, { from, to }: { from: string; to: string }, clientId: string, db: Db) {
+/** Everything the people this one sees recorded, those who have left included, with each client's part of the time that had no project. */
+function seen(session: Session, { from, to }: { from: string; to: string }, db: Db) {
   return asAdmin(db, session.memberId, async (tx) => {
     const t = await loadOrg(tx, session.memberId);
     const access = requireAdmin(t, session);
-    const people = membersInScope(t, access, undefined, true);
-    await loadRollups(tx, t, access.org.id, from, to, people.map((m) => m.id));
+    const people = new Map(membersInScope(t, access, undefined, true).map((m) => [m.id, m]));
+    await loadRollups(tx, t, access.org.id, from, to, [...people.keys()]);
     await splitClientTime(tx, t, access.org, from, to);
-    const clientOf = new Map(t.projects.map((p) => [p.id, p.clientId]));
-    const names = new Map(t.projects.map((p) => [p.id, p.name]));
-    return people.map((m) => {
-      const own = t.dailyRollups.filter((r) => r.memberId === m.id && r.seconds > 0 && (r.projectId ? clientOf.get(r.projectId) : r.clientId) === clientId);
-      const total = (rows: typeof own) => rows.reduce((n, r) => n + r.seconds, 0);
-      return { name: m.name, seconds: total(own), projects: [...Map.groupBy(own, (r) => r.projectId)].map(([id, rows]) => ({ project: (id && names.get(id)) ?? "No project", recorded_hours: hours(total(rows)) })) };
-    });
-  });
+    const projects = new Map(t.projects.map((p) => [p.id, p]));
+    const teams = new Map(t.teams.map((x) => [x.id, x.name]));
+    return {
+      clients: t.clients.filter((c) => c.orgId === access.org.id),
+      rows: t.dailyRollups.filter((r) => people.has(r.memberId) && r.seconds > 0).map((r) => {
+        const project = r.projectId ? projects.get(r.projectId) : undefined;
+        return { person: people.get(r.memberId)!, clientId: project?.clientId ?? r.clientId, project: project?.name ?? "No project", seconds: r.seconds };
+      }),
+      teamsOf: (id: string) => t.teamMembers.flatMap((r) => (r.memberId === id ? teams.get(r.teamId) ?? [] : [])),
+    };
+  }, { isolationLevel: "repeatable read" });
 }
+const total = (rows: { seconds: number }[]) => rows.reduce((n, r) => n + r.seconds, 0);
+const by = <R extends { seconds: number }, K>(rows: R[], key: (r: R) => K) => [...Map.groupBy(rows, key)].sort((a, b) => total(b[1]) - total(a[1]));
 
 const PEOPLE: WorkTool[] = [
   {
@@ -215,10 +219,15 @@ const PEOPLE: WorkTool[] = [
     description: "Hours for each person this person may see, between two days, for everything or one client.",
     properties: { from: FROM, to: TO, client: CLIENT }, required: ["from", "to"],
     async run(args, session, db) {
-      const r = range(args);
-      if (args.client === undefined) return { ...r, people: most((await getPeople(session, r, db)).map(({ name, teams, seconds }) => ({ name, teams, seconds }))) };
-      const client = named((await getMe(session, db)).clients, args.client, "client");
-      return { ...r, client: client.name, people: most(await peopleOn(session, r, client.id, db)) };
+      const r = range(args), { clients, rows, teamsOf } = await seen(session, r, db);
+      const client = args.client === undefined ? undefined : named(clients, args.client, "client");
+      return {
+        ...r, ...(client && { client: client.name }),
+        people: by(client ? rows.filter((x) => x.clientId === client.id) : rows, (x) => x.person).map(([p, own]) => ({
+          name: p.name, teams: teamsOf(p.id), ...(p.status !== "active" && { has_left: true }), recorded_hours: hours(total(own)),
+          ...(client && { projects: by(own, (x) => x.project).map(([project, some]) => ({ project, recorded_hours: hours(total(some)) })) }),
+        })),
+      };
     },
   },
   {
@@ -226,10 +235,17 @@ const PEOPLE: WorkTool[] = [
     description: "Hours for each client and project between two days, from the people this person may see.",
     properties: { from: FROM, to: TO, client: CLIENT }, required: ["from", "to"],
     async run(args, session, db) {
-      const r = range(args);
-      const all = (await getCatalog(session, r, db)).clients;
-      const some = args.client === undefined ? all : [named(all, args.client, "client")];
-      return { ...r, clients: some.filter((c) => c.seconds > 0 || args.client !== undefined).sort((a, b) => b.seconds - a.seconds).map((c) => ({ client: c.name, recorded_hours: hours(c.seconds), projects: c.projects.filter((p) => p.seconds > 0).map((p) => ({ project: p.name, recorded_hours: hours(p.seconds), people: p.people })) })) };
+      const r = range(args), { clients, rows } = await seen(session, r, db);
+      const one = args.client === undefined ? undefined : named(clients, args.client, "client");
+      const names = new Map(clients.map((c) => [c.id, c.name]));
+      const some = one ? rows.filter((x) => x.clientId === one.id) : rows;
+      return {
+        ...r, ...(one && !some.length && { client: one.name, recorded_hours: 0 }),
+        clients: by(some, (x) => x.clientId).map(([id, own]) => ({
+          client: (id && names.get(id)) ?? "No client", recorded_hours: hours(total(own)),
+          projects: by(own, (x) => x.project).map(([project, part]) => ({ project, recorded_hours: hours(total(part)), people: new Set(part.map((x) => x.person.id)).size })),
+        })),
+      };
     },
   },
 ];
@@ -239,7 +255,7 @@ const ROSTER: WorkTool = {
   description: "Who has joined Daylens, and whose week was sent, with the week's total hours. It never shows what anyone worked on.",
   properties: { week: { ...WEEK, description: "Any day of the week, YYYY-MM-DD. Leave it out for last week" } },
   async run(args, session, db) {
-    const r = await getRoster(session, args.week === undefined ? undefined : day(args.week, "week"), db);
+    const r = await getRoster(session, args.week === undefined ? undefined : mondayOf(day(args.week, "week")), db);
     return { week_start: r.week, people: r.people.map((p) => ({ name: p.name, active: p.active, joined: p.joined, week_sent: p.sent, hours: Number(p.hours) })) };
   },
 };

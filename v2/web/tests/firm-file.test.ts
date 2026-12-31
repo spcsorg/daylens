@@ -189,7 +189,8 @@ it("gives everyone somewhere to put hours, in a department or not, and refuses t
   const { rows: [owner] } = await env.pool.query("select id from members where email = 'alice@nyungwe.example'");
   const session = { memberId: owner.id as string };
   await expect(finishStep(session, "share", env.db)).rejects.toMatchObject({ fields: { form: expect.stringMatching(/Eric Mugabo.*no project for their timesheet/) } });
-  await expect(markSetUp(env.db, "Nyungwe Partners", { apply: true })).rejects.toMatchObject({ fields: { people: expect.stringContaining("Sonia Uwase") } });
+  await expect(markSetUp(env.db, "Nyungwe Partners", { apply: true })).rejects.toMatchObject({ fields: { people: "4 people have no project to put hours on. Add --who to see who." } });
+  await expect(markSetUp(env.db, "Nyungwe Partners", { who: true })).rejects.toMatchObject({ fields: { people: expect.stringContaining("Sonia Uwase") } });
 
   const whole: FirmFile = { ...nyungwe, clients: [...nyungwe.clients!, { name: "Nyungwe", billable: false, projects: ["Internal"] }] };
   expect((await setUpFirm(whole, env.db)).withoutProject).toEqual([]);
@@ -241,4 +242,24 @@ it("adds projects to clients the firm already has, for nobody yet and private on
   expect(await sees("grace@kivu.example"), "Payroll waits for someone to be put on it").toEqual(["Client work", "Internal"]);
   await env.pool.query("update projects set archived_at = now() where org_id = $1 and name = 'Tax return'", [org]);
   expect((await setUpFirm(more, env.db, { apply: true })).added).toEqual({ departments: 0, clients: 0, people: 0, reportingLines: 0, assignments: 0 });
+});
+
+it("never puts the firm on unbilled work that is for one person, or gives a client back a department the owner took off", async () => {
+  const lodge: FirmFile = {
+    name: "Muhazi Partners", domains: ["muhazi.example"], timeZone: "Africa/Kigali", owner: { name: "Claire Uwase", email: "claire@muhazi.example" }, departments: ["Audit", "Tax"],
+    clients: [{ name: "Muhazi", billable: false, projects: ["Internal"] }, { name: "Rubavu Press", departments: ["Audit", "Tax"], projects: ["Books"] }],
+    people: [{ name: "Jean Mugisha", email: "jean@muhazi.example", department: "Audit" }],
+  };
+  await setUpFirm(lodge, env.db, { apply: true });
+  const { rows: [o] } = await env.pool.query("select id as owner, org_id as org from members where email = 'claire@muhazi.example'");
+  const { rows: [jean] } = await env.pool.query("select id from members where email = 'jean@muhazi.example'");
+  const on = async (client: string) => (await env.pool.query("select p.name as project, coalesce(t.name, m.name) as who from assignments a join projects p on p.id = a.project_id join clients c on c.id = p.client_id left join teams t on t.id = a.team_id left join members m on m.id = a.member_id where a.org_id = $1 and c.name = $2 order by 1, 2", [o.org, client])).rows.map((r) => r.project + ": " + r.who);
+  await env.pool.query("with c as (insert into clients (id, org_id, name, code, aliases, domains, billable) values (gen_random_uuid(), $1, 'School charity', 'SCH', '{}', '{}', false) returning id), p as (insert into projects (id, org_id, client_id, name, code, billable, keywords) select gen_random_uuid(), $1, id, 'Pro bono', 'SCHP', false, '{}' from c returning id) insert into assignments (org_id, project_id, member_id) select $1, id, $2 from p", [o.org, jean.id]);
+  const { rows: [tax] } = await env.pool.query("select t.id as team, c.id as client from teams t, clients c where t.org_id = $1 and t.name = 'Tax' and c.org_id = $1 and c.name = 'Rubavu Press'", [o.org]);
+  await env.pool.query("delete from client_teams where client_id = $1 and team_id = $2", [tax.client, tax.team]);
+  await env.pool.query("delete from assignments where team_id = $1 and project_id in (select id from projects where client_id = $2)", [tax.team, tax.client]);
+  await setUpFirm({ ...lodge, clients: lodge.clients!.map((c) => c.name === "Rubavu Press" ? { ...c, projects: ["Books", "Payroll"] } : c) }, env.db, { apply: true });
+  expect(await on("School charity")).toEqual(["Pro bono: Jean Mugisha"]);
+  expect(await on("Rubavu Press")).toEqual(["Books: Audit", "Payroll: Audit"]);
+  expect(await on("Muhazi")).toEqual(["Internal: Audit", "Internal: Claire Uwase", "Internal: Tax"]);
 });
