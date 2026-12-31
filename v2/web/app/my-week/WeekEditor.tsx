@@ -14,7 +14,7 @@ const states = { draft: "Draft", submitted: "Waiting for approval", rejected: "S
 const discard = (busy: boolean) => !busy && window.confirm("Discard your unsaved changes?");
 const hours = (lines: WeekLine[]) => hrs(lines.reduce((sum, line) => sum + line.hours * 3600, 0));
 
-export function WeekEditor({ week, current, summary, connector, request }: { week: MyWeek; current: string; summary: ReactNode; connector?: ReactNode; request?: ReactNode }) {
+export function WeekEditor({ week, current, summary, connector, request, project }: { week: MyWeek; current: string; summary: ReactNode; connector?: ReactNode; request?: ReactNode; project?: ReactNode }) {
   const [draft, setDraft] = useState<WeekLine[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -79,6 +79,7 @@ export function WeekEditor({ week, current, summary, connector, request }: { wee
   return (
     <>
       <Header title="My week" sub={dayRange(weekStart, end) + (lines.length || recorded ? ` · ${hours(lines)} entered, ${hrs(recorded)} recorded` : "")}>
+        {editable && project}
         <span className={`week-state ${status}`}>{week.changeRequest ? "Waiting for return" : states[status]}</span>
         <Steps earlier={link(-7)} later={weekStart < current ? link(7) : null} />
       </Header>

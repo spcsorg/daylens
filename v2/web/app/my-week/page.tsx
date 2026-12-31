@@ -4,6 +4,8 @@ import { validDate } from "@/lib/data/catalog";
 import { changeConnection } from "@/lib/data/claude";
 import { webOrigin } from "@/lib/web-config";
 import { getMyWeek } from "@/lib/data/my-week";
+import { myProjectRequest } from "@/lib/data/project-requests";
+import { AskForProject } from "../ProjectRequests";
 import { getMySummary, summaryRequest } from "@/lib/data/summaries";
 import { mondayOf } from "@/lib/domain/time";
 import { loadWeekAdmin, requireSession, today } from "@/lib/session";
@@ -31,9 +33,11 @@ export default async function MyWeekPage({ searchParams }: { searchParams: Promi
   const weekStart = week.weekStart;
   const origin = webOrigin();
   const request = !session.visit && <RequestChange week={week} memberId={session.memberId} />;
+  const project = !session.visit && week.role !== "owner" &&
+    <AskForProject memberId={session.memberId} weekStart={weekStart} request={await myProjectRequest(session, weekStart) ?? null} />;
   const connector = origin && !session.visit && <ClaudeRequests memberId={session.memberId} origin={origin} connected={await changeConnection(session)} />;
   const editor = (
-    <WeekEditor key={session.memberId + week.weekStart} week={week} request={request} connector={connector} current={mondayOf(now)} summary={
+    <WeekEditor key={session.memberId + week.weekStart} week={week} request={request} project={project} connector={connector} current={mondayOf(now)} summary={
       <Summary load={async () => summaryRequest(await getMySummary(session, weekStart))} />
     } />
   );

@@ -37,7 +37,8 @@ function useLink() {
   };
 }
 
-export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, teams, teamId, canExport, odoo }: {
+export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, teams, teamId, canExport, odoo, requests }: {
+  requests?: React.ReactNode;
   queue: TimesheetQueue;
   review: TimesheetReview | null;
   problem: string | null;
@@ -78,6 +79,7 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
   return (
     <div className="approvals">
       <Header title="Approvals" sub={`Week of ${dayOfMonth(week.from)} ${monthName(week.from)}`}>
+        {requests}
         <Steps earlier={link({ date: week.earlier })} later={week.later && link({ date: week.later })} />
         {canExport && <ExportButtons table="timesheets" params={{ date: week.from, team: teamId, tab }} />}
       </Header>

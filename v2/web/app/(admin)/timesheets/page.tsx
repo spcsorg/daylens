@@ -1,5 +1,7 @@
 import { getOdoo, getTimesheetReview, getTimesheets } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
+import { projectInbox } from "@/lib/data/project-requests";
+import { ReviewProject } from "../../ProjectRequests";
 import { period } from "@/lib/period";
 import { loadViewer, openPage, requireSession, today } from "@/lib/session";
 import { reviewRows, tabs } from "./queue";
@@ -14,6 +16,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: P
   const week = period("week", params.date, await today(timeZone));
   const teamId = admin ? params.team : undefined;
   const queue = await getTimesheets(session, { weekStart: week.from, teamId });
+  const inbox = await projectInbox(session);
   const tab = tabs.find((key) => key === params.tab) ?? "all";
   const rows = reviewRows(queue.people, tab);
   const selected = params.sheet ? rows.find((row) => row.sheet?.id === params.sheet) : rows.find((row) => row.sheet);
@@ -31,6 +34,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: P
     <TimesheetsScreen
       key={[week.from, tab, teamId].join("/")}
       queue={queue}
+      requests={<ReviewProject key={inbox.requests[0]?.id} memberId={session.memberId} inbox={inbox} />}
       tab={tab}
       week={week}
       teams={admin?.teams ?? null}

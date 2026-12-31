@@ -45,6 +45,7 @@ export interface WeekLine {
 }
 
 export interface MyWeek {
+  projectRequest?: ProjectRequest | null
   weekStart: string
   timeZone: string
   workingDays: number[]
@@ -72,10 +73,18 @@ export interface QueueRow {
 }
 
 export interface Approvals {
+  projectInbox?: ProjectInbox
   people: QueueRow[]
   waitingElsewhere: { weekStart: string; count: number }[]
   due: number
 }
+
+export type ProjectRequest = { status: 'pending'; with: string } | { status: 'assigned' | 'declined' }
+export type ProjectInbox = {
+  requests: { id: string; name: string; reason: string; weekStart: string; canForward: boolean }[]
+  projects: { id: string; name: string; client: string }[]
+}
+export type ProjectDecision = { id: string; action: 'assign'; projectId: string } | { id: string; action: 'forward' | 'decline' }
 
 export interface Review {
   changeRequest?: string
@@ -163,6 +172,8 @@ export interface FirmAnswers {
 export type FirmRead = keyof FirmAnswers
 
 export type FirmChange =
+  | { change: 'request-project'; body: { weekStart: string; reason: string } }
+  | { change: 'review-project'; body: ProjectDecision }
   | { change: 'request-change'; body: { weekStart: string; version: number; reason: string } }
   | { change: 'my-week'; body: { weekStart: string; version: number; submit: boolean; lines: WeekLine[] } }
   | { change: 'approve'; body: { sheets: { id: string; version: number }[] } }

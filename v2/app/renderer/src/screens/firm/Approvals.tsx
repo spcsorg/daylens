@@ -1,6 +1,6 @@
 // The weeks people sent, and what they sent, to approve or send back.
 import { useEffect, useState, type CSSProperties } from 'react'
-import type { QueueRow, Review } from '../../../../shared/firm.ts'
+import type { ProjectDecision, ProjectInbox, QueueRow, Review } from '../../../../shared/firm.ts'
 import { change, prepare, useFirm } from '../../lib/firm.ts'
 import { addDays, firmWeek, dayMonth, rangeTitle, shortDay } from '../../lib/format.ts'
 import { Button, Segmented } from '../../ui/controls.tsx'
@@ -34,9 +34,10 @@ export function Approvals({ nav, setNav, admin, timeZone }: { nav: FirmNav; setN
   const waitingOnReview = (r: QueueRow) => r.status === 'submitted' || !!r.changeRequested
   const rows = everyone.filter((r) => filter === 'submitted' ? waitingOnReview(r) : filter === 'all' || (filter === 'staff' ? r.status !== 'submitted' && r.status !== 'approved' : r.status === filter))
   const selected = rows.find((r) => r.memberId === nav.open) ?? rows[0]
-  const waiting = everyone.filter(waitingOnReview).length
+  const waiting = everyone.filter(waitingOnReview).length + (data?.projectInbox?.requests.length ?? 0)
   const summary = filter === 'staff' ? `${rows.length} with staff` : filter === 'approved' ? `${rows.length} approved` : waiting ? `${waiting} to review` : 'Nothing to review'
   const elsewhere = data?.waitingElsewhere[0]
+  const inbox = data?.projectInbox
   return (
     <>
       <WeekControls current={current} read="approvals" week={nav.week} onWeek={(week) => setNav({ ...nav, week })} />
@@ -46,7 +47,7 @@ export function Approvals({ nav, setNav, admin, timeZone }: { nav: FirmNav; setN
       </div>
       <div className="apps">
         {!data && <NotYet error={error} what="the timesheets" refetch={refetch} />}
-        {(everyone.length > 0 || elsewhere) && (
+        {(everyone.length > 0 || elsewhere || inbox?.requests.length) ? (
           <div className="firm-filters">
             {everyone.length > 0 && (
               <Segmented
@@ -78,9 +79,10 @@ export function Approvals({ nav, setNav, admin, timeZone }: { nav: FirmNav; setN
                 {elsewhere.count} to review · Week of {dayMonth(elsewhere.weekStart)}
               </button>
             )}
+            {inbox?.requests.length ? <ProjectRequests key={inbox.requests[0]!.id} inbox={inbox} /> : null}
           </div>
-        )}
-        {data && !rows.length && (
+        ) : null}
+        {data && !rows.length && !inbox?.requests.length && (
           <EmptyState>
             {!everyone.length ? 'No timesheets this week.' : filter === 'staff' ? 'Everyone has sent their week.' : filter === 'approved' ? 'No weeks approved yet.' : 'You’re caught up.'}
           </EmptyState>
@@ -115,6 +117,42 @@ export function Approvals({ nav, setNav, admin, timeZone }: { nav: FirmNav; setN
       </div>
     </>
   )
+}
+
+function ProjectRequests({ inbox }: { inbox: ProjectInbox }) {
+  const [open, setOpen] = useState(false)
+  const [projectId, setProjectId] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const { id, name, reason, weekStart, canForward } = inbox.requests[0]!
+  const decide = async (body: ProjectDecision) => {
+    if (busy) return
+    setBusy(true)
+    const failed = await change({ change: 'review-project', body })
+    setBusy(false)
+    if (failed) return setError(failed)
+    setOpen(false)
+  }
+  return <>
+    <button className="firm-elsewhere" type="button" onClick={() => setOpen(true)}>Project requests · {inbox.requests.length}</button>
+    {open && <Dialog label="Project request" onClose={() => !busy && setOpen(false)}>
+      <h2>Project request</h2>
+      <div className="firm-reason">
+        <b>{name} · {rangeTitle(weekStart, addDays(weekStart, 6))}</b>
+        <p className="firm-note">{reason}</p>
+        {!!inbox.projects.length && <select className="field" aria-label="Project" disabled={busy} value={projectId} onChange={e => setProjectId(e.target.value)}>
+          <option disabled value="">Choose a project</option>
+          {inbox.projects.map(p => <option key={p.id} value={p.id}>{p.client} · {p.name}</option>)}
+        </select>}
+        {error && <p role="alert">{error}</p>}
+        <div className="dialog-actions">
+          {!!inbox.projects.length && <Button kind="primary" disabled={busy || !projectId} onClick={() => void decide({ id, action: 'assign', projectId })}>Assign for this week</Button>}
+          {canForward && <Button disabled={busy} onClick={() => void decide({ id, action: 'forward' })}>Send to admin</Button>}
+          <Button kind="quiet" disabled={busy} onClick={() => void decide({ id, action: 'decline' })}>Decline</Button>
+        </div>
+      </div>
+    </Dialog>}
+  </>
 }
 
 /** What is worth a second look before approving. */

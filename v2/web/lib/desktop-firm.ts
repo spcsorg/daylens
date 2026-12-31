@@ -9,6 +9,7 @@ import { validDate } from "./data/catalog";
 import { changeConnection } from "./data/claude";
 import { myFolders } from "./data/folders";
 import { requestWeekChange } from "./data/week-changes";
+import { askForProject, decideProject, myProjectRequest, projectInbox, waitingProjects } from "./data/project-requests";
 import { getMyRole, getMyWeek, saveMyWeek, type WeekInput } from "./data/my-week";
 import type { Me } from "./data/queries";
 import { getReportPage } from "./data/reports";
@@ -34,7 +35,7 @@ const NO_PAGE = "You don’t have access to this page";
 export type Firm = {
   /** What the app may show, in the sidebar's order. */
   pages: FirmPage[];
-  /** Timesheets waiting for this person. Null when they couldn't be counted. */
+  /** Approvals waiting for this person. Null when they couldn't be counted. */
   waiting: number | null;
   /** Whether Chat can answer this person through Daylens at all, whatever is left of this month's cap. */
   chat: boolean;
@@ -77,8 +78,9 @@ export async function getFirm(session: Session): Promise<Firm> {
   const origin = webOrigin();
   const claude = origin && !session.visit ? { url: addToClaude(origin), connected: await changeConnection(session) } : undefined;
   const firm = { ...pages, chat, ai: localAi(choice), ...(chat && choice === "claude-first" && { claudeFirst: true }), ...(claude && { claude }) };
-  if (firm.me || !firm.pages.includes("approvals")) return firm;
-  const waiting = await getWaitingForReviewer(session).catch(() => {
+  if (!firm.pages.includes("approvals")) return firm;
+  const waiting = await Promise.all([firm.me ? firm.waiting : getWaitingForReviewer(session), waitingProjects(session)])
+    .then(([sheets, projects]) => sheets === null ? null : sheets + projects).catch(() => {
     serverFailure("NextRoute");
     return null;
   });
@@ -113,7 +115,7 @@ function readQuery(page: string, query: URLSearchParams) {
 export async function readFirmPage(session: Session, page: string, query: URLSearchParams) {
   const { date, range, teamId, clientId, id } = readQuery(page, query);
   if (page === "folders") return { data: await myFolders(session) };
-  if (page === "my-week") return { data: await getMyWeek(session, date && mondayOf(date)) };
+  if (page === "my-week") return { data: await withRequest(session, await getMyWeek(session, date && mondayOf(date))) };
 
   const base = page === "person" ? "people" : page === "approval" ? "approvals" : page;
   if (!Object.hasOwn(PAGES, base)) return null;
@@ -121,8 +123,11 @@ export async function readFirmPage(session: Session, page: string, query: URLSea
   const week = period("week", date, today);
   const { from, to } = week;
   switch (page) {
-    case "approvals":
-      return { period: week, data: await getTimesheets(session, { weekStart: from, teamId }) };
+    case "approvals": {
+      const queue = await getTimesheets(session, { weekStart: from, teamId });
+      const inbox = await projectInbox(session);
+      return { period: week, data: inbox.requests.length ? { ...queue, projectInbox: inbox } : queue };
+    }
     case "approval":
       if (!id) throw new RequestError("id");
       return { data: await getTimesheetReview(session, id) };
@@ -146,6 +151,10 @@ export async function readFirmPage(session: Session, page: string, query: URLSea
 }
 
 type Body = Record<string, unknown>;
+async function withRequest(session: Session, week: Awaited<ReturnType<typeof getMyWeek>>) {
+  if (week.role === "owner" || session.visit) return week;
+  return { ...week, projectRequest: await myProjectRequest(session, week.weekStart) };
+}
 const said = (value: unknown) => (typeof value === "string" ? value : "");
 /** A timesheet and the version of it the person was looking at. */
 const seen = (value: unknown): Seen => {
@@ -157,16 +166,24 @@ const seen = (value: unknown): Seen => {
 /** What the app can change, each as the web page's own button does it. */
 const ACTIONS: Record<string, (session: Session, body: Body) => Promise<unknown>> = {
   folders: myFolders,
+  "request-project": async (session, body) => {
+    await askForProject(session, body);
+    return withRequest(session, await getMyWeek(session, said(body.weekStart)));
+  },
+  "review-project": async (session, body) => {
+    await decideProject(session, body);
+    return {};
+  },
   "request-change": async (session, body) => {
     if (!Number.isInteger(body.version)) throw new RequestError("version");
     await requestWeekChange(session, body);
-    return getMyWeek(session, said(body.weekStart));
+    return withRequest(session, await getMyWeek(session, said(body.weekStart)));
   },
   "my-week": async (session, body) => {
     const input = body as WeekInput;
     const week = await saveMyWeek(session, input);
     if (input.submit) serverEvent("week_submitted");
-    return week;
+    return withRequest(session, week);
   },
   approve: async (session, body) => {
     const count = await approveTimesheets(session, Array.isArray(body.sheets) ? body.sheets.map(seen) : []);
@@ -188,7 +205,7 @@ const ACTIONS: Record<string, (session: Session, body: Body) => Promise<unknown>
 /** Makes one change, or null when there is no such change. */
 export async function writeFirm(session: Session, action: string, body: unknown) {
   if (!Object.hasOwn(ACTIONS, action)) return null;
-  if (action !== "my-week" && action !== "folders" && action !== "request-change") await requirePage(session, "approvals");
+  if (action !== "my-week" && action !== "folders" && action !== "request-change" && action !== "request-project") await requirePage(session, "approvals");
   if (typeof body !== "object" || !body || Array.isArray(body)) throw new RequestError("body");
   return { data: await ACTIONS[action]!(session, body as Body) };
 }

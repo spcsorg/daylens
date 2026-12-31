@@ -295,6 +295,68 @@ test('someone fills in their week, keeps it while they look elsewhere, and sends
   }
 })
 
+test('someone with no projects can request one without sending their local work', async () => {
+  const { d, service } = await start('employee')
+  try {
+    await service.evaluate(s => {
+      const week = s.firm!.answers['my-week'] as MyWeek
+      Object.assign(week, { projectRequest: null, lines: [], projects: [], version: 0 })
+    })
+    await place(d, 'My timesheet').click()
+    const ask = main(d).getByRole('button', { name: 'Request a project' })
+    await expect(ask).toBeVisible()
+    await attach(d, 'no-projects')
+    await ask.click()
+    const dialog = d.window.getByRole('dialog', { name: 'Request a project' })
+    await expect(dialog.getByRole('button', { name: 'Send request' })).toBeDisabled()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await ask.click()
+    await dialog.getByRole('textbox').fill('Quarterly stock count')
+    await attach(d, 'request-project')
+    await dialog.getByRole('button', { name: 'Send request' }).click()
+    await expect(main(d).getByText('Project request with Amara Quill')).toBeVisible()
+    expect(await service.evaluate(s => s.changes)).toEqual([{ change: 'request-project', body: { weekStart: '2031-03-03', reason: 'Quarterly stock count' } }])
+    await attach(d, 'project-pending')
+    await place(d, 'Today').click()
+    await service.evaluate(s => { (s.firm!.answers['my-week'] as MyWeek).status = 'approved' })
+    await place(d, 'My timesheet').click()
+    await expect(main(d).locator('.firm-state')).toContainText('Approved')
+    await expect(main(d).getByText('Project request with Amara Quill')).toHaveCount(0)
+    await done(d, service)
+  } finally {
+    await close(d)
+  }
+})
+
+for (const action of ['forward', 'assign', 'decline'] as const) {
+  test(`a lead can ${action} a project request without touching a timesheet`, async () => {
+    const { d, service } = await start('approver')
+    try {
+      await service.evaluate((s, action) => {
+        const queue = s.firm!.answers.approvals as Approvals
+        queue.projectInbox = {
+          requests: [{ id: 'request', weekStart: '2031-03-03', name: 'Cleo Marsh', reason: 'Quarterly stock count', canForward: true }],
+          projects: action === 'forward' ? [] : [{ id: 'monthly', client: 'Harbor Studio', name: 'Monthly books' }],
+        }
+      }, action)
+      await place(d, 'Approvals').click()
+      const requests = main(d).getByRole('button', { name: 'Project requests · 1' })
+      await requests.click()
+      const dialog = d.window.getByRole('dialog', { name: 'Project request' })
+      await expect(dialog.getByText('Quarterly stock count')).toBeVisible()
+      if (action === 'assign') await dialog.getByRole('combobox').selectOption('monthly')
+      if (action === 'forward') await expect(dialog.getByRole('combobox')).toHaveCount(0)
+      await attach(d, `project-${action}`)
+      await dialog.getByRole('button', { name: action === 'forward' ? 'Send to admin' : action === 'assign' ? 'Assign for this week' : 'Decline' }).click()
+      await expect(requests).toHaveCount(0)
+      expect(await service.evaluate(s => s.changes)).toEqual([{ change: 'review-project', body: { id: 'request', action, ...(action === 'assign' && { projectId: 'monthly' }) } }])
+      await done(d, service)
+    } finally {
+      await close(d)
+    }
+  })
+}
+
 test('a week sent and approved elsewhere shows the firm’s hours without losing local edits', async () => {
   const { d, service } = await start('employee')
   try {

@@ -217,14 +217,17 @@ async function checkSend({ weekStart, version, lines, submit }: Extract<FirmChan
 /** Makes one change and waits until what it touched is up to date. Says what went wrong, in the server's words when it has them. */
 export async function change(what: FirmChange): Promise<string | null> {
   const r = await act({ a: 'firm_change', ...what }).catch(() => ({ ok: false as const, error: 'network', message: undefined }))
-  const mine = what.change === 'my-week' || what.change === 'request-change'
-  const sheets = mine ? [] : what.change === 'approve' ? what.body.sheets : [what.body.sheet]
+  const mine = what.change === 'my-week' || what.change === 'request-change' || what.change === 'request-project'
+  const sheets = mine || what.change === 'review-project' ? [] : what.change === 'approve' ? what.body.sheets : [what.body.sheet]
   const affected = (read: string, query: Query) => read !== 'approval' || sheets.some(s => s.id === query.id)
   for (const key of asking.keys()) if (affected(...split(key))) outdated.add(key)
   if (!r.ok && r.error === 'network' && what.change === 'my-week') return checkSend(what.body)
   const page: FirmPage = mine ? 'my-week' : 'approvals'
   // A saved week comes back whole, so it is shown without asking for it again.
   const saved = r.ok && mine ? (r.result as { data: MyWeek } | null)?.data : null
+  if (r.ok && what.change === 'request-project' && (!validWeek(saved) || saved.weekStart !== what.body.weekStart || !saved.projectRequest)) {
+    return 'Couldn’t confirm your request. Check this week before trying again.'
+  }
   if (r.ok && what.change === 'my-week' && (!validWeek(saved) || saved.weekStart !== what.body.weekStart ||
     !confirmed(saved, what.body) || (what.body.submit && saved.status !== 'submitted' && saved.status !== 'approved'))) {
     return checkSend(what.body)

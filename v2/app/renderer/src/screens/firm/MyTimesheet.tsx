@@ -57,7 +57,7 @@ function OfflineWeek({ weekStart, retry }: { weekStart: string; retry: () => voi
   return <EmptyState action={<Button onClick={retry}>Try again</Button>}><span role="status">{message}</span></EmptyState>
 }
 
-function RequestChange({ week, onClose }: { week: MyWeek; onClose: () => void }) {
+function RequestChange({ week, project, onClose }: { week: MyWeek; project: boolean; onClose: () => void }) {
   const [reason, setReason] = useState('')
   const [version] = useState(week.version)
   const [busy, setBusy] = useState(false)
@@ -67,17 +67,20 @@ function RequestChange({ week, onClose }: { week: MyWeek; onClose: () => void })
     if (busy || changed || !reason.trim()) return
     setBusy(true)
     setError(null)
-    const failed = await change({ change: 'request-change', body: { weekStart: week.weekStart, version, reason: reason.trim() } })
+    const failed = await change(project
+      ? { change: 'request-project', body: { weekStart: week.weekStart, reason: reason.trim() } }
+      : { change: 'request-change', body: { weekStart: week.weekStart, version, reason: reason.trim() } })
     setBusy(false)
     if (failed) return setError(failed)
     onClose()
   }
+  const title = project ? 'Request a project' : 'Request a change'
   return (
-    <Dialog label="Request a change" onClose={() => { if (!busy) onClose() }}>
-      <h2>Request a change</h2>
+    <Dialog label={title} onClose={() => { if (!busy) onClose() }}>
+      <h2>{title}</h2>
       <form className="firm-reason" onSubmit={(event) => { event.preventDefault(); void send() }}>
-        <p>Ask your reviewer to send back {rangeTitle(week.weekStart, addDays(week.weekStart, 6))} so you can edit your hours.</p>
-        <textarea className="field" autoFocus rows={4} aria-label="What needs to change" placeholder="What do you need to correct?" value={reason} disabled={busy} maxLength={1000} onChange={(e) => setReason(e.target.value)} />
+        {!project && <p>Ask your reviewer to send back {rangeTitle(week.weekStart, addDays(week.weekStart, 6))} so you can edit your hours.</p>}
+        <textarea className="field" autoFocus rows={4} aria-label={project ? 'What did you work on?' : 'What needs to change'} placeholder={project ? 'What did you work on?' : 'What do you need to correct?'} value={reason} disabled={busy} maxLength={1000} onChange={(e) => setReason(e.target.value)} />
         {(changed || error) && <p role="alert">{changed ? 'This week changed. Cancel and check it again.' : error}</p>}
         <div className="dialog-actions">
           <Button kind="primary" type="submit" loading={busy} disabled={changed || !reason.trim()}>Send request</Button>
@@ -110,7 +113,7 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
   const toast = useToast()
   const { data: here } = useQuery({ q: 'firm_days', start: week.weekStart }, { live: week.weekStart === firmWeek(week.timeZone) })
   const { draft, busy, ready, storageError, writing } = useDraft(week)
-  const [requesting, setRequesting] = useState(false)
+  const [requesting, setRequesting] = useState<'project' | 'change' | null>(null)
   const locked = week.status === 'submitted' || week.status === 'approved'
   const [everyDay, setEveryDay] = useState(false)
   const [checked, setChecked] = useState(false)
@@ -120,6 +123,7 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
   const lines = editable && draft ? draft.lines : week.lines
   const workingDay = (date: string) => week.workingDays.includes(new Date(`${date}T00:00:00Z`).getUTCDay() || 7)
   const blank = editable && !lines.length && !week.lines.length
+  const request = editable ? week.projectRequest : undefined
   const available = blank ? new Set(week.projects.flatMap((p) => p.dates)) : null
   // If assignments only cover days outside the working week, show those days first.
   const regular = !available || [...available].some(workingDay)
@@ -152,10 +156,15 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
           <p className="firm-state" role="status">
             {busy === 'send' ? 'Sending…' : check ? (
               <>Couldn’t confirm this week’s status. <Button kind="quiet" onClick={check}>Check status</Button></>
-            ) : available?.size === 0 ? 'No projects are assigned to you this week. Ask your admin to assign one.'
+            ) : request?.status === 'pending' ? `Project request with ${request.with}`
+              : request?.status === 'declined' ? 'Project request declined'
+              : request?.status === 'assigned' ? 'Project assigned'
+              : request === null && available?.size === 0 ? 'No projects this week'
+              : available?.size === 0 ? 'No projects are assigned to you this week. Ask your admin to assign one.'
               : blank && !week.version && !week.tracked.some((day) => day.seconds) ? 'Daylens adds matching client work here. You can also enter hours yourself.'
               : state(week)}
-            {locked && !week.changeRequest && <Button kind="quiet" onClick={() => setRequesting(true)}>Request a change</Button>}
+            {request !== undefined && request?.status !== 'pending' && <Button kind="quiet" disabled={!!busy || !!check} onClick={() => setRequesting('project')}>Request a project</Button>}
+            {locked && !week.changeRequest && <Button kind="quiet" onClick={() => setRequesting('change')}>Request a change</Button>}
           </p>
           {locked && week.changeRequest && (
             <div className="firm-note" role="status">
@@ -163,7 +172,7 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
               <p>{week.changeRequest}</p>
             </div>
           )}
-          {requesting && !week.changeRequest && <RequestChange week={week} onClose={() => setRequesting(false)} />}
+          {requesting && !week.changeRequest && <RequestChange week={week} project={requesting === 'project'} onClose={() => setRequesting(null)} />}
           {storageError && <p role="alert">Couldn’t update the draft on this computer. Save your changes before quitting.</p>}
           {week.reviewNote && (
             <div className="firm-note">

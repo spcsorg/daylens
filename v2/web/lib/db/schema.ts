@@ -209,6 +209,27 @@ export const projects = pgTable(
   ],
 );
 
+export const projectRequests = pgTable(
+  "project_requests",
+  {
+    id: id(),
+    orgId: orgId(),
+    memberId: uuid().notNull(),
+    weekStart: date().notNull(),
+    reason: text().notNull(),
+    forwarded: boolean().notNull().default(false),
+    status: text().$type<"pending" | "assigned" | "declined">().notNull().default("pending"),
+    requestedAt: at().notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ columns: [t.orgId, t.memberId], foreignColumns: [members.orgId, members.id] }).onDelete("cascade"),
+    uniqueIndex("project_request_week").on(t.memberId, t.weekStart),
+    check("project_request_monday", sql`extract(isodow from ${t.weekStart}) = 1`),
+    check("project_request_reason", sql`char_length(btrim(${t.reason})) between 1 and 1000`),
+    check("project_request_status", sql`${t.status} in ('pending', 'assigned', 'declined')`),
+  ],
+);
+
 export const assignments = pgTable(
   "assignments",
   {
