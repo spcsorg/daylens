@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vite
 import { GET } from "@/app/api/desktop/update/route";
 import { installerLink } from "@/app/start/actions";
 import Start from "@/app/start/page";
+import { WindowsSteps } from "@/app/start/Start";
 import { currentSession, webIdentity } from "@/lib/auth";
 import { appDb } from "@/lib/db/client";
 import { requireSession } from "@/lib/session";
@@ -128,4 +129,24 @@ it("offers the right download on Mac and Windows, and names the firm", async () 
   const phone = await page();
   expect(phone).toContain("Open this on your work computer");
   expect(phone).not.toContain("Download for Windows");
+});
+
+it("shows the uncommon-download menu only in Edge, and the Windows warning in both browsers", async () => {
+  for (const edge of [true, false]) {
+    agent.value = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/143.0 Safari/537.36${edge ? " Edg/143.0" : ""}`;
+    const download = (await Start()).props.children;
+    expect(download.props.edge).toBe(edge);
+    const html = renderToStaticMarkup(createElement(WindowsSteps, download.props));
+    expect(html).toContain("Windows protected your PC");
+    expect(html).toContain("More info");
+    expect(html).toContain("Run anyway");
+    if (edge) {
+      expect(html).toContain("isn’t commonly downloaded");
+      expect(html).toContain("More actions, Keep, then the arrow next to Delete and Keep anyway");
+      expect(html).toContain("Open file");
+    } else {
+      expect(html).not.toContain("Keep");
+      expect(html).toContain("open the Daylens Enterprise file");
+    }
+  }
 });

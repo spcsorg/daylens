@@ -45,7 +45,7 @@ export default async function Start() {
     .where(and(eq(members.orgId, me.orgId), eq(members.role, "owner"), eq(members.status, "active"))).orderBy(asc(members.name)).limit(1);
   return (
     <SignInShell desktop>
-      <Download platform={platform} name={me.name.split(" ")[0]!} firm={me.firm} email={me.email} ask={owner && owner.id !== memberId ? owner.name : null} />
+      <Download platform={platform} edge={/\bEdg\//.test(agent)} name={me.name.split(" ")[0]!} firm={me.firm} email={me.email} ask={owner && owner.id !== memberId ? owner.name : null} />
     </SignInShell>
   );
 }

@@ -7,7 +7,45 @@ import { Dialog } from "../ui/controls";
 import type { WorkPlatform } from "../../../app/shared/workRelease";
 import { installerLink } from "./actions";
 
-export function Download({ name, firm, email, ask, platform }: { platform: WorkPlatform; name: string; firm: string; email: string; ask: string | null }) {
+export function WindowsSteps({ edge, email, ask }: { edge: boolean; email: string; ask: string | null }) {
+  return (
+    <ol className="start-steps">
+      <li>
+        {edge ? <>
+          In Edge’s <b>Downloads</b>, point to the file if you see this warning.
+          <div className="start-edge" role="img" aria-label="Daylens Enterprise isn’t commonly downloaded. Choose More actions, Keep, then the arrow next to Delete and Keep anyway.">
+            <div>
+              <Icon name="alert" />
+              <span>Daylens-Enterprise-…exe isn’t commonly downloaded</span>
+              <span className="start-mark">⋯</span>
+              <Icon name="arrow-right" />
+              <span className="start-mark">Keep</span>
+            </div>
+            <div>
+              <span>Make sure you trust…</span>
+              <span className="start-delete">Delete <span className="start-mark"><Icon name="chevron-down" /></span></span>
+              <Icon name="arrow-right" />
+              <span className="start-mark">Keep anyway</span>
+            </div>
+          </div>
+          Choose <b>Open file</b>.
+        </> : <>In <b>Downloads</b>, open the Daylens Enterprise file.</>}
+      </li>
+      <li>
+        If Windows doesn’t recognize Daylens, choose <b>More info</b>, then <b>Run anyway</b>.
+        <div className="start-warning" aria-hidden="true">
+          <b>Windows protected your PC</b>
+          <span className="start-mark">More info</span>
+          <span className="start-mark start-run">Run anyway</span>
+        </div>
+        {!ask && <>Blocked? Ask whoever set up Daylens.</>}
+      </li>
+      <li>Daylens opens. Sign in with {email}.</li>
+    </ol>
+  );
+}
+
+export function Download({ name, firm, email, ask, platform, edge = false }: { platform: WorkPlatform; edge?: boolean; name: string; firm: string; email: string; ask: string | null }) {
   const mac = platform === "darwin";
   const [state, setState] = useState<"before" | "busy" | "started" | "failed">("before");
   const [downloaded, setDownloaded] = useState(false);
@@ -34,19 +72,7 @@ export function Download({ name, firm, email, ask, platform }: { platform: WorkP
           <li>Open it and sign in with {email}.</li>
         </ol>
       ) : (
-        <ol className="start-steps">
-          <li>Open the file you downloaded. If your browser stops it, choose <b>Keep</b>.</li>
-          <li>
-            Windows doesn’t know Daylens yet, so it asks first. Choose <b>More info</b>, then <b>Run anyway</b>.
-            <div className="start-warning" aria-hidden="true">
-              <b>Windows protected your PC</b>
-              <span className="start-mark">More info</span>
-              <span className="start-mark start-run">Run anyway</span>
-            </div>
-            Blocked, with no <b>Run anyway</b>? This computer only allows apps Windows knows. {ask ? `Tell ${ask}.` : "Tell whoever set up Daylens."}
-          </li>
-          <li>Daylens opens. Sign in with {email}.</li>
-        </ol>
+        <WindowsSteps edge={edge} email={email} ask={ask} />
       ))}
       <div className="wl-field">
         {state === "failed" && <p role="alert">The download didn’t start. Try again.</p>}

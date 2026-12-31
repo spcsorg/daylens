@@ -11,6 +11,25 @@
 .start-steps b { font-weight: 600; color: var(--ink); }
 .start-note { font: var(--ent-label); color: var(--muted); }
 
+.start-edge {
+  max-width: 336px;
+  margin-block: 8px;
+  overflow: hidden;
+  border: 1px solid #dedede;
+  border-radius: 8px;
+  color: #202020;
+  background: white;
+  font: var(--ent-label);
+}
+.start-edge > div { display: flex; align-items: center; gap: 6px; padding: 8px 10px; }
+.start-edge > div:first-child { background: #e1e1e1; }
+.start-edge > div:first-child > svg:first-child { color: #8c5e16; }
+.start-edge svg { flex-shrink: 0; }
+.start-edge > div > span:first-of-type { min-width: 0; overflow-wrap: anywhere; }
+.start-edge .start-mark { white-space: nowrap; outline-color: #0b5cad; }
+.start-delete { display: flex; align-items: center; padding: 3px 4px 3px 8px; gap: 6px; color: white; background: #0b5cad; border-radius: 6px; }
+.start-delete .start-mark { display: flex; padding: 2px; outline-color: #ffd84d; }
+
 /* A small drawing of Windows's own blue notice, with the two places to press outlined. */
 .start-warning {
   display: grid;
