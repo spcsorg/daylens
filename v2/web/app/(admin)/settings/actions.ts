@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { saveOdoo, setAccess, setFirmAi, setLeaveSync, syncLeaveNow, setMemberActive, updateMember, updatePolicy, ValidationError } from "@/lib/data";
 import { AccessError, type Session } from "@/lib/data/access";
+import { saveChatCap } from "@/lib/chat";
 import { importSales } from "@/lib/data/odoo-sales";
 import { setAppExclusion } from "@/lib/data/settings";
 import type { Fields } from "@/lib/data/catalog";
@@ -53,6 +54,10 @@ export async function savePolicy(input: { timeZone?: unknown; coreStart?: unknow
 
 export async function pickAi(ai: unknown) {
   return run("change Chat", (s) => setFirmAi(s, ai as ChatChoice | null));
+}
+
+export async function saveCap(firm: number, person: number) {
+  return run("save the limits", (s) => saveChatCap(s, { firm: num(firm), person: num(person) }));
 }
 
 export async function saveMember(id: string, input: { role?: unknown; teamIds?: unknown }) {

@@ -3,13 +3,34 @@ import { appDb, type Db } from "../db/client";
 import { clientAssignments, teamMembers } from "../db/schema";
 import { localDate } from "../domain/time";
 import { AccessError, requireMemberInScope, requirePower, type Session } from "./access";
-import { asWriter, audit, ValidationError } from "./catalog";
+import { asWriter, audit, putOnClient, takeOffClient, ValidationError } from "./catalog";
+
+const NOT_ON_IT = "On the Clients page";
 
 export type DirectoryEdit =
   | { kind: "team"; memberId: string; teamId: string | null }
   | { kind: "approver"; memberId: string; approverId: string | null }
   | { kind: "client"; memberId: string; clientId: string; assigned: boolean }
   | { kind: "createTeam"; name: string };
+
+/**
+ * Gives someone a client, or takes it away. Someone who isn't on any of its projects goes on the open ones, so there is
+ * something to put their hours on; those they were given by name go with the client.
+ */
+export async function giveClient(session: Session, input: Extract<DirectoryEdit, { kind: "client" }>, db: Db = appDb()) {
+  const { memberId, clientId, assigned } = input;
+  if (!assigned) {
+    await editDirectory(session, input, db);
+    return takeOffClient(session, clientId, { memberId }, db);
+  }
+  try {
+    await editDirectory(session, input, db);
+  } catch (e) {
+    if (!(e instanceof ValidationError) || !e.fields.clientId?.startsWith(NOT_ON_IT)) throw e;
+    await putOnClient(session, clientId, { memberId }, db);
+    await editDirectory(session, input, db);
+  }
+}
 
 export function editDirectory(session: Session, input: DirectoryEdit, db: Db = appDb()) {
   // Settings checks who names this approver before changing their role.
@@ -62,7 +83,7 @@ export function editDirectory(session: Session, input: DirectoryEdit, db: Db = a
           where p.org_id = ${orgId} and p.client_id = ${clientId} and p.archived_at is null
             and (a.member_id = ${memberId} or exists (select 1 from team_members tm where tm.org_id = a.org_id and tm.team_id = a.team_id and tm.member_id = ${memberId}))
             and (a.starts_at is null or a.starts_at <= ${today}::date) and (a.ends_at is null or a.ends_at >= ${today}::date) limit 1`);
-        if (!eligible.rowCount) throw new ValidationError({ clientId: "On the Clients page, put this person on an open project for this client first." });
+        if (!eligible.rowCount) throw new ValidationError({ clientId: `${NOT_ON_IT}, put this person on an open project for this client first.` });
       }
       const result = assigned
         ? await tx.insert(clientAssignments).values({ orgId, memberId, clientId }).onConflictDoNothing()

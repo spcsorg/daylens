@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { getMyWeek, saveMyWeek } from "@/lib/data/my-week";
 import { assign, createClient, createProject, getDirectory, setAccess, setProjectArchived, ValidationError } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
-import { editDirectory, type DirectoryEdit } from "@/lib/data/directory";
+import { editDirectory, giveClient, type DirectoryEdit } from "@/lib/data/directory";
 import { asAdmin } from "@/lib/db/client";
 import * as store from "@/lib/db/store";
 import { makeFirmAdmin, seededDatabase } from "./db";
@@ -186,6 +186,28 @@ it("leaves assignments made on the Clients page when a client is ticked and unti
   expect(saved.projects).toMatchObject([{ id: current, dates: [] }]);
   expect((await getMyWeek({ memberId }, "2026-11-16", db)).projects).toEqual([]);
 });
+it("gives someone just added a client in one step, and takes back what it gave", async () => {
+  const { db, pool } = env;
+  const actor = { memberId: owner() };
+  const memberId = randomUUID();
+  await pool.query(`insert into members (id, org_id, name, email, title, role, status)
+    values ($1, $2, 'Just added', 'just.added@kestrelvale.example', '', 'employee', 'active')`, [memberId, staff().orgId]);
+  const clientId = await createClient(actor, { name: "Umucyo Hotels", code: "UMU", billable: true, aliases: [], domains: [], emailDomains: [], private: true } as Parameters<typeof createClient>[1], db);
+  const give = (assigned: boolean) => giveClient(actor, { kind: "client", memberId, clientId, assigned }, db);
+  await expect(give(true)).rejects.toThrow("Add a project to Umucyo Hotels first");
+  const projectId = await createProject(actor, { clientId, name: "Books", code: "UMU-B", billable: true, keywords: [] }, db);
+  const sees = async () => (await getDirectory(actor, db)).people.find((p) => p.id === memberId)!.clients.map((c) => c.id);
+  const weekStart = "2026-11-23";
+  const open = async () => (await getMyWeek({ memberId }, weekStart, db)).projects.map((p) => p.id);
+  for (let i = 0; i < 2; i++) await give(true);
+  expect(await sees()).toEqual([clientId]);
+  expect(await open()).toEqual([projectId]);
+  await give(false);
+  expect(await sees()).toEqual([]);
+  expect(await open()).toEqual([]);
+  await expect(giveClient({ memberId: staff().id }, { kind: "client", memberId, clientId, assigned: true }, db)).rejects.toThrow(AccessError);
+});
+
 it("cannot assign a week to someone becoming an admin without approval rights", async () => {
   const { db, pool } = env;
   const approverId = randomUUID();

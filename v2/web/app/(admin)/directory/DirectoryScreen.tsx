@@ -5,6 +5,7 @@ import type { getDirectory } from "@/lib/data";
 import { clientTones } from "@/lib/colors";
 import { ROLES, type GivenRole } from "@/lib/domain/roles";
 import { Avatar } from "../../ui/Avatar";
+import { CopyButton } from "../../ui/CopyButton";
 import { Dialog, Field, Toggle, ToastView, useToast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { Header } from "../../ui/parts";
@@ -21,12 +22,13 @@ const save = (input: Parameters<typeof saveDirectory>[0]) =>
 const first = (name: string) => name.split(" ")[0];
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-export function DirectoryScreen({ data, sample, inviting = false }: { data: Directory; sample: boolean; inviting?: boolean }) {
+export function DirectoryScreen({ data, sample, link = "", inviting = false }: { data: Directory; sample: boolean; link?: string; inviting?: boolean }) {
   const { people, clients, canManage } = data;
   const [byClient, setByClient] = useState(false);
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<string | null>();
   const [form, setForm] = useState<Form | null>(inviting && canManage ? "invite" : null);
+  const [added, setAdded] = useState<string | null>(null);
   const details = useRef<HTMLElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const activeView = useRef<HTMLButtonElement>(null);
@@ -56,6 +58,7 @@ export function DirectoryScreen({ data, sample, inviting = false }: { data: Dire
           <button type="button" ref={byClient ? activeView : null} aria-pressed={byClient} onClick={() => setByClient(true)}>By client</button>
         </div>
         {canManage && <button type="button" className="btn primary small" onClick={() => setForm("invite")}><Icon name="plus" />Invite people</button>}
+        {canManage && link && <CopyButton text={link}>Copy setup link</CopyButton>}
       </Header>
       <section className="directory-list">
         <div className="scroll">
@@ -119,9 +122,21 @@ export function DirectoryScreen({ data, sample, inviting = false }: { data: Dire
       </aside>}
       {form && <DirectoryDialog sample={sample} form={form} teams={data.teams} givesRoles={data.givesRoles} onClose={closeForm} onSaved={(name, id) => {
         closeForm();
-        if (form === "invite" && id) setSelected(id);
-        notify({ text: form === "invite" ? (sample ? `Added ${name} to the sample directory.` : `${name} can now sign in with their work email.`) : `Created ${name}.` });
+        if (form !== "invite") return notify({ text: `Created ${name}.` });
+        if (id) setSelected(id);
+        setAdded(name);
       }} />}
+      {added && (
+        <Dialog title={`${first(added)} is in`} onClose={() => setAdded(null)} onSubmit={() => setAdded(null)}>
+          <p>Send {first(added)} this link. They sign in with their work email and download Daylens.</p>
+          <div className="directory-link">
+            <b>{link.replace(/^https?:\/\//, "")}</b>
+            <CopyButton text={link}>Copy link</CopyButton>
+          </div>
+          <p className="muted">Everyone uses the same link. Next, choose {first(added)}’s clients.</p>
+          <div className="dialog-actions"><button type="submit" className="btn primary small">Done</button></div>
+        </Dialog>
+      )}
       <ToastView toast={toast} />
     </div>
   );
@@ -224,7 +239,7 @@ function DirectoryDialog({ form, teams, givesRoles, sample, onClose, onSaved }: 
   };
   return (
     <Dialog title={invite ? "Invite people" : "Create team"} onClose={() => { if (!busy) onClose(); }} onSubmit={submit}>
-      {invite && <p>{sample ? "Sample directory only. No work account or invitation will be created." : "They can sign in with their work email. Daylens won’t send an invitation email."}</p>}
+      {invite && <p>{sample ? "Sample directory only. No work account or invitation will be created." : "Next you’ll get the link to send them. Daylens sends no email itself."}</p>}
       <Field label={invite ? "Name" : "Team name"}>
         <input ref={nameInput} className="field" required readOnly={busy} value={name} onChange={(e) => setName(e.target.value)} />
       </Field>

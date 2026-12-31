@@ -2,8 +2,8 @@ import "server-only";
 import { CLAUDE_FIRST } from "../../app/shared/firm";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { claude, type ChatProvider } from "./chat-claude";
-import type { Session } from "./data/access";
-import { ValidationError } from "./data/catalog";
+import { AccessError, type Session } from "./data/access";
+import { asWriter, audit, ValidationError } from "./data/catalog";
 import { appDb, type Db, type Tx } from "./db/client";
 import { chatCalls, chatCaps, members, orgs } from "./db/schema";
 import { addDays, dayStart, localDate } from "./domain/time";
@@ -41,6 +41,9 @@ async function capOf(tx: Tx | Db, session: Session) {
     .where(and(eq(members.id, session.memberId), eq(members.status, "active")));
   return row && row.firmCents > 0 && row.personCents > 0 ? row : null;
 }
+
+/** Whether this server has an AI of its own to answer with. */
+export const chatKeyed = () => !!provider();
 
 /** Whether Chat can answer this person through Daylens at all, whatever is left of this month's cap. */
 export async function chatAvailable(session: Session, db: Db = appDb()): Promise<boolean> {
@@ -154,12 +157,28 @@ export async function chatUse(db: Db, now = Date.now()): Promise<ChatUse[]> {
   }));
 }
 
-/** Sets what a firm and each of its people may spend in a month. Zero for either turns Chat off. */
-export async function setChatCap(db: Db, { name, firm, person }: { name: string; firm: number; person: number }, apply = true) {
+function capInCents(firm: number, person: number) {
   const cents = [firm, person].map((dollars) => Math.round(dollars * 100));
   if (cents.some((n) => !Number.isSafeInteger(n) || n < 0 || n > 1_000_000)) throw new ValidationError({ cap: "Give each cap in US dollars, from 0 to 10000." });
   const [firmCents, personCents] = cents as [number, number];
   if (firmCents && personCents > firmCents) throw new ValidationError({ cap: "One person’s cap can’t be more than the firm’s." });
+  return { firmCents, personCents };
+}
+
+/** The same from Settings › Usage, by the firm's owner. The signed-in person's own connection can't read or write caps, so who they are is settled first. */
+export async function saveChatCap(session: Session, { firm, person }: { firm: number; person: number }, db: Db = appDb()) {
+  const cap = capInCents(firm, person);
+  const orgId = await asWriter(session, db, async (tx, _, access) => {
+    if (access.member.role !== "owner" || access.member.support) throw new AccessError("Only the firm’s owner can change what Chat may cost.");
+    await audit(tx, access, "org.chat_cap_changed", `org:${access.org.id}`, `$${firm} a month, $${person} each`);
+    return access.org.id;
+  });
+  await db.insert(chatCaps).values({ orgId, ...cap }).onConflictDoUpdate({ target: chatCaps.orgId, set: cap });
+}
+
+/** Sets what a firm and each of its people may spend in a month. Zero for either turns Chat off. */
+export async function setChatCap(db: Db, { name, firm, person }: { name: string; firm: number; person: number }, apply = true) {
+  const { firmCents, personCents } = capInCents(firm, person);
   const found = await db.select({ id: orgs.id }).from(orgs).where(eq(orgs.name, name));
   if (found.length !== 1) throw new ValidationError({ name: found.length ? `${found.length} firms are named “${name}”. Rename one first.` : `No firm is named “${name}”.` });
   if (!apply) return;

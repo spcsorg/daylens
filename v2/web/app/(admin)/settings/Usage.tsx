@@ -1,7 +1,9 @@
 import { usd } from "@/lib/format";
 import { getUsage } from "@/lib/data/usage";
 import { requireSession } from "@/lib/session";
+import { chatKeyed } from "@/lib/chat";
 import { Stat, Steps } from "../../ui/parts";
+import { ChatCap } from "./ChatCap";
 
 export async function Usage({ date }: { date?: string }) {
   const data = await getUsage(await requireSession(), date);
@@ -43,6 +45,7 @@ export async function Usage({ date }: { date?: string }) {
             <span className="settings-row-detail">{data.personal ? `${usd(data.personal / 100)} per person` : "No individual allowance"}</span>
           </div>
           <strong>{data.limit ? usd(data.limit / 100) : "Off"}</strong>
+          <ChatCap firm={data.limit / 100} person={data.personal / 100} keyed={chatKeyed()} />
         </div>
       </div>
     </section>

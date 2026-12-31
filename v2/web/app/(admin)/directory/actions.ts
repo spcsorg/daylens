@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { AccessError } from "@/lib/data/access";
 import { ValidationError } from "@/lib/data/catalog";
-import { editDirectory, type DirectoryEdit } from "@/lib/data/directory";
+import { editDirectory, giveClient, type DirectoryEdit } from "@/lib/data/directory";
 import { addPerson, setPersonRole } from "@/lib/data/setup";
 import { ROLES, type GivenRole } from "@/lib/domain/roles";
 import { serverEvent } from "@/lib/serverEvents";
@@ -22,7 +22,9 @@ export async function saveDirectory(input: DirectoryEdit | Invite | RoleChange):
       ? await addPerson(session, { name: input.name, email: input.email, role: input.role, teamId: input.teamId })
       : input.kind === "role"
         ? await setPersonRole(session, input.memberId, input.role, input.teamId)
-        : await editDirectory(session, input);
+        : input.kind === "client"
+          ? await giveClient(session, input)
+          : await editDirectory(session, input);
     serverEvent(input.kind === "invite" ? "member_provisioned" : "directory_updated");
     revalidatePath("/directory");
     revalidatePath("/clients");
