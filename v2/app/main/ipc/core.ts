@@ -6,12 +6,13 @@ import { promisify } from 'node:util'
 import { app, shell } from 'electron'
 import { CONTACT_EMAIL } from '../../shared/contact.ts'
 import type { Action } from '../../shared/types.ts'
+import { versionName } from '../../shared/update.ts'
 import { readyAccess, showGuide } from '../macAccess.ts'
 import { dataDir, paths } from '../paths.ts'
 import { capture, type ActionHandlers } from './context.ts'
 import { clearPages } from './pages.ts'
 
-type CoreAction = Extract<Action, { a: 'pause' | 'resume' | 'delete' | 'exclude' | 'open_url' | 'open_app' | 'open_settings_privacy' | 'report_answer' | 'restart_capture' | 'switch_app' | 'transfer_history' | 'install_enterprise' | 'cancel_enterprise_install' | 'dim' | 'check_update' | 'restart_to_update' | 'bench' }>
+type CoreAction = Extract<Action, { a: 'pause' | 'resume' | 'delete' | 'exclude' | 'open_url' | 'open_app' | 'open_settings_privacy' | 'report_answer' | 'report_problem' | 'restart_capture' | 'switch_app' | 'transfer_history' | 'install_enterprise' | 'cancel_enterprise_install' | 'dim' | 'check_update' | 'restart_to_update' | 'bench' }>
 
 export const core: ActionHandlers<CoreAction> = {
   pause: (ctx, a) => capture(ctx, { op: 'pause', until: a.until }),
@@ -36,6 +37,12 @@ export const core: ActionHandlers<CoreAction> = {
   // Nothing here can tell whether an email app opened, so what asked for it shows the address as well.
   report_answer: async () => {
     await shell.openExternal(`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('An answer in Daylens')}`).catch(() => {})
+    return { ok: true }
+  },
+  report_problem: async () => {
+    const system = `${{ win32: 'Windows', darwin: 'macOS' }[process.platform as string] ?? 'Linux'} ${process.getSystemVersion()}`
+    const about = `${app.name} ${versionName(app.getVersion())}, ${system}`
+    await shell.openExternal(`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('A problem in Daylens')}&body=${encodeURIComponent(`\n\n\n${about}`)}`).catch(() => {})
     return { ok: true }
   },
   open_app: async (ctx, a) => {

@@ -1,5 +1,6 @@
 // Settings › General.
 import { useState } from 'react'
+import { CONTACT_EMAIL } from '../../../../shared/contact.ts'
 import type { ShellState } from '../../../../shared/types.ts'
 import { versionName } from '../../../../shared/update.ts'
 import { act } from '../../lib/api.ts'
@@ -64,6 +65,11 @@ export function GeneralTab({ shell }: { shell: ShellState | null }) {
       </Section>
       <Section title="Updates">
         <UpdateRow shell={shell} />
+      </Section>
+      <Section title="Help">
+        <Row label="Something wrong?" detail={`Write to ${CONTACT_EMAIL}`}>
+          <Button onClick={() => void act({ a: 'report_problem' })}>Report a problem</Button>
+        </Row>
       </Section>
     </>
   )

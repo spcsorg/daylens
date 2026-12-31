@@ -127,6 +127,8 @@ type CoreAction =
   | { a: 'open_settings_privacy' }
   // Opens an email to us in the person's own email app, with nothing of theirs in it.
   | { a: 'report_answer' }
+  // The same, naming only the version and the system.
+  | { a: 'report_problem' }
   | { a: 'restart_capture' }
   // Closes this Daylens and opens the other on this computer in its place. `place`: where to come back to.
   | { a: 'switch_app'; place: Place; review?: boolean }
