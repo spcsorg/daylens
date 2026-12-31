@@ -15,7 +15,7 @@ The installer carries the dashboard's address and Clerk key, so the dashboard co
 1. Create a Postgres 16 or later database in the region the firm agreed to and run `npm run db:migrate` against it from `v2/web`. Use the server's direct connection, not a connection pooler, for migrations and backups, which need a plain session.
 2. In Clerk, use an instance for the dashboard's HTTPS origin: email codes on, sign-ups restricted to provisioned users, the Native API on and `daylens://app` allowed.
 3. Deploy the dashboard ([Railway steps](../../v2/web/README.md#deploy-the-dashboard-on-railway), or any host that runs `v2/web/Dockerfile`) with `DATABASE_URL`, `DAYLENS_WEB_URL`, both Clerk keys, `ODOO_KEY_SECRET` and the same `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` and `NEXT_PUBLIC_SENTRY_DSN` as the installer, so the web and server checks below have somewhere to report. Open `/sign-in`.
-4. Create the firm and its owner with `db:create-org`, a dry run first ([Set up a firm](../../v2/web/README.md#set-up-a-firm)).
+4. Set up the firm from one private file with `db:set-up-firm`, or only the firm and its owner with `db:create-org`, a dry run first ([Set up a firm](../../v2/web/README.md#set-up-a-firm)).
 5. Set the five repository secrets above and run **Hosted Windows pilot**.
 6. Install on a Windows 11 PC, sign in as the owner and run the [analytics](#before-go-live) and [error report](#enterprise-error-reports) checks with invented data.
 7. Schedule `db:prune -- --apply` daily and `db:backup`, and `db:sync-leave` daily if the firm brings in leave from Odoo. Until `db:prune` runs, nothing older than the retention setting is deleted.

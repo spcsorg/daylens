@@ -10,6 +10,7 @@ import { Icon } from '../../ui/Icon.tsx'
 import { EmptyState } from '../../ui/status.tsx'
 import { Dialog, Popover, useToast } from '../../ui/overlays.tsx'
 import { NotYet, time, WeekControls, weekQuery } from './parts.tsx'
+import { weekSummary } from './summary.ts'
 import { edit, save, useDraft } from './week.ts'
 import './firm.css'
 
@@ -112,6 +113,7 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
   const [everyDay, setEveryDay] = useState(false)
   const [checked, setChecked] = useState(false)
   const editable = ready && (week.status === 'draft' || week.status === 'rejected')
+  const summary = weekSummary(week, week.weekStart === firmWeek(week.timeZone))
   const conflict = editable && draft && draft.version !== week.version
   const lines = editable && draft ? draft.lines : week.lines
   const workingDay = (date: string) => week.workingDays.includes(new Date(`${date}T00:00:00Z`).getUTCDay() || 7)
@@ -144,6 +146,7 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
       <WeekHeader monday={week.weekStart} seconds={hours(lines)} />
       <div className="scroll">
         <div className="firm-sheet">
+          {summary && <p className="firm-summary">{summary}</p>}
           <p className="firm-state" role="status">
             {busy === 'send' ? 'Sending…' : check ? (
               <>Couldn’t confirm this week’s status. <Button kind="quiet" onClick={check}>Check status</Button></>

@@ -1,0 +1,116 @@
+import { eq, sql } from "drizzle-orm";
+import { saveChatCap } from "../chat";
+import type { Db } from "../db/client";
+import { chatCaps } from "../db/schema";
+import { madeCode, same } from "../domain/lists";
+import type { GivenRole } from "../domain/roles";
+import { ValidationError } from "./catalog";
+import { editDirectory } from "./directory";
+import { createOrg } from "./invite";
+import { setAccess } from "./settings";
+import { addClients, addPerson, getSetup } from "./setup";
+
+/**
+ * A whole firm from one private file: the firm and its owner, its departments, clients, people and what Chat may cost.
+ * Running it again adds only what isn't there yet, so a run that stopped halfway is finished by the next.
+ */
+export type FirmFile = {
+  name: string;
+  shortName?: string;
+  domains: string[];
+  timeZone: string;
+  owner: { name: string; email: string };
+  departments?: string[];
+  clients?: { name: string; departments?: string[]; projects?: string[]; billable?: boolean; private?: boolean }[];
+  people?: { name: string; email: string; role?: FileRole; department?: string }[];
+  /** US dollars a month. */
+  chat?: { firm: number; person: number };
+};
+const ROLES = ["staff", "approver", "director", "admin", "hr"] as const;
+type FileRole = (typeof ROLES)[number];
+
+export type FirmCounts = { departments: number; clients: number; people: number };
+
+/** Every fault in the file, named by its place in it and never by what it says, so the list can be shown to anyone. */
+export function firmFaults(value: unknown): string[] {
+  const f = (value ?? {}) as Partial<FirmFile>;
+  const faults: string[] = [];
+  const text = (x: unknown, at: string) => typeof x === "string" && x.trim() && x.length <= 120 ? x.trim() : (faults.push(`${at}: needs up to 120 characters`), "");
+  const listOf = <T>(x: T[] | undefined, at: string): T[] => x === undefined ? [] : Array.isArray(x) ? x : (faults.push(`${at}: needs a list`), []);
+  text(f.name, "name");
+  text(f.timeZone, "timeZone");
+  text(f.owner?.name, "owner.name");
+  text(f.owner?.email, "owner.email");
+  const domains = listOf(f.domains, "domains").map((d) => String(d).trim().toLowerCase());
+  if (!domains.length) faults.push("domains: needs at least one");
+  const departments = listOf(f.departments, "departments").map((d, i) => text(d, `departments[${i}]`));
+  departments.forEach((d, i) => { if (d && departments.findIndex((x) => same(x, d)) < i) faults.push(`departments[${i}]: is there twice`); });
+  const known = (d: unknown, at: string) => { if (typeof d !== "string" || !departments.some((x) => same(x, d.trim()))) faults.push(`${at}: isn’t one of the departments`); };
+  const clients = listOf(f.clients, "clients");
+  clients.forEach((c, i) => {
+    const name = text(c?.name, `clients[${i}].name`);
+    if (name && clients.findIndex((x) => typeof x?.name === "string" && same(x.name.trim(), name)) < i) faults.push(`clients[${i}].name: is there twice`);
+    listOf(c?.departments, `clients[${i}].departments`).forEach((d, n) => known(d, `clients[${i}].departments[${n}]`));
+    listOf(c?.projects, `clients[${i}].projects`).forEach((p, n) => text(p, `clients[${i}].projects[${n}]`));
+  });
+  const emails = [String(f.owner?.email ?? "").trim().toLowerCase()];
+  listOf(f.people, "people").forEach((p, i) => {
+    text(p?.name, `people[${i}].name`);
+    const email = String(p?.email ?? "").trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+$/.test(email) || !domains.includes(email.split("@")[1]!)) faults.push(`people[${i}].email: needs a work email on one of the domains`);
+    else if (emails.includes(email)) faults.push(`people[${i}].email: is there twice`);
+    emails.push(email);
+    if (p?.role !== undefined && !ROLES.includes(p.role)) faults.push(`people[${i}].role: needs ${ROLES.join(", ")}`);
+    if (p?.department !== undefined) known(p.department, `people[${i}].department`);
+    else if (p?.role === "director") faults.push(`people[${i}].department: a director needs one`);
+  });
+  if (f.chat !== undefined) {
+    const { firm, person } = f.chat ?? {};
+    if (typeof firm !== "number" || typeof person !== "number" || !(firm >= 0) || !(person >= 0) || person > firm) faults.push("chat: needs firm and person in US dollars a month, person no more than firm");
+  }
+  return faults;
+}
+
+export async function setUpFirm(file: FirmFile, db: Db, { apply = false } = {}): Promise<{ applied: boolean; created: boolean; added: FirmCounts }> {
+  const faults = firmFaults(file);
+  if (faults.length) throw new ValidationError({ file: faults.join("\n") });
+  const domains = file.domains.map((d) => d.trim().toLowerCase());
+  const { rows: [there] } = await db.execute<{ owner: string }>(sql`
+    select m.id as owner from orgs o join members m on m.org_id = o.id
+    where m.role = 'owner' and m.status = 'active' and not m.support and lower(btrim(m.email)) = ${file.owner.email.trim().toLowerCase()}
+      and exists (select 1 from unnest(o.domains) d where lower(btrim(d)) = ${domains[0]!}) limit 1`);
+  const wanted = { departments: file.departments ?? [], clients: file.clients ?? [], people: file.people ?? [] };
+  let memberId = there?.owner;
+  if (!memberId) {
+    const plan = await createOrg({ name: file.name, shortName: file.shortName, domains, timeZone: file.timeZone, ownerName: file.owner.name, ownerEmail: file.owner.email }, db, { apply });
+    if (!plan.ownerId) return { applied: false, created: false, added: { departments: wanted.departments.length, clients: wanted.clients.length, people: wanted.people.length } };
+    memberId = plan.ownerId;
+  }
+  const session = { memberId };
+  const now = await getSetup(session, db);
+  const departments = wanted.departments.map((d) => d.trim()).filter((d) => !now.teams.some((t) => same(t.name, d)));
+  const clients = wanted.clients.filter((c) => !now.clients.some((x) => same(x.name, c.name.trim())));
+  const people = wanted.people.filter((p) => !now.emails.includes(p.email.trim().toLowerCase()));
+  const added = { departments: departments.length, clients: clients.length, people: people.length };
+  if (!apply) return { applied: false, created: false, added };
+
+  for (const name of departments) await editDirectory(session, { kind: "createTeam", name }, db);
+  const { teams, clients: before, archived } = await getSetup(session, db);
+  const team = (name: string) => teams.find((t) => same(t.name, name.trim()))!.id;
+  const codes = [...before, ...archived].map((c) => c.code);
+  await addClients(session, clients.map((c) => {
+    const code = madeCode(c.name.trim(), codes);
+    codes.push(code);
+    return { name: c.name.trim(), code, billable: c.billable ?? true, private: c.private ?? false, teamIds: (c.departments ?? []).map(team), projects: c.projects ?? [] };
+  }), db);
+  for (const { name, email, role = "staff", department } of people) {
+    const id = await addPerson(session, { name, email, role: (role === "hr" ? "staff" : role) as GivenRole, teamId: department ? team(department) : null }, db);
+    if (role === "hr") await setAccess(session, id, { hr: true, firm: null, teams: {}, leave: false, approve: false, export: false, add: false }, db);
+  }
+  if (file.chat) {
+    const { rows: [org] } = await db.execute<{ id: string }>(sql`select org_id as id from members where id = ${memberId}`);
+    const [cap] = await db.select().from(chatCaps).where(eq(chatCaps.orgId, org!.id));
+    if (cap?.firmCents !== Math.round(file.chat.firm * 100) || cap.personCents !== Math.round(file.chat.person * 100)) await saveChatCap(session, file.chat, db);
+  }
+  return { applied: true, created: !there, added };
+}

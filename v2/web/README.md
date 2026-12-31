@@ -50,7 +50,7 @@ An owner, or an admin who may add clients, adds Daylens to their own Claude from
 
 ## Turn on Chat for a firm
 
-Chat starts off. For local use, an owner can choose **Claude** or **Codex** under Settings › Policy. **Claude Code first** uses a signed-in local account and lets someone without one choose whether to use the firm's service. **Firm-hosted Claude** uses the firm's service directly. Both hosted options need `DAYLENS_CHAT_API_KEY` on the server and positive monthly limits for the firm and each person. Never put this key in the app or its public build settings.
+Chat starts off. For local use, an owner can choose **Claude** or **Codex** under Settings › Policy. **Claude Code first** uses a signed-in local account and lets someone without one choose whether to use the firm's service. **Firm-hosted Claude** uses the firm's service directly. Both hosted options need `DAYLENS_CHAT_API_KEY` on the server and positive monthly limits for the firm and each person. Never put this key in the app or its public build settings. The owner can set the limits themselves in Settings › Usage.
 
 Only configure spending with the firm's approval. Use the following examples with the firm's `DATABASE_URL`. Amounts are US dollars.
 
@@ -63,6 +63,34 @@ npm run db:chat-cap -- --name "Exact firm name" --firm 50 --person 5 --apply  # 
 `--firm` is the most the whole firm can spend in a month and `--person` the most any one person can. Zero for either stops new hosted calls. If a provider may have charged for an interrupted answer, the reservation stays against the cap. The month follows the firm's own calendar.
 
 ## Set up a firm
+
+To set up a whole firm in one step, write its details in a private JSON file outside this checkout:
+
+```json
+{
+  "name": "Larchmont Partners", "domains": ["larchmont.example"], "timeZone": "Africa/Kigali",
+  "owner": { "name": "Ines Mukamana", "email": "ines@larchmont.example" },
+  "departments": ["Audit", "Tax"],
+  "clients": [{ "name": "Corner Café", "departments": ["Audit"], "projects": ["Year-end audit"] }],
+  "people": [
+    { "name": "Eric Mugabo", "email": "eric@larchmont.example", "role": "director", "department": "Audit" },
+    { "name": "Divine Ishimwe", "email": "divine@larchmont.example", "department": "Tax" }
+  ],
+  "chat": { "firm": 50, "person": 5 }
+}
+```
+
+A role is `staff` (the default), `approver`, `director`, `admin` or `hr`. A director needs a department. `chat` is what firm Chat may cost in US dollars a month; leave it out to keep Chat off. A client can also be `"private": true` or `"billable": false`.
+
+```sh
+npm run db:set-up-firm -- --file ~/private/firm.json          # checks the file and counts what it would add
+npm run db:set-up-firm -- --file ~/private/firm.json --apply  # brings the database up to date and adds it
+```
+
+It needs `DATABASE_URL` and both Clerk keys. It prints counts and the place of any fault, never a name or an address, and refuses a file inside this public checkout. Run it again to finish a run that stopped, or to add people later: what's there already stays as it is. It sends no email. Delete the file once the firm is running.
+
+To make only the firm and its owner:
+
 
 Each firm starts with one owner. Run this against the firm's migrated database, with the same `DATABASE_URL` and Clerk keys as the dashboard:
 

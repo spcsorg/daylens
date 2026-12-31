@@ -316,6 +316,12 @@
 }
 
 /* My timesheet */
+.firm-summary {
+  margin-bottom: var(--space-12);
+  font: var(--body-large);
+  text-wrap: pretty;
+}
+
 .firm-state {
   display: flex;
   gap: var(--space-12);

@@ -199,6 +199,8 @@ The extension's own popup shows whether it is connected to Daylens, a pause for 
 
 The current hour's title, pause options (one hour, until tomorrow, until resumed), delete the last ten minutes, open Today, Search, and quit. The same menu on every platform.
 
+**My timesheet's own summary.** Above a week's entries, a sentence or two counted from what was recorded: how long, who most of it was for, and what still has no project. No AI writes it.
+
 ## Updates
 
 Daylens finds and downloads an update by itself. Once it's ready, a dialog says “Daylens 2.0 beta 5 is ready”, what's new in a few plain lines, and offers Restart to update and Later. It comes once for each version, when the person is looking at Daylens and isn't typing or answering something else. Later leaves it to go in when Daylens quits. Settings › General names the version in use, says how an update is going (Up to date, Downloading 45%, what stopped it) and has Check for updates. Under it, Report a problem opens an email to us in the person's own email app, with only the version and the system in it.
