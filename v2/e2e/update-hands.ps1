@@ -19,12 +19,11 @@ try {
   Start-Sleep 5
   Look 'older-sign-in'
   if (Find '^Use an email code instead$' (DaylensPanes)) { MustPress '^Use an email code instead$' }
-  MustPress '^Work email$'
-  EnterText 'aline+clerk_test@hillgate.example.com'
+  Fill '^Work email$' 'aline+clerk_test@hillgate.example.com' 'hillgate'
   Look 'older-email'
   MustPress '^Continue$'
   if (!(Until { FindRead 'Check your email' (DaylensWindow) } 40)) { throw 'The code step did not open' }
-  EnterText '424242'
+  Fill '^6-digit code$' '424242' 'Ready|Welcome|Your day|Continue|Daylens'
   Start-Sleep 6
   Look 'older-signed-in'
   for ($i = 0; $i -lt 10; $i++) {

@@ -191,7 +191,7 @@ function NoteWindowsVersion {
   Note "Screen $($s.Width)x$($s.Height); screen reading: $(if ($ocr) { $ocr.RecognizerLanguage.LanguageTag } else { 'none' })"
 }
 # Windows 11 opens Start by itself after a first sign-in, over whatever comes next.
-function StartIsOpen { [bool](FindRead 'Search for apps, settings|Search the web' $null) }
+function StartIsOpen { [bool](FindRead 'Search for apps, settings|Search the web|^Best match' $null) }
 # The runner's own account asks to install Linux a minute in, over whatever is in front. No laptop has that; it goes.
 function CloseRunnerWindow {
   foreach ($w in @(Panes | Where-Object { $_.Process -in 'WindowsTerminal', 'wsl' -and $_.Title -match 'wsl' })) {
@@ -222,6 +222,11 @@ function CloseStart {
 }
 # A new Windows account is asked about privacy once, over everything else. Answer it as offered, then clear the desk.
 function SettleDesktop {
+  # Every start of the runner's Linux prompt ends at once instead of taking the keyboard. Test setup, not a security setting.
+  $wsl = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\wsl.exe'
+  [void](New-Item -Path $wsl -Force)
+  Set-ItemProperty -Path $wsl -Name Debugger -Value "$env:SystemRoot\System32\systray.exe"
+  Note "the runner's own Linux prompt is turned off (test setup only)"
   for ($i = 0; $i -lt 8; $i++) {
     $button = if (FindRead 'privacy settings|Microsoft puts you in control' $null) { FindRead '^(Next|Accept)$' $null }
     if (!$button) { break }
@@ -288,4 +293,19 @@ function OpenSettings {
     MustPress '^Settings'
   }
   Start-Sleep 2
+}
+# Types into a field the person clicked, and looks that the words landed there and not in Start.
+function Fill($field, $text, $shows) {
+  for ($i = 0; $i -lt 5; $i++) {
+    [void](CloseStart)
+    if (!(Press $field (DaylensPanes))) { Start-Sleep 2; continue }
+    if (StartIsOpen) { continue }
+    Keys '^a'
+    EnterText $text
+    if (!(StartIsOpen) -and (FindRead $shows (DaylensWindow))) { return }
+    Note "the words did not land in Daylens; in front: $(Front)"
+  }
+  NoteWindows
+  NoteWords
+  throw "Could not type into $field"
 }
