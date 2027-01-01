@@ -44,7 +44,7 @@ if (process.argv[2] === 'save') {
     // Which columns moved, never what they say.
     if (gone && 'id' in rows[0]) for (const row of rows.filter(row => !after.has(same(row)))) {
       const next = (now.tables[name] ?? []).find(other => other.id === row.id)
-      console.log(`  ${name} ${rows.indexOf(row) + 1} of ${rows.length} ${next ? 'differs in ' + Object.keys(row).filter(key => JSON.stringify(row[key]) !== JSON.stringify(next[key])).join(', ') : 'is no longer there'}`)
+      console.log(`  ${name} ${rows.indexOf(row) + 1} of ${rows.length} ${next ? 'differs in ' + Object.keys(row).filter(key => JSON.stringify(row[key]) !== JSON.stringify(next[key])).map(key => key.endsWith('_ms') ? `${key} by ${((next[key] - row[key]) / 1000).toFixed(1)} seconds` : key).join(', ') : 'is no longer there'}`)
     }
     if (gone && ['observations', 'corrections', 'edits', 'timesheet_entries'].includes(name)) lost += gone
   }

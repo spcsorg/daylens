@@ -194,7 +194,7 @@ function NoteWindowsVersion {
   Note "Screen $($s.Width)x$($s.Height); screen reading: $(if ($ocr) { $ocr.RecognizerLanguage.LanguageTag } else { 'none' })"
 }
 # Windows 11 opens Start by itself after a first sign-in, over whatever comes next.
-function StartIsOpen { [bool](FindRead 'Search for apps, settings|Search the web|^Best match' $null) }
+function StartIsOpen { [bool](FindRead 'for apps, settings|Search the web|^Best match' $null) }
 # The runner's own account asks to install Linux a minute in, over whatever is in front. No laptop has that; it goes.
 function CloseRunnerWindow {
   foreach ($w in @(Panes | Where-Object { $_.Process -in 'WindowsTerminal', 'wsl' -and $_.Title -match 'wsl' })) {

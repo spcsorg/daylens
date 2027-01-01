@@ -18,7 +18,9 @@ try {
   Note "Daylens Enterprise $first is installed and open"
   Start-Sleep 5
   Look 'older-sign-in'
-  if (Find '^Use an email code instead$' (DaylensPanes)) { MustPress '^Use an email code instead$' }
+  # Later versions open on the browser sign-in and offer the code under it.
+  [void](Until { [void](CloseStart); FindRead 'Work email|Use an email code' (DaylensWindow) } 40)
+  if ($first -notmatch 'beta\.3$') { MustPress '^Use an email code instead$' }
   Fill '^Work email$' 'aline+clerk_test@hillgate.example.com'
   Look 'older-email'
   MustPress '^Continue$'
