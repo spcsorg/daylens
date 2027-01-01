@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { getDirectory } from "@/lib/data";
+import { getDirectory, getTimesheets, setAccess } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
 import { asAdmin } from "@/lib/db/client";
 import { seededDatabase } from "./db";
@@ -52,7 +52,7 @@ it("shows direct client assignments separately from project work and keeps each 
   const grace = member("Grace Mukamana");
   const { people, clients } = await directory("Paul Mwangi");
   expect(people.find((p) => p.id === grace.id)).toEqual({
-    id: grace.id, name: grace.name, email: grace.email, role: "staff", roleName: "Staff", weeksTo: expect.any(String), teams: ["Accounting"],
+    id: grace.id, name: grace.name, email: grace.email, role: "staff", roleName: "Staff", weeksTo: expect.any(String), usually: expect.any(String), teams: ["Accounting"],
     editable: true, teamIds: [env.tables.teams.find((t) => t.name === "Accounting")!.id],
     approver: expect.any(String), approverId: grace.approverId, clients: [{ id: client, name: "Fern Books" }],
   });
@@ -111,4 +111,33 @@ it("sends a week to whoever leads the team when no approver is named, and never 
   await env.pool.query("update members set approver_id = $1 where id = $2", [env.tables.members.find((m) => m.role === "approver" && !env.tables.teamMembers.some((r) => r.memberId === m.id && ["Accounting", "Tax"].includes(env.tables.teams.find((t) => t.id === r.teamId)!.name)))!.id, grace.id]);
   expect((await row("Diane Ingabire")).weeksTo).toBeNull();
   await env.pool.query("update members set approver_id = $1 where id = $2", [grace.approverId, grace.id]);
+});
+
+it("names the person someone reports to when they may approve the week, and changes nothing about who sees or approves it", async () => {
+  const [grace, diane, patrick] = [member("Grace Mukamana"), member("Diane Ingabire"), member("Patrick Mugisha")];
+  const paul = { memberId: member("Paul Mwangi").id };
+  const before = env.tables.accessGrants.filter((g) => g.memberId === diane.id);
+  await setAccess(paul, diane.id, { firm: "everything", teams: {}, leave: true, approve: true, export: true, add: true }, env.db);
+  const sheet = env.tables.timesheets.find((t) => t.memberId === grace.id)!;
+  const seenBy = async () => Promise.all([paul.memberId, diane.id, patrick.id].map(async (memberId) => (await getTimesheets({ memberId }, { weekStart: sheet.weekStart }, env.db)).people.map((p) => p.memberId).sort()));
+  const reportsTo = async (manager: string | null) => {
+    await env.pool.query("update members set manager_id = $1 where id = $2", [manager, grace.id]);
+    return (await directory("Paul Mwangi")).people.find((p) => p.id === grace.id)!;
+  };
+  try {
+    expect((await reportsTo(diane.id)).weeksTo).toBe("Patrick Mugisha");
+    expect((await reportsTo(diane.id)).usually).toBe("Diane Ingabire");
+    await env.pool.query("update members set approver_id = null where id = $1", [grace.id]);
+    expect((await reportsTo(null)).weeksTo).toBe("Paul Mwangi");
+    const seen = await seenBy();
+    expect((await reportsTo(diane.id)).weeksTo).toBe("Diane Ingabire");
+    expect(await seenBy()).toEqual(seen);
+    // Someone who may not approve the week is never named for it.
+    for (const other of [patrick.id, member("Mercy Atieno").id]) expect((await reportsTo(other)).weeksTo).toBe("Paul Mwangi");
+    expect((await reportsTo(paul.memberId)).weeksTo).toBe("Paul Mwangi");
+    expect(await seenBy()).toEqual(seen);
+  } finally {
+    await env.pool.query("update members set approver_id = $1, manager_id = null where id = $2", [grace.approverId, grace.id]);
+    await setAccess(paul, diane.id, { firm: null, teams: Object.fromEntries(before.map((g) => [g.teamId!, g.level])), leave: true, approve: true, export: true, add: true }, env.db);
+  }
 });

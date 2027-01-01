@@ -16,9 +16,11 @@ const FIXED = { owner: "Owner", custom: "Set in Settings" };
 const fixed = (p: SetupPerson) => p.role === "owner" || p.role === "custom";
 const ordinary = (p: SetupPerson) => p.role === "staff" || p.role === "approver";
 
-/** Whoever approves someone's weeks when no approver is named: the directors of their team, or the owner. */
-export function defaultApprover(person: Pick<SetupPerson, "id" | "teamId">, people: SetupPerson[], owner: string) {
+/** Whoever approves someone's weeks when no approver is named: the person they report to if that one may, the directors of their team, or the owner. */
+export function defaultApprover(person: Pick<SetupPerson, "id" | "teamId"> & { managerId?: string | null }, people: SetupPerson[], owner: string) {
   const leads = people.filter((p) => p.id !== person.id && person.teamId && p.leads.includes(person.teamId));
+  const manager = people.find((p) => p.id === person.managerId && p.id !== person.id);
+  if (manager && (manager.role === "owner" || manager.approvesAll || leads.includes(manager))) return manager.name;
   return leads.map((p) => p.name).join(", ") || owner;
 }
 
@@ -81,9 +83,10 @@ export function PeopleList({ data, people, others = [], title, line, note, error
         {picking ? (
           <button type="button" className="setup-row" role="checkbox" aria-checked={picked.includes(p.id)} aria-label={`Pick ${name}`} disabled={fixed(p)} onClick={() => toggle(p.id)}>
             {who}
+            {p.you && <span className="sheet-value">You</span>}
             {!fixed(p) && <span className="check" data-on={picked.includes(p.id)}>{picked.includes(p.id) && <Icon name="check" size={12} />}</span>}
           </button>
-        ) : (
+        ) : p.you ? <div className="setup-row">{who}<span className="sheet-value">You</span></div> : (
           <details open={!!problemOf(p) || undefined}>
             <summary className="setup-row">
               {who}
@@ -118,7 +121,7 @@ export function PeopleList({ data, people, others = [], title, line, note, error
       <b>{chosen.length}<span> picked</span></b>
       <Pick quiet label="Team" options={teamOptions} onPick={(id) => each((p) => edits.team(p, id || null))} />
       <Pick quiet label="Role" options={ROLES} onPick={(role) => each((p) => setRole(p, role))} />
-      {chosen.every(ordinary) && <Pick quiet label="Weeks go to" options={[{ value: "", label: "Whoever leads their team" }, ...approvers.filter((a) => !picked.includes(a.id)).map((a) => ({ value: a.id, label: a.name }))]} onPick={(id) => each((p) => edits.approver(p, id || null))} />}
+      {chosen.every(ordinary) && <Pick quiet label="Weeks go to" options={[{ value: "", label: "Their manager or team lead" }, ...approvers.filter((a) => !picked.includes(a.id)).map((a) => ({ value: a.id, label: a.name }))]} onPick={(id) => each((p) => edits.approver(p, id || null))} />}
       {edits.remove && <button type="button" className="btn quiet small" onClick={() => { edits.remove!(picked); done(); }}>Remove</button>}
       <button type="button" className="icon-btn" aria-label="Stop picking" title="Stop picking" onClick={done}><Icon name="x" /></button>
     </div>
