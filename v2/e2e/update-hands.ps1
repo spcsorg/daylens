@@ -1,5 +1,5 @@
 # An older Daylens Enterprise on Windows 11, signed in and in use, becomes the newer one because the person pressed a button.
-param([Parameter(Mandatory)][ValidateSet('prompt', 'tray')]$Route)
+param([Parameter(Mandatory)][ValidateSet('prompt', 'tray', 'window')]$Route)
 . "$PSScriptRoot\hands.ps1"
 $folder = Join-Path $env:LOCALAPPDATA 'Programs\daylens-enterprise'
 $exe = Join-Path $folder 'Daylens Enterprise.exe'
@@ -27,6 +27,7 @@ try {
   Start-Sleep 6
   Look 'older-signed-in'
   for ($i = 0; $i -lt 10; $i++) {
+    if (FindRead 'Your folders' (DaylensWindow)) { MustPress '^Accounting$' }
     if (!(Press '^(Continue|Start Daylens|Later)$' (DaylensPanes))) { break }
     Start-Sleep 2
     Look 'older-welcome'
@@ -34,7 +35,8 @@ try {
   OpenSettings
   MustPress '^General$'
   Start-Sleep 1
-  MustPress '^System$'
+  # Beta 3 keeps these in a list; later ones show all three.
+  if ($first -match 'beta\.3$') { MustPress '^System$' }
   MustPress '^Dark$'
   Start-Sleep 1
   Look 'older-dark'
@@ -51,7 +53,8 @@ try {
   node "$PSScriptRoot\record-check.mjs" save | ForEach-Object { Note $_ }
   if ($LASTEXITCODE) { throw 'There is no record to compare' }
 
-  node v2/app/package/publishEnterprise.ts $newer | ForEach-Object { Note $_ }
+  $publisher = if (Test-Path 'beta5') { 'beta5/v2/app/package/publishEnterprise.ts' } else { 'v2/app/package/publishEnterprise.ts' }
+  node $publisher $newer | ForEach-Object { Note $_ }
   if ($LASTEXITCODE) { throw 'The newer version was not published to the practice firm' }
   # Publishing reads the file back once itself, so only a later request is Daylens'.
   $before = Fetches
@@ -65,7 +68,9 @@ try {
   $served = { (Fetches) -gt $before }
   if (!(Until $served 90)) { throw 'Daylens did not ask for the newer version' }
   Note "Daylens fetched the newer version from the practice firm's bucket"
-  $box = { DaylensPanes | Where-Object { $_.Class -eq '#32770' } | Select-Object -First 1 }
+  # Beta 3 asks in a Windows box of its own, beta 4 inside its window.
+  $box = if ($Route -eq 'window') { { $w = DaylensWindow; if ($w -and (FindControl '^Restart to update$' $w)) { $w } } }
+    else { { DaylensPanes | Where-Object { $_.Class -eq '#32770' } | Select-Object -First 1 } }
   if (Until $box 45) { Note 'The question came up over another app' } else { Note 'With another app in front, nothing asks to update yet' }
   Shot 'while-working-elsewhere'
   if (!(& $box)) {
@@ -78,7 +83,8 @@ try {
   Shot 'update-question'
   Shot 'update-question-close' $asked
   NoteControls $asked
-  if ($Route -eq 'prompt') {
+  NoteWords $asked
+  if ($Route -ne 'tray') {
     if (!(Press '^Restart to Update$' $asked)) { throw 'Restart to Update cannot be pressed' }
   } else {
     if (!(Press '^Later$' $asked)) { throw 'Later cannot be pressed' }
@@ -95,6 +101,8 @@ try {
   if (!(Until { DaylensWindow } 180)) { throw 'Daylens did not open again' }
   Note "Daylens opened again after $([int]([DateTime]::UtcNow - $pressed).TotalSeconds) seconds, by itself"
   Start-Sleep 12
+  Note "in front after the update: $(Front)"
+  NoteWindows
   Shot 'newer-open'
   Look 'newer-window'
   $windows = @(DaylensPanes | Where-Object { $_.Class -eq 'Chrome_WidgetWin_1' -and $_.Width -gt 500 }).Count
@@ -107,7 +115,7 @@ try {
   OpenSettings
   Look 'newer-settings'
   NoteWords (DaylensWindow)
-  if (Press '^General$' (DaylensPanes)) { Start-Sleep 1; Look 'newer-general'; NoteWords (DaylensWindow) }
+  if (Press '^General$' (DaylensPanes)) { Start-Sleep 1; $top = DaylensWindow; $top.Height = 365; Shot 'newer-general' $top; NoteWords (DaylensWindow) }
   if (Press '^Account$' (DaylensPanes)) { Start-Sleep 1; Look 'newer-account'; NoteWords (DaylensWindow) }
   Note "Done: $Route"
 } catch {
