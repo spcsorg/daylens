@@ -84,24 +84,26 @@ export const sawLine = (week: Week, line: WeekLine): Seen => {
 
 /** What was recorded for the projects on these entries when they wrote them. Time without a project isn't seen until it's shown. */
 export const sawProjects = (week: Week, lines: WeekLine[]): Seen => Object.fromEntries(week.tracked.flatMap(({ date, projects }) =>
-  (projects ?? []).filter((p) => lines.some((l) => l.date === date && l.projectId === p.projectId)).map((p) => [key(date, p.projectId), p.seconds])))
+  lines.filter((l) => l.date === date && l.projectId).map((l) => [key(date, l.projectId), projects?.find((p) => p.projectId === l.projectId)?.seconds ?? 0])))
 
-/** The same once some entries change: new hours are written knowing what is recorded now, a new note is not. */
-export const sawEdit = (week: Week, before: WeekLine[], lines: WeekLine[], seen: Seen): Seen => ({
-  ...sawProjects(week, lines), ...seen,
-  ...sawProjects(week, lines.filter((l) => !before.some((b) => b.date === l.date && b.projectId === l.projectId && b.hours === l.hours))),
-})
+/** The same once some entries change. Hours they type are written knowing what is recorded now. A note, or a project chosen for time that had none, is not. */
+export function sawEdit(week: Week, before: WeekLine[], lines: WeekLine[], seen: Seen): Seen {
+  const chose = before.some((b) => b.clientId !== undefined && !lines.includes(b))
+  const typed = chose ? [] : lines.filter((l) => !before.some((b) => b.date === l.date && b.projectId === l.projectId && b.hours === l.hours))
+  return { ...sawProjects(week, lines), ...seen, ...sawProjects(week, typed) }
+}
 
 /** Entries whose project has had more work since they saw it. One still as it was recorded takes the new hours; one they changed is left as it is. */
 function outgrown(week: Week, lines: WeekLine[], seen: Seen): Map<WeekLine, WeekLine> {
   return new Map(week.tracked.flatMap(({ date, projects = [] }) => {
     const rounded = quarters(projects.map((p) => ({ id: p.projectId, seconds: p.seconds })))
+    const was = quarters(projects.map((p) => ({ id: p.projectId, seconds: seen[key(date, p.projectId)] ?? 0 })))
     return projects.flatMap(({ projectId, seconds }): [WeekLine, WeekLine][] => {
       const before = seen[key(date, projectId)]
       const own = lines.filter((l) => l.date === date && l.projectId === projectId)
-      if (before === undefined || !own.length || seconds - before < QUARTER / 2 || seconds - entered(own) < QUARTER / 2) return []
-      const untouched = own.length === 1 && Math.abs(entered(own) - before) < QUARTER
-      return [[own[0]!, untouched ? { ...own[0]!, hours: (rounded.get(projectId) ?? 0) / 4 || own[0]!.hours } : own[0]!]]
+      if (before === undefined || !own.length || seconds - before < QUARTER / 2) return []
+      const untouched = own.length === 1 && own[0]!.hours * 4 === was.get(projectId)
+      return [[own[0]!, untouched ? { ...own[0]!, hours: Math.max(was.get(projectId)!, rounded.get(projectId) ?? 0) / 4 } : own[0]!]]
     })
   }))
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { allSeen, bringIn, choose, clientFirst, leftOut, sawEdit, sawLine, weekTasks, withoutProject, type Seen } from "../../../app/shared/weekTasks";
+import { allSeen, bringIn, choose, clientFirst, leftOut, sawEdit, sawLine, sawProjects, weekTasks, withoutProject, type Seen } from "../../../app/shared/weekTasks";
 import type { MyWeek, WeekLine } from "@/lib/data/my-week";
 import { addDays, isoWeekday } from "@/lib/domain/time";
 import { dayRange, hrs, longDate } from "@/lib/format";
@@ -81,8 +81,8 @@ export function WeekEditor({ week, current, summary, connector, request, project
         .catch(() => "We couldn’t reach Daylens. Check your connection and try again.");
       if (failure) return setError(failure);
       setDraft(null);
-      // A week that comes back is looked at afresh.
-      if (submit) setSeen({});
+      // If the week comes back, they're asked about all but the hours that went with it.
+      if (submit) setSeen(sawProjects(week, lines));
       setSaved(!submit);
     });
   }
