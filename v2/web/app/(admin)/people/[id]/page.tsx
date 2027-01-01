@@ -74,8 +74,8 @@ function Day({ data, first, tz, date, color }: { data: Person; first: string; tz
           {clientsInDay.filter((p) => !p.internal).map((p) => (
             <span key={p.clientId}><span className="swatch" style={{ background: color(p.clientId) }} />{p.clientName}</span>
           ))}
-          {clientsInDay.some((p) => p.internal) && <span><span className="swatch" style={{ background: "var(--ent-mark-internal)" }} />Internal</span>}
-          {data.entries.some((e) => e.kind === "work" && !e.projectId) && <span><span className="swatch none" />Needs a project</span>}
+          <span><span className="swatch" style={{ background: "var(--ent-mark-internal)" }} />Internal</span>
+          <span><span className="swatch none" />Needs a project</span>
         </div>
       </div>
       <div className="grid-2">
@@ -187,7 +187,7 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
   const when = { day: p.current ? "today" : `on ${p.label}`, week: p.current ? "this week" : `in the week of ${p.label}`, month: p.current ? "this month" : `in ${p.label}` }[kind];
   return (
     <>
-      <Header title={data.member.name} sub={[data.member.title, data.member.teams.join(", ")].filter(Boolean).join(" · ")} back="/people" avatar={data.member} className="person-head">
+      <Header title={data.member.name} sub={`${data.member.title} · ${data.member.teams.join(", ")}`} back="/people" avatar={data.member} className="person-head">
         <div className="person-range">
           <Segmented options={(["day", "week", "month"] as const).map((k) => ({ label: k[0]!.toUpperCase() + k.slice(1), href: link({ range: k }), current: kind === k }))} />
           <Steps earlier={link({ date: p.earlier })} later={p.later && link({ date: p.later })} label={p.label} />
