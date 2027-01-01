@@ -1,5 +1,6 @@
 // The week in a sentence or two, counted from what was recorded. No AI writes it.
-import type { MyWeek } from '../../../../shared/firm.ts'
+import type { MyWeek, WeekLine } from '../../../../shared/firm.ts'
+import { withoutProject } from '../../../../shared/weekTasks.ts'
 import { duration } from '../../lib/format.ts'
 
 const LEAST = 15 * 60
@@ -7,7 +8,7 @@ const NOTABLE = 90 * 60
 const time = (seconds: number) => duration(Math.round(seconds / 60) * 60_000)
 
 /** `current`: the week isn't over. Null until there is a quarter of an hour to talk about. */
-export function weekSummary(week: Pick<MyWeek, 'projects' | 'tracked'>, current: boolean): string | null {
+export function weekSummary(week: Pick<MyWeek, 'projects' | 'tracked'>, current: boolean, lines: WeekLine[] = []): string | null {
   const total = week.tracked.reduce((n, d) => n + d.seconds, 0)
   if (total < LEAST) return null
   const clients = new Map<string, number>()
@@ -20,7 +21,7 @@ export function weekSummary(week: Pick<MyWeek, 'projects' | 'tracked'>, current:
   if (first && first[1] >= total * 0.95) said.push(`${total - first[1] < 60 ? 'All' : 'Nearly all'} of it was for ${first[0]}.`)
   else if (first && first[1] * 2 > total) said.push(`Most of it was for ${first[0]}, ${time(first[1])}${second ? `, then ${second[0]}, ${time(second[1])}` : ''}.`)
   else if (first) said.push(`${first[0]} took the most, ${time(first[1])}${second ? `, then ${second[0]}, ${time(second[1])}` : ''}.`)
-  const without = week.tracked.reduce((n, d) => n + d.unassignedSeconds, 0)
+  const without = week.tracked.reduce((n, d) => n + withoutProject(d.seconds, d.unassignedSeconds, lines.reduce((h, l) => l.date === d.date ? h + l.hours * 3600 : h, 0)), 0)
   if (without >= NOTABLE) said.push(`${time(without)} has no project yet.`)
   return said.join(' ')
 }

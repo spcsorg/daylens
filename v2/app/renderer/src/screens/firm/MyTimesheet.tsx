@@ -1,6 +1,6 @@
 // The person's own week: what Daylens recorded as entries they can change, then send for approval.
 import { useEffect, useState } from 'react'
-import { weekTasks } from '../../../../shared/weekTasks.ts'
+import { weekTasks, withoutProject } from '../../../../shared/weekTasks.ts'
 import type { FirmDay, MyWeek, WeekLine } from '../../../../shared/firm.ts'
 import { act, useQuery, useShell } from '../../lib/api.ts'
 import { change, useFirm } from '../../lib/firm.ts'
@@ -118,7 +118,7 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
   const [everyDay, setEveryDay] = useState(false)
   const [checked, setChecked] = useState(false)
   const editable = ready && (week.status === 'draft' || week.status === 'rejected')
-  const summary = weekSummary(week, week.weekStart === firmWeek(week.timeZone))
+  const summary = weekSummary(week, week.weekStart === firmWeek(week.timeZone), draft?.lines ?? week.lines)
   const conflict = editable && draft && draft.version !== week.version
   const lines = editable && draft ? draft.lines : week.lines
   const workingDay = (date: string) => week.workingDays.includes(new Date(`${date}T00:00:00Z`).getUTCDay() || 7)
@@ -224,6 +224,7 @@ function Day({ week, date, recorded, unassigned, recordedFor, here, lines, edita
   const free = week.projects.filter((p) => p.dates.includes(date) && weekTasks(p, own).canAdd)
   const pick = (projectId: string) => ({ projectId, taskId: weekTasks(free.find((p) => p.id === projectId), own).auto })
   const day = plainDay(date)
+  const left = withoutProject(recorded, unassigned, hours(own))
   const add = () => onLines([...lines, { date, projectId: '', hours: 0, description: '' }])
   // Entries are quarter hours, so a few minutes on one project can be in none of them.
   const missing = recordedFor.flatMap(({ projectId, seconds }) => {
@@ -234,8 +235,8 @@ function Day({ week, date, recorded, unassigned, recordedFor, here, lines, edita
     <section className="firm-day" aria-label={day}>
       <div className="firm-day-head">
         <h2>{day}</h2>
-        <span className="grow">{unassigned > 0 && editable
-          ? `${recorded > unassigned ? `${time(recorded)} recorded · ` : ''}${time(unassigned)} without a project`
+        <span className="grow">{left > 0 && editable
+          ? `${recorded > left ? `${time(recorded)} recorded · ` : ''}${time(left)} without a project`
           : recorded > 0 && Math.abs(hours(own) - recorded) >= 450 && `${time(recorded)} recorded`}</span>
         {own.length > 0 && <b>{time(hours(own))}</b>}
         {editable && free.length > 0 && !own.some((l) => !l.projectId) && (

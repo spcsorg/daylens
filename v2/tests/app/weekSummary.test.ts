@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { weekSummary } from '../../app/renderer/src/screens/firm/summary.ts'
+import { withoutProject } from '../../app/shared/weekTasks.ts'
 
 const H = 3600
 const project = (id: string, clientName: string) => ({ id, name: 'Books', clientName, billable: true, dates: [] })
@@ -23,4 +24,17 @@ test('a week says how long, who for, and what still has no project', () => {
   assert.equal(say([day('2031-03-03', { gone: 3 })]), 'Your firm has 3h from you for that week.', 'a project they no longer have isn’t named')
   assert.equal(say([day('2031-03-03', { tea: 0.1 })]), null)
   assert.equal(say([{ date: '2031-03-03', seconds: 2 * H, unassignedSeconds: 0 } as ReturnType<typeof day>]), 'Your firm has 2h from you for that week.', 'an older server says nothing of projects')
+})
+
+test('time stops counting as without a project once they enter it', () => {
+  const line = (date: string, projectId: string, hours: number) => ({ date, projectId, hours, description: '' })
+  const week = { projects, tracked: [day('2031-03-03', { tea: 3.5 }, 4.5), day('2031-03-04', {}, 7.67)] }
+  const filled = line('2031-03-03', 'tea', 3.5)
+  assert.match(weekSummary(week, false, [filled])!, /12h 10m has no project yet\.$/)
+  assert.match(weekSummary(week, false, [filled, line('2031-03-03', 'hotel', 4.5)])!, /7h 40m has no project yet\.$/)
+  assert.doesNotMatch(weekSummary(week, false, [filled, line('2031-03-03', 'hotel', 4.5), line('2031-03-04', 'hotel', 7.75)])!, /no project/)
+
+  assert.equal(withoutProject(8 * H, 300, 7.75 * H), 300, 'five minutes nobody has entered still show')
+  assert.equal(withoutProject(8 * H, 4.5 * H, 6 * H), 2 * H)
+  assert.equal(withoutProject(2 * H, 0, 5 * H), 0)
 })

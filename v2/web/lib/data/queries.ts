@@ -1,4 +1,5 @@
 import type { AccessLevel, Block, DailyRollup, Tables, TimesheetStatus } from "../domain/model";
+import { withoutProject } from "../../../app/shared/weekTasks";
 import { leadsOf, roleNameOf, roleOf } from "../domain/roles";
 import { countOnce, rollupDay } from "../domain/rollup";
 import { ACTIVE_DAY_SECONDS, addDays, dayEnd, dayStart, datesBetween, isoWeekday, localDate, mondayOf, timesheetDue } from "../domain/time";
@@ -419,7 +420,7 @@ export function timesheetQueue(t: Tables, access: ReviewAccess, args: { weekStar
           hours: sum(lines, (l) => l.hours),
           billableHours: sum(lines.filter((l) => detail?.projects?.[l.projectId]?.billable ?? billable.get(l.projectId)), (l) => l.hours),
           trackedSeconds,
-          unattributedSeconds: sum(own.filter((r) => r.unassigned), (r) => r.seconds),
+          unattributedSeconds: withoutProject(trackedSeconds, sum(own.filter((r) => r.unassigned), (r) => r.seconds), sum(lines, (l) => l.hours) * 3600),
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name)),

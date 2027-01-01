@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { weekTasks } from "../../../app/shared/weekTasks";
+import { weekTasks, withoutProject } from "../../../app/shared/weekTasks";
 import type { MyWeek, WeekLine } from "@/lib/data/my-week";
 import { addDays, isoWeekday } from "@/lib/domain/time";
 import { dayRange, hrs, longDate } from "@/lib/format";
@@ -96,6 +96,7 @@ export function WeekEditor({ week, current, summary, connector, request, project
             {!(blank && unused) && days.map(({ date, seconds, unassignedSeconds, projects: recordedFor }) => {
               const day = longDate(date);
               const rows = lines.filter((line) => line.date === date);
+              const left = withoutProject(seconds, unassignedSeconds, rows.reduce((n, row) => n + row.hours * 3600, 0));
               const available = projects.filter((p) => p.dates.includes(date));
               const choices = available.filter((p) => weekTasks(p, rows).canAdd);
               const add = editable && !!choices.length && !rows.some((r) => !r.projectId) && <button type="button" className="btn quiet small" onClick={() =>
@@ -118,7 +119,7 @@ export function WeekEditor({ week, current, summary, connector, request, project
                   <div className="week-day-head">
                     <div className="grow">
                       <h2>{day}</h2>
-                      {editable && <small>{hrs(seconds)} recorded{!!unassignedSeconds && ` · ${hrs(unassignedSeconds)} without a project`}</small>}
+                      {editable && <small>{hrs(seconds)} recorded{!!left && ` · ${hrs(left)} without a project`}</small>}
                       {editable && !!missing.length && <small>Not entered: {missing.join(", ")}</small>}
                     </div>
                     <strong>{hours(rows)}</strong>

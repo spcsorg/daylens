@@ -18,3 +18,11 @@ export function weekTasks(project: Project | undefined, day: WeekLine[], current
     selected,
   }
 }
+
+/** Seconds recorded for a client and still on no project, once the hours someone entered themselves are taken off. Under half
+ * a quarter hour either way is only an entry's rounding. */
+export function withoutProject(recorded: number, unassigned: number, entered: number): number {
+  const byHand = entered - (recorded - unassigned)
+  if (byHand < 450) return unassigned
+  return unassigned - byHand < 450 ? 0 : unassigned - byHand
+}
