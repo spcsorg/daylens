@@ -34,7 +34,7 @@ export function Row({ label, detail, error, children }: { label: string; detail?
   );
 }
 
-export function PolicyTab({ data }: { data: Settings }) {
+export function PolicyTab({ data }: { data: Pick<Settings, "policy" | "retention" | "canEdit"> }) {
   const p = data.policy;
   const [app, setApp] = useState("");
   const excluded = p.appRules?.filter((rule) => rule.to === undefined) ?? [];

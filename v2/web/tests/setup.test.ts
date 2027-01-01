@@ -174,6 +174,13 @@ it("adds a checked list all at once or not at all, and only what's missing the s
   expect((await read()).clients.find((c) => c.name === "Quayside Clinic")!.projects.map((p) => p.name)).toEqual(["Client work"]);
 });
 
+it("renders client summaries without sending every closed editor to the browser", async () => {
+  const data = await read();
+  const html = renderToStaticMarkup(createElement(ClientsStep, { data }));
+  expect(html).toContain('class="sheet-name"');
+  expect(html).not.toContain('class="sheet-fields"');
+});
+
 it("asks a firm with nothing listed to add its clients and people", async () => {
   const data = { ...(await read()), clients: [], people: [] };
   const clients = text(ClientsStep, { data });

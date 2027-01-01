@@ -191,7 +191,7 @@ function scopeOf(t: Tables, access: Access) {
 
 export function getAudit(session: Session, args: AuditArgs, shown = AUDIT_SHOWN, db: Db = appDb()) {
   return asAdmin(db, session.memberId, async (tx) => {
-    const t = await loadOrg(tx, session.memberId);
+    const t = await loadOrg(tx, session.memberId, "projects");
     const { org, member } = requireAdmin(t, session);
     const tz = org.policy.timeZone;
     // A visit whose hour ran out after the browser was closed is written down here, at the time it ended.

@@ -56,13 +56,14 @@ export async function replaceAll(db: Db, t: Tables, check?: (tx: Tx) => Promise<
 }
 
 /** The admin's org with its people, teams, clients and projects, as row-level security lets the admin see them. */
-export async function loadOrg(tx: Tx, adminId: string): Promise<Tables> {
+export async function loadOrg(tx: Tx, adminId: string, include: "people" | "clients" | "projects" | "all" = "all"): Promise<Tables> {
   const t = emptyTables();
   const viewer = alias(s.members, "viewer");
   // Aggregate each relation separately so a single round trip doesn't multiply people by projects.
-  function rows<T extends PgTable>(table: T, org: PgColumn) {
+  function rows<T extends PgTable>(table: T, org: PgColumn, needed = true) {
     type Row = T["$inferSelect"];
     type JsonRow = { [K in keyof Row]: Row[K] extends Date | null ? string | null : Row[K] };
+    if (!needed) return sql<JsonRow[]>`'[]'::json`;
     const fields = Object.entries(getTableColumns(table)).map(([key, column]) => sql`${column} as ${sql.identifier(key)}`);
     return sql<JsonRow[]>`(select coalesce(json_agg(r), '[]') from (
       select ${sql.join(fields, sql`, `)} from ${table} where ${eq(org, viewer.orgId)}
@@ -71,7 +72,9 @@ export async function loadOrg(tx: Tx, adminId: string): Promise<Tables> {
   const [data] = await tx.select({
     orgs: rows(s.orgs, s.orgs.id), members: rows(s.members, s.members.orgId),
     teams: rows(s.teams, s.teams.orgId), links: rows(s.teamMembers, s.teamMembers.orgId), grants: rows(s.accessGrants, s.accessGrants.orgId),
-    clients: rows(s.clients, s.clients.orgId), clientTeams: rows(s.clientTeams, s.clientTeams.orgId), projects: rows(s.projects, s.projects.orgId),
+    clients: rows(s.clients, s.clients.orgId, include !== "people"),
+    clientTeams: rows(s.clientTeams, s.clientTeams.orgId, include === "all"),
+    projects: rows(s.projects, s.projects.orgId, include === "all" || include === "projects"),
   }).from(viewer).where(eq(viewer.id, adminId));
   if (!data) return t;
   const { teams, links, clients, projects } = data;
@@ -106,18 +109,14 @@ export async function loadRollups(tx: Tx, t: Tables, orgId: string, from: string
 }
 
 /**
- * People's work between two instants with no moment counted twice, by the rule countOnce uses for the rollups: the block that started last keeps it.
+ * People's work between two instants with no moment counted twice, from the pieces saved at sync by dashboard_recount.
  * Sync caps a block at 31 days, so the lower bound on start lets the (org, member, start) index serve the range.
  */
 export function workOnce(orgId: string, memberIds: string[], from: number, to: number, only: SQL = sql`true`) {
   const at = (x: number) => sql`${new Date(x).toISOString()}::timestamptz`;
   return sql`
     select b.member_id, b.project_id, b.client_id, b.app, b.attribution, b.confidence, lower(piece) as beginning, upper(piece) as finish
-    from blocks b cross join lateral unnest(tstzmultirange(tstzrange(b.start, b."end")) - coalesce((
-      select range_agg(tstzrange(o.start, o."end")) from blocks o
-      where o.org_id = b.org_id and o.member_id = b.member_id and o.kind = 'work' and not o.deleted
-        and o.start >= b.start and o.start < b."end" and (o.start > b.start or o.id collate "C" > b.id collate "C")
-    ), '{}'::tstzmultirange)) as piece
+    from blocks b cross join lateral unnest(coalesce(b.counted, tstzmultirange(tstzrange(b.start, b."end")))) as piece
     where b.org_id = ${orgId} and b.member_id in ${memberIds} and b.kind = 'work' and not b.deleted
       and b.start >= ${at(from - 31 * DAY_MS)} and b.start < ${at(to)} and b."end" > ${at(from)} and ${only}`;
 }
@@ -182,8 +181,10 @@ export async function loadAppTotals(tx: Tx, orgId: string, memberId: string, fro
 
 export async function loadBlocks(tx: Tx, t: Tables, orgId: string, from: number, to: number, memberIds: string[]) {
   if (!memberIds.length) return;
+  const { counted, ...fields } = getTableColumns(s.blocks);
+  void counted;
   const rows = await tx
-    .select()
+    .select(fields)
     .from(s.blocks)
     .where(
       and(

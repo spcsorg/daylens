@@ -5,13 +5,20 @@ import { dayOfMonth, dayRange, shortDate } from "@/lib/format";
 import { Icon } from "../../ui/Icon";
 
 /** One week's report with its filters, as Reports shows it and Intelligence answers from it. */
-export type ReportProps = { data: Reports; now: string; team?: string; client?: string };
+type ReportHeader = Pick<Reports, "weekStart" | "previousWeekStart" | "previousThrough" | "teams" | "clientOptions"> & {
+  clients: { name: string }[];
+  people: { name: string }[];
+};
+export type ReportTable = Omit<Reports, "orgName" | "apps" | "clients"> & {
+  clients: Pick<Reports["clients"][number], "id" | "name" | "seconds" | "previousSeconds">[];
+};
+export type ReportProps<T extends ReportHeader = ReportHeader> = { data: T; now: string; team?: string; client?: string };
 
 export function reportQuery(filters: { date?: string; team?: string; client?: string }) {
   return new URLSearchParams(Object.entries(filters).filter((e): e is [string, string] => !!e[1]));
 }
 
-export const lastWeek = ({ previousThrough, previousWeekStart }: Reports) => previousThrough < addDays(previousWeekStart, 6) ? "Same point last week" : "Last week";
+export const lastWeek = ({ previousThrough, previousWeekStart }: ReportHeader) => previousThrough < addDays(previousWeekStart, 6) ? "Same point last week" : "Last week";
 
 export function reportSub({ data, now, team, client }: ReportProps) {
   const days = dayRange(data.weekStart, addDays(data.weekStart, 6)) + (data.weekStart === mondayOf(now) ? ", so far" : "");

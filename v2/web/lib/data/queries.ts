@@ -460,7 +460,7 @@ export function timesheetReview(t: Tables, access: ReviewAccess, id: string, las
   const sheet = t.timesheets.find((s) => s.id === id && s.orgId === access.org.id);
   if (!sheet) throw new AccessError("That timesheet is outside your admin scope");
   if ("teamIds" in access) requireAssignee(t, access, { memberId: sheet.memberId }, false);
-  const detail = "details" in access ? access.details[0] : undefined;
+  const detail = "details" in access ? access.details.find(d => d.memberId === sheet.memberId) : undefined;
   const member = detail ? { id: detail.memberId, name: detail.name } : t.members.find((m) => m.id === sheet.memberId);
   if (!member) throw new AccessError("That timesheet isn't assigned to you.");
   const lines = t.timesheetLines.filter((l) => l.timesheetId === sheet.id);

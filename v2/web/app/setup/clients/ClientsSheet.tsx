@@ -1,5 +1,6 @@
 "use client";
 
+import { useState, type ReactNode } from "react";
 import type { DraftClient } from "@/lib/domain/lists";
 import { Toggle } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
@@ -8,6 +9,17 @@ import { SetupStep } from "../SetupFrame";
 import { Field, SheetHead, SheetSearch, TeamFold } from "../Sheet";
 import { PRIVATE, type ClientsListProps } from "./ClientsList";
 import { useClientList } from "./useClientList";
+
+// A client can occur under several teams. Mount only the editors opened, keeping unsaved fields on collapse.
+function ClientDetails({ open, summary, children }: { open: boolean; summary: ReactNode; children: ReactNode }) {
+  const [visited, setVisited] = useState(open);
+  return (
+    <details open={open || undefined} onToggle={(event) => { if (event.currentTarget.open) setVisited(true); }}>
+      <summary className="setup-row" onClick={() => setVisited(true)}>{summary}</summary>
+      {(open || visited) && children}
+    </details>
+  );
+}
 
 /** Setup's list to check: each team opens to its clients, and a client opens to everything about it. */
 export function ClientsSheet({ teams, clients, own, title, line, note, errors = {}, problems = {}, edits, go, onAddMore, onBack }: ClientsListProps) {
@@ -30,13 +42,14 @@ export function ClientsSheet({ teams, clients, own, title, line, note, errors = 
         }}
         onDragEnd={() => { setDragged(null); setOver(null); }}
       >
-        <details open={(!!problem && !choices) || undefined}>
-          <summary className="setup-row">
+        <ClientDetails open={!!problem && !choices} summary={
+          <>
             <span className="tone-dot" data-tone={tone(c.id)} />
             <span className="sheet-name"><b>{c.name || "No name"}</b><small>{[c.code, ...c.projects.map((p) => p.name)].filter(Boolean).join(" · ")}</small></span>
             {c.private && <span className="sheet-lock" role="img" aria-label="Private" title={PRIVATE}><Icon name="lock" /></span>}
             <Icon name="chevron-down" />
-          </summary>
+          </>
+        }>
           <div className="sheet-fields">
             {!c.here && <Field label="Name"><EditText value={c.name} label="Client name" placeholder="Client name" invalid={problems[c.id]?.field === "name"} onSave={(x) => edits.change(c, { name: x })} /></Field>}
             {!c.here && <Field label="Code"><EditText value={c.code} label={`Code for ${name}`} className="code" invalid={problems[c.id]?.field === "code"} onSave={(x) => edits.change(c, { code: x.toUpperCase() })} /></Field>}
@@ -59,7 +72,7 @@ export function ClientsSheet({ teams, clients, own, title, line, note, errors = 
             <Field label="Private" detail={PRIVATE}><Toggle checked={c.private} disabled={c.here} label={`${c.name} is private`} onChange={(on) => edits.change(c, { private: on })} /></Field>
             <button type="button" className="sheet-remove" aria-label={`Remove ${name}`} onClick={() => edits.remove(c)}>Remove</button>
           </div>
-        </details>
+        </ClientDetails>
         {choices && (
           <div className="setup-choices">
             {teams.map((t) => <button key={t.id} type="button" aria-label={`${t.name}, for ${c.name}`} onClick={() => edits.change(c, { teamIds: [...new Set([...c.teamIds, t.id])] })}>{t.name}</button>)}

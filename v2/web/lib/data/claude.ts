@@ -54,7 +54,7 @@ export function backToClaude(asked: Asked, origin: string, answer: { code: strin
 
 /** This person and their firm, if they may add clients. */
 async function adder(tx: Tx, session: Session) {
-  const access = dashboardAccess(await loadOrg(tx, session.memberId), session);
+  const access = dashboardAccess(await loadOrg(tx, session.memberId, "people"), session);
   requirePower(access, "add");
   // A connection lasts longer than a visit, and would answer in the next one whoever opened it.
   if (access.member.support) throw new AccessError("Daylens support can’t connect Claude to a firm");

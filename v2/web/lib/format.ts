@@ -6,7 +6,8 @@ import { localDate } from "./domain/time";
  */
 export const roundHours = (seconds: number) => Math.round(Math.round(seconds * 1000) / 36_000) / 100;
 
-export const hoursText = (seconds: number) => roundHours(seconds).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const decimalHours = new Intl.NumberFormat("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const hoursText = (seconds: number) => decimalHours.format(roundHours(seconds));
 
 export const hrs = (seconds: number) => `${hoursText(seconds)} h`;
 
@@ -22,8 +23,13 @@ export function initials(name: string): string {
     .slice(0, 2);
 }
 
+let clockFormat: { zone: string; formatter: Intl.DateTimeFormat } | undefined;
+
 export function clock(ms: number, timeZone: string, withPeriod = true): string {
-  const s = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(ms);
+  if (clockFormat?.zone !== timeZone) {
+    clockFormat = { zone: timeZone, formatter: new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }) };
+  }
+  const s = clockFormat.formatter.format(ms);
   return withPeriod ? s : s.replace(/\s?[AP]M$/, "");
 }
 
@@ -34,15 +40,18 @@ export function span(start: number, end: number, timeZone: string): string {
   return a.slice(-2) === b.slice(-2) ? `${clock(start, timeZone, false)} – ${b}` : `${a} – ${b}`;
 }
 
-const day = (date: string, opts: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...opts }).format(new Date(`${date}T00:00:00Z`));
+// A full attendance grid uses the same format hundreds of times on both server and browser.
+function dayFormat(opts: Intl.DateTimeFormatOptions) {
+  const formatter = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...opts });
+  return (date: string) => formatter.format(new Date(`${date}T00:00:00Z`));
+}
 
-export const weekdayName = (date: string) => day(date, { weekday: "long" });
-export const weekdayShort = (date: string) => day(date, { weekday: "short" });
+export const weekdayName = dayFormat({ weekday: "long" });
+export const weekdayShort = dayFormat({ weekday: "short" });
 export const dayOfMonth = (date: string) => Number(date.slice(8));
-export const monthName = (date: string) => day(date, { month: "long" });
-export const shortDate = (date: string) => day(date, { day: "numeric", month: "short" });
-export const longDate = (date: string) => day(date, { weekday: "long", day: "numeric", month: "long" });
+export const monthName = dayFormat({ month: "long" });
+export const shortDate = dayFormat({ day: "numeric", month: "short" });
+export const longDate = dayFormat({ weekday: "long", day: "numeric", month: "long" });
 
 /** "Mon 21 Dec, 4:31 PM", on the firm's clock: the day is the firm's day, not UTC's. */
 export const sentOn = (ms: number, timeZone: string) => {

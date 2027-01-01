@@ -137,7 +137,7 @@ export function totals(t: Tables, access: Access, weekStart: string): TotalsScop
  */
 export function getTotals(session: Session, args: { date?: string }, now = Date.now(), db: Db = appDb()): Promise<Totals> {
   return db.transaction(async (tx) => {
-    const t = await loadOrg(tx, session.memberId);
+    const t = await loadOrg(tx, session.memberId, "projects");
     const access = dashboardAccess(t, session);
     const { org, teamIds, totalTeamIds } = access;
     if (teamIds === null || (totalTeamIds !== null && totalTeamIds.length === teamIds.length)) throw new AccessError("You already see these teams in full");

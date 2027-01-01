@@ -12,5 +12,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const page = await getReportPage(session, { date, teamId: team, clientId: client });
   if (page === "employee") redirect("/my-week");
   if (page === "approver") redirect("/timesheets");
-  return <ReportsScreen key={JSON.stringify([page.data.weekStart, team, client])} data={page.data} now={page.now} team={team} client={client} canExport={me.can.export} />;
+  const { weekStart, previousWeekStart, previousThrough, teams, clientOptions, current, previous, people, attribution, clients } = page.data;
+  const data = { weekStart, previousWeekStart, previousThrough, teams, clientOptions, current, previous, people, attribution,
+    clients: clients.map(({ id, name, seconds, previousSeconds }) => ({ id, name, seconds, previousSeconds })) };
+  return <ReportsScreen key={JSON.stringify([weekStart, team, client])} data={data} now={page.now} team={team} client={client} canExport={me.can.export} />;
 }

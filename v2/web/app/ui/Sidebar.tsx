@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { startTransition, useOptimistic, useEffect, useRef, useState, type ReactNode } from "react";
 import { roleLabel, type Role } from "@/lib/domain/model";
 import { Avatar } from "./Avatar";
 import { Icon, type IconName } from "./Icon";
@@ -35,6 +35,7 @@ export function Sidebar({
   signOut: ReactNode;
 }) {
   const path = usePathname();
+  const [destination, navigate] = useOptimistic(path);
   const [collapsed, setCollapsed] = useState(wasCollapsed);
   const [sheet, setSheet] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
@@ -80,12 +81,13 @@ export function Sidebar({
   ];
   const items = all.filter((x) => !x || pages.includes(x.href)).filter((x, i, kept) => x || i < kept.length - 1);
   const current = items.find((x) => x && inside(path, x.href));
+  const selectedItem = items.find((x) => x && inside(destination, x.href));
   const title = TITLES.find(([href]) => inside(path, href))?.[1] ?? current?.label ?? top;
 
   const nav = (href: string, label: string, icon: IconName, selected: boolean, count?: number | null) => {
     const settings = href === "/settings";
     return (
-      <Link key={href} className="nav" href={href} aria-current={selected ? "page" : undefined} title={collapsed ? label : undefined}
+      <Link key={href} className="nav" href={href} prefetch={false} onNavigate={() => startTransition(() => navigate(href))} aria-current={selected ? "page" : undefined} title={collapsed ? label : undefined}
         aria-keyshortcuts={settings ? "Control+," : undefined} onClick={() => { menu.current?.hidePopover(); setSheet(false); }}>
         <Icon name={icon} />
         <span>{label}</span>
@@ -114,7 +116,7 @@ export function Sidebar({
           </button>
         </div>
         <div className="rail-links">
-          {items.map((x, i) => (x ? nav(x.href, x.label, x.icon, x === current, x.href === "/timesheets" ? waiting : undefined) : <hr key={i} />))}
+          {items.map((x, i) => (x ? nav(x.href, x.label, x.icon, x === selectedItem, x.href === "/timesheets" ? waiting : undefined) : <hr key={i} />))}
         </div>
         <button type="button" className="admin" popoverTarget="rail-menu" aria-label="Profile and settings" title={admin.name}>
           {avatar}

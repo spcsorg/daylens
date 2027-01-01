@@ -9,7 +9,7 @@ import { Avatar } from "../../ui/Avatar";
 import { Icon } from "../../ui/Icon";
 import { AskButton, Header } from "../../ui/parts";
 import { columns, orderedPeople, percentages, type Sort } from "./order";
-import { Bar, lastWeek, Metric, ReportFilters, reportQuery, reportSub, type ReportProps } from "./parts";
+import { Bar, lastWeek, Metric, ReportFilters, reportQuery, reportSub, type ReportProps, type ReportTable } from "./parts";
 import "./reports.css";
 
 const billable = (p: { seconds: number; billableSeconds: number }) => p.seconds ? Math.round(100 * p.billableSeconds / p.seconds) : null;
@@ -66,7 +66,7 @@ function Attribution({ data }: { data: Reports["attribution"] }) {
   );
 }
 
-function People({ data, last, sort, dir, onSort }: { data: Reports; last: string; sort: Sort; dir: string; onSort: (key: Sort) => void }) {
+function People({ data, last, sort, dir, onSort }: { data: ReportTable; last: string; sort: Sort; dir: string; onSort: (key: Sort) => void }) {
   return (
     <section className="report-people">
       <h2>People</h2>
@@ -96,7 +96,7 @@ function People({ data, last, sort, dir, onSort }: { data: Reports; last: string
   );
 }
 
-export function ReportsScreen({ data, now, team, client, canExport }: ReportProps & { canExport: boolean }) {
+export function ReportsScreen({ data, now, team, client, canExport }: ReportProps<ReportTable> & { canExport: boolean }) {
   const { weekStart, people, current, previous, clients } = data;
   const last = lastWeek(data);
   const [sort, setSort] = useState<Sort>("seconds");
@@ -156,7 +156,7 @@ export function ReportsScreen({ data, now, team, client, canExport }: ReportProp
             <div className="report-key"><h2>Hours by client</h2><span>This week</span><span>{last}</span></div>
             <div className="report-bars">
               {clients.map((row) => (
-                <Link key={row.id ?? "unattributed"} className="report-client" data-unattributed={!row.id} href={`/reports?${reportQuery({ date: weekStart, team, client: row.id ?? "unattributed" })}`}
+                <Link key={row.id ?? "unattributed"} prefetch={false} className="report-client" data-unattributed={!row.id} href={`/reports?${reportQuery({ date: weekStart, team, client: row.id ?? "unattributed" })}`}
                   aria-label={`Filter by ${row.name}, ${hrs(row.seconds)} this week, ${hrs(row.previousSeconds)} ${last.toLowerCase()}`} title={`${last} ${hrs(row.previousSeconds)}`}>
                   <span>{row.name}</span><b>{hrs(row.seconds)}</b>
                   <Bar row={row} max={max} />

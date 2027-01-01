@@ -44,7 +44,7 @@ export function ActiveNow({ o }: { o: Pick<Overview, "active" | "activeCount" | 
     <Panel title="Active now" figure={`${o.activeCount} working · ${o.people - o.activeCount} away`}>
       <div className="active-list">
         {o.active.map((a) => (
-          <Link className="app-row" key={a.memberId} href={`/people/${a.memberId}?range=day`}>
+          <Link prefetch={false} className="app-row" key={a.memberId} href={`/people/${a.memberId}?range=day`}>
             <Avatar id={a.memberId} name={a.name} />
             <span className="app-row-text">
               <span className="app-row-name">{a.name}</span>

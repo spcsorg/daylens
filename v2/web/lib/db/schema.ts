@@ -274,6 +274,7 @@ export const blocks = pgTable(
     confidence: real(),
     attribution: blockAttribution(),
     evidence: text().array(),
+    counted: customType<{ data: string }>({ dataType: () => "tstzmultirange" })(),
     deleted: boolean().notNull().default(false),
   },
   (t) => [

@@ -110,7 +110,7 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
                         return (
                           <td key={c.date} className="att" title={label}>
                             {p.daysWorked !== null && (c.kind === "worked" || c.kind === "leave") ? (
-                              <Link className={cls} style={c.kind === "worked" ? { background: shade(c.seconds) } : undefined} href={dayLink(p.memberId, c.date)} aria-label={`${p.name}, ${label}`} />
+                              <Link prefetch={false} className={cls} style={c.kind === "worked" ? { background: shade(c.seconds) } : undefined} href={dayLink(p.memberId, c.date)} aria-label={`${p.name}, ${label}`} />
                             ) : (
                               <span className={cls} />
                             )}

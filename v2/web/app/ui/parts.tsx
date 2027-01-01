@@ -23,37 +23,7 @@ export function Header({ title, sub, back, avatar, className, children }: { titl
   );
 }
 
-export function Segmented({ options }: { options: { label: string; href: string; current: boolean }[] }) {
-  return (
-    <nav className="segmented">
-      {options.map((o) => (
-        <Link key={o.label} href={o.href} aria-current={o.current}>
-          {o.label}
-        </Link>
-      ))}
-    </nav>
-  );
-}
-
-export function Steps({ earlier, later, label }: { earlier: string; later: string | null; label?: string }) {
-  return (
-    <div className="toolbar">
-      <Link className="icon-btn outline" href={earlier} aria-label="Earlier">
-        <Icon name="chevron-left" />
-      </Link>
-      {later ? (
-        <Link className="icon-btn outline" href={later} aria-label="Later">
-          <Icon name="chevron-right" />
-        </Link>
-      ) : (
-        <span className="icon-btn outline" aria-disabled="true" aria-label="Later">
-          <Icon name="chevron-right" />
-        </span>
-      )}
-      {label && <span className="subhead">{label}</span>}
-    </div>
-  );
-}
+export { Segmented, Steps } from "./PeriodLinks";
 
 /** Opens Intelligence on the week and filters the page shows. */
 export function AskButton({ params }: { params: URLSearchParams }) {

@@ -1,5 +1,4 @@
-import { getOdoo, getTimesheetReview, getTimesheets } from "@/lib/data";
-import { AccessError } from "@/lib/data/access";
+import { getApprovals, getOdoo } from "@/lib/data";
 import { projectInbox } from "@/lib/data/project-requests";
 import { ReviewProject } from "../../ProjectRequests";
 import { period } from "@/lib/period";
@@ -15,21 +14,16 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: P
   const timeZone = reviewer ? reviewer.timeZone : admin.org.timeZone;
   const week = period("week", params.date, await today(timeZone));
   const teamId = admin ? params.team : undefined;
-  const queue = await getTimesheets(session, { weekStart: week.from, teamId });
-  const inbox = await projectInbox(session);
   const tab = tabs.find((key) => key === params.tab) ?? "all";
-  const rows = reviewRows(queue.people, tab);
-  const selected = params.sheet ? rows.find((row) => row.sheet?.id === params.sheet) : rows.find((row) => row.sheet);
-  let review = null;
-  let problem = params.sheet && !selected ? "That timesheet is unavailable in this view." : null;
-  if (selected?.sheet) {
-    try {
-      review = await getTimesheetReview(session, selected.sheet.id);
-    } catch (e) {
-      if (!(e instanceof AccessError)) throw e;
-      problem = `Couldn’t open that timesheet. ${e.message}.`;
-    }
-  }
+  const [{ queue, review }, inbox, odoo] = await Promise.all([
+    getApprovals(session, { weekStart: week.from, teamId }, queue => {
+      const rows = reviewRows(queue.people, tab);
+      return rows.find(row => params.sheet ? row.sheet?.id === params.sheet : row.sheet)?.sheet?.id;
+    }),
+    projectInbox(session),
+    admin?.can.export ? getOdoo(session) : null,
+  ]);
+  const problem = params.sheet && !review ? "That timesheet is unavailable in this view." : null;
   return (
     <TimesheetsScreen
       key={[week.from, tab, teamId].join("/")}
@@ -43,7 +37,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: P
       problem={problem}
       timeZone={timeZone}
       canExport={!!admin?.can.export}
-      odoo={!!admin?.can.export && !!(await getOdoo(session))}
+      odoo={!!odoo}
     />
   );
 }

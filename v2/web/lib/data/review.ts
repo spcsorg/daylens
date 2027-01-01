@@ -47,7 +47,7 @@ export function asReviewer<T>(session: Session, db: Db, fn: (tx: Tx, t: Tables, 
       const org = { id, policy: { timeZone, workingDays, deadlineDay, deadlineTime } };
       return fn(tx, emptyTables(), { member: { id: session.memberId }, org, details: [] });
     }
-    const t = await loadOrg(tx, session.memberId);
+    const t = await loadOrg(tx, session.memberId, "projects");
     const access = requireAdmin(t, session);
     requirePower(access, "approve");
     return fn(tx, t, access);

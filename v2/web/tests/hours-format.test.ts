@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { askReports } from "@/lib/data/askReports";
 import { toCsv } from "@/lib/export";
-import { hoursText, hrs, roundHours, usd } from "@/lib/format";
+import { clock, hoursText, hrs, longDate, roundHours, usd } from "@/lib/format";
 import { Hours, hours, peopleTable } from "@/lib/tables";
 
 const root = path.resolve(__dirname, "..");
@@ -45,6 +45,14 @@ const strays = (file: string, text: string) =>
   });
 
 describe("hours format", () => {
+  it("formats each firm's local clock after a zone change and keeps calendar dates in UTC", () => {
+    const instant = Date.UTC(2030, 0, 1, 23, 15);
+    expect(clock(instant, "UTC")).toBe("11:15 PM");
+    expect(clock(instant, "Africa/Kigali")).toBe("1:15 AM");
+    expect(clock(instant, "UTC")).toBe("11:15 PM");
+    expect(longDate("2030-01-01")).toBe("Tuesday 1 January");
+  });
+
   it("writes decimal hours with two places everywhere, rounded once", () => {
     expect(hrs(46_550)).toBe("12.93 h");
     expect(hrs(0)).toBe("0.00 h");

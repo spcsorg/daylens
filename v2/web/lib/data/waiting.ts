@@ -125,13 +125,21 @@ export function sendClients(session: Session, input: unknown, db: Db = appDb()) 
 
 const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 
+export function countWaiting(session: Session, db: Db = appDb()) {
+  return asAdmin(db, session.memberId, async (tx) => {
+    const access = dashboardAccess(await loadOrg(tx, session.memberId, "people"), session);
+    requirePower(access, "add");
+    return tx.$count(s.waitingClients, and(eq(s.waitingClients.orgId, access.org.id), eq(s.waitingClients.memberId, access.member.id)));
+  });
+}
+
 /** This person's waiting list, with what adding each row would make. */
 export function getWaiting(session: Session, db: Db = appDb()) {
   return read(session, db, async (t, access, tx) => {
-    await loadAssignments(tx, t, access.org.id);
     const lists = t.teams.filter((x) => x.orgId === access.org.id && !x.leadId);
     const rows = await tx.select().from(s.waitingClients).where(eq(s.waitingClients.memberId, access.member.id))
       .orderBy(asc(sql`lower(${s.waitingClients.name})`), asc(sql`lower(${s.waitingClients.project})`));
+    if (rows.length) await loadAssignments(tx, t, access.org.id);
     return rows.map((row) => {
       const { name: project, teamIds } = planOf(t, access, row);
       const shown = teamsOf(t, access).filter((x) => teamIds.includes(x.id)).sort((a, b) => a.name.localeCompare(b.name));

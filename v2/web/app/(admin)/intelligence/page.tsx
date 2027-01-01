@@ -10,5 +10,8 @@ export default async function IntelligencePage({ searchParams }: { searchParams:
   const page = await getReportPage(session, { date, teamId: team, clientId: client });
   if (page === "employee") redirect("/my-week");
   if (page === "approver") redirect("/timesheets");
-  return <IntelligenceScreen key={JSON.stringify([page.data.weekStart, team, client])} data={page.data} now={page.now} team={team} client={client} />;
+  const { weekStart, previousWeekStart, previousThrough, teams, clientOptions, clients, people } = page.data;
+  const data = { weekStart, previousWeekStart, previousThrough, teams, clientOptions,
+    clients: clients.slice(0, 1).map(({ name }) => ({ name })), people: people.slice(0, 1).map(({ name }) => ({ name })) };
+  return <IntelligenceScreen key={JSON.stringify([weekStart, team, client])} data={data} now={page.now} team={team} client={client} />;
 }

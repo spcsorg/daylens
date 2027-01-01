@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { approveTimesheets, getDirectory, getMe, getReviewer, getTimesheetReview, getTimesheets, rejectTimesheet, reopenTimesheet, ValidationError } from "@/lib/data";
+import { approveTimesheets, getApprovals, getDirectory, getMe, getReviewer, getTimesheetReview, getTimesheets, rejectTimesheet, reopenTimesheet, ValidationError } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
 import { asAdmin } from "@/lib/db/client";
 import { seededDatabase } from "./db";
@@ -48,6 +48,10 @@ it("limits the reviewer layout and queue to active named assignments, including 
   expect(queue.people).toEqual(admin.people.filter((p) => allowed.has(p.memberId) && p.sheet && p.status !== "draft"));
   const id = sheet(report.name).id;
   expect(await getTimesheetReview(actor, id, db)).toEqual(await getTimesheetReview(owner, id, db));
+  const page = await getApprovals(actor, { weekStart }, () => id, db);
+  expect(page.queue).toEqual(queue);
+  expect(page.review).toEqual(await getTimesheetReview(actor, id, db));
+  expect((await getApprovals(actor, { weekStart }, () => foreign, db)).review).toBeNull();
   await pool.query("update members set approver_id = $1 where id = $2", [report.approverId, report.id]);
   await expect(getTimesheetReview(actor, id, db)).rejects.toThrow(AccessError);
 });

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { appDb, asAdmin, type Db } from "../db/client";
+import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import { loadDevices, loadOrg } from "../db/store";
 import { SETUP_STEPS, type Tables } from "../domain/model";
 import { weeksGoTo } from "../domain/roles";
@@ -40,12 +40,16 @@ export function started(t: Tables, session: Session, hours: boolean) {
 
 export type Started = ReturnType<typeof started>;
 
+export async function loadStarted(tx: Tx, t: Tables, session: Session) {
+  const access = requireAdmin(t, session);
+  await loadDevices(tx, t, access.org.id, 0, membersInScope(t, access).map((m) => m.id));
+  const { rows } = await tx.execute<{ hours: boolean }>(sql`select exists (select 1 from daily_rollups where org_id = ${access.org.id} and seconds > 0) as hours`);
+  return started(t, session, !!rows[0]?.hours);
+}
+
 export function getStarted(session: Session, db: Db = appDb()) {
   return asAdmin(db, session.memberId, async (tx) => {
-    const t = await loadOrg(tx, session.memberId);
-    const access = requireAdmin(t, session);
-    await loadDevices(tx, t, access.org.id, 0, membersInScope(t, access).map((m) => m.id));
-    const { rows } = await tx.execute<{ hours: boolean }>(sql`select exists (select 1 from daily_rollups where org_id = ${access.org.id} and seconds > 0) as hours`);
-    return started(t, session, !!rows[0]?.hours);
+    const t = await loadOrg(tx, session.memberId, "people");
+    return loadStarted(tx, t, session);
   });
 }

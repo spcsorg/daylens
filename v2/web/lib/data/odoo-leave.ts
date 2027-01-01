@@ -165,7 +165,7 @@ export type LeaveSyncState = { on: boolean; syncedAt: number | null; problem: st
 /** Whether leave comes from Odoo and when it last did. What went wrong and who was left out are for the owner. */
 export async function getLeaveSync(session: Session, db: Db = appDb()): Promise<LeaveSyncState | null> {
   const seen = await asAdmin(db, session.memberId, async (tx) => {
-    const access = requireAdmin(await loadOrg(tx, session.memberId), session);
+    const access = requireAdmin(await loadOrg(tx, session.memberId, "people"), session);
     const [row] = await tx.select({ on: s.odooConnections.leaveSync, at: s.odooConnections.leaveSyncedAt }).from(s.odooConnections).where(eq(s.odooConnections.orgId, access.org.id));
     return row ? { ...row, orgId: access.org.id, owner: access.member.role === "owner" } : null;
   });

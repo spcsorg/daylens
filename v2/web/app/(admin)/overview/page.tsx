@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getOverview, getStarted } from "@/lib/data";
+import { getOverviewPage } from "@/lib/data";
 import { hoursText, hrs } from "@/lib/format";
 import { period } from "@/lib/period";
 import { openPage, requireSession, today } from "@/lib/session";
@@ -22,8 +22,11 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const params = await searchParams;
   const [session, me, now] = [await requireSession(), await openPage("/overview"), await today()];
   if (me.settingUp) redirect("/setup");
-  const start = await getStarted(session);
-  if (!start.hours && start.total > 0) return (
+  const p = period(params.period, params.date, now);
+  const billable = params.billable === "billable" ? true : params.billable === "non-billable" ? false : undefined;
+  const team = me.teams.find((t) => t.id === params.team);
+  const { start, data: o } = await getOverviewPage(session, { from: p.from, to: p.to, teamId: team?.id, clientId: params.client, projectId: params.project, billable });
+  if (!o) return (
     <>
       <Header title={me.member.scope ? "Team" : "Firm"} sub="" />
       <div className="scroll overview">
@@ -33,10 +36,6 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
     </>
   );
   const missing = start.left.reduce((n, g) => n + g.people.length, 0);
-  const p = period(params.period, params.date, now);
-  const billable = params.billable === "billable" ? true : params.billable === "non-billable" ? false : undefined;
-  const team = me.teams.find((t) => t.id === params.team);
-  const o = await getOverview(session, { from: p.from, to: p.to, teamId: team?.id, clientId: params.client, projectId: params.project, billable });
   const unit = p.kind === "day" ? "day" : p.kind;
   const sub = p.current ? `This ${unit} · ${p.label}` : p.kind === "week" ? `Week of ${p.label}` : p.label;
   const billShare = o.totalSeconds > 0 ? o.billableSeconds / o.totalSeconds : 0;

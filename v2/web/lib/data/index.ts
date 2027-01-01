@@ -1,10 +1,11 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { projectTasks } from "../db/schema";
 import { addDays, dayEnd, dayStart, datesBetween, DAY_MS, mondayOf } from "../domain/time";
-import { appDb, asAdmin, type Db } from "../db/client";
+import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import type { Tables } from "../domain/model";
 import { loadAppTotals, loadAssignments, loadBlocks, loadClientAssignments, loadDevices, loadFirstDays, loadLastReview, loadLeave, loadOrg, loadRollups, loadTimesheet, loadTimesheets, loadWaiting, splitClientTime } from "../db/store";
 import { AccessError, dashboardAccess, leaveMembers, membersInScope, requireAdmin, requireMemberInScope, requirePower, seesPeople, type Session } from "./access";
+import { loadStarted } from "./started";
 import { serverFailure } from "../serverFailures";
 import { asReviewer, reviewDetails, type ReviewAccess } from "./review";
 import { ACTIVE_WINDOW_MS, attendance, catalog, directory, me, overview, people, person, sentLines, settings, timesheetQueue, timesheetReview, type AttendanceArgs, type OverviewArgs, type PeopleArgs, type Range, type TimesheetQueue } from "./queries";
@@ -31,7 +32,7 @@ const isWeek = ({ from, to }: Range) => mondayOf(from) === from && addDays(from,
 /** The signed-in admin, with how many timesheets in their scope are waiting for approval, for the sidebar. */
 export function getMe(session: Session, db: Db = appDb()) {
   return asAdmin(db, session.memberId, async (tx) => {
-    const t = await loadOrg(tx, session.memberId);
+    const t = await loadOrg(tx, session.memberId, "projects");
     const out = me(t, session);
     const access = dashboardAccess(t, session);
     // In a savepoint, so a count that fails is unknown (null) and doesn't take the page with it.
@@ -45,29 +46,44 @@ export function getMe(session: Session, db: Db = appDb()) {
 
 export function getDirectory(session: Session, db: Db = appDb()) {
   return asAdmin(db, session.memberId, async (tx) => {
-    const t = await loadOrg(tx, session.memberId);
+    const t = await loadOrg(tx, session.memberId, "clients");
     const { org } = requireAdmin(t, session);
     await loadClientAssignments(tx, t, org.id);
     return directory(t, session);
   });
 }
 
+async function overviewData(tx: Tx, t: Tables, session: Session, args: OverviewArgs, now: number) {
+  const access = requireAdmin(t, session);
+  const ids = membersInScope(t, access, args.teamId, true).map((m) => m.id);
+  await loadRollups(tx, t, access.org.id, args.from, args.to, ids);
+  await splitClientTime(tx, t, access.org, args.from, args.to);
+  const recent = t.devices.filter(d => d.lastSeenAt >= now - ACTIVE_WINDOW_MS && ids.includes(d.memberId));
+  await loadBlocks(tx, t, access.org.id, now - DAY_MS, now + 1, recent.map(d => d.memberId));
+  return overview(t, session, args, now);
+}
+
 export function getOverview(session: Session, args: OverviewArgs, now = Date.now(), db: Db = appDb()) {
   return asAdmin(db, session.memberId, async (tx) => {
-    const t = await loadOrg(tx, session.memberId);
+    const t = await loadOrg(tx, session.memberId, "projects");
     const access = requireAdmin(t, session);
-    const ids = membersInScope(t, access, args.teamId, true).map((m) => m.id);
-    await loadRollups(tx, t, access.org.id, args.from, args.to, ids);
-    await splitClientTime(tx, t, access.org, args.from, args.to);
-    await loadDevices(tx, t, access.org.id, now - ACTIVE_WINDOW_MS, ids);
-    await loadBlocks(tx, t, access.org.id, now - DAY_MS, now + 1, t.devices.map((d) => d.memberId));
-    return overview(t, session, args, now);
+    await loadDevices(tx, t, access.org.id, now - ACTIVE_WINDOW_MS, membersInScope(t, access, args.teamId, true).map(m => m.id));
+    return overviewData(tx, t, session, args, now);
   });
+}
+
+/** The welcome list and Active now share one scoped roster and one set of check-ins. */
+export function getOverviewPage(session: Session, args: OverviewArgs, now = Date.now(), db: Db = appDb()) {
+  return asAdmin(db, session.memberId, async (tx) => {
+    const t = await loadOrg(tx, session.memberId, "projects");
+    const start = await loadStarted(tx, t, session);
+    return { start, data: !start.hours && start.total > 0 ? null : await overviewData(tx, t, session, args, now) };
+  }, { isolationLevel: "repeatable read" });
 }
 
 export function getPeople(session: Session, args: PeopleArgs, db: Db = appDb()) {
   return asAdmin(db, session.memberId, async (tx) => {
-    const t = await loadOrg(tx, session.memberId);
+    const t = await loadOrg(tx, session.memberId, "projects");
     const access = requireAdmin(t, session);
     const ids = membersInScope(t, access, args.teamId).map((m) => m.id);
     await loadRollups(tx, t, access.org.id, args.from, args.to, ids);
@@ -79,7 +95,7 @@ export function getPeople(session: Session, args: PeopleArgs, db: Db = appDb()) 
 
 export function getPerson(session: Session, args: Range & { memberId: string }, db: Db = appDb()) {
   return asAdmin(db, session.memberId, async (tx) => {
-    const t = await loadOrg(tx, session.memberId);
+    const t = await loadOrg(tx, session.memberId, "projects");
     const access = requireAdmin(t, session);
     const { id } = requireMemberInScope(t, access, args.memberId, true);
     const tz = access.org.policy.timeZone;
@@ -109,7 +125,7 @@ export function getCatalog(session: Session, range: Range, db: Db = appDb()) {
   });
 }
 
-function readTimesheets<T>(session: Session, args: { weekStart: string; teamId?: string }, db: Db, purpose: "review" | "export", read: (t: Tables, access: ReviewAccess, queue: TimesheetQueue) => T) {
+function readTimesheets<T>(session: Session, args: { weekStart: string; teamId?: string }, db: Db, purpose: "review" | "export", read: (t: Tables, access: ReviewAccess, queue: TimesheetQueue, tx: Tx) => T | Promise<T>) {
   return asReviewer(session, db, async (tx, t, access) => {
     if (purpose === "export") {
       if ("details" in access) throw new AccessError("Only admins with export access can download timesheets.");
@@ -120,12 +136,21 @@ function readTimesheets<T>(session: Session, args: { weekStart: string; teamId?:
     await loadTimesheets(tx, t, access.org.id, args.weekStart, ids, true);
     if ("details" in access) access.details = await reviewDetails(tx, t.timesheets.map((s) => s.id));
     else if (ids) await loadRollups(tx, t, access.org.id, args.weekStart, addDays(args.weekStart, 6), ids);
-    return read(t, access, timesheetQueue(t, access, args, await loadWaiting(tx, access.org.id, ids)));
+    return read(t, access, timesheetQueue(t, access, args, await loadWaiting(tx, access.org.id, ids)), tx);
   }, { isolationLevel: "repeatable read" });
 }
 
 export function getTimesheets(session: Session, args: { weekStart: string; teamId?: string }, db: Db = appDb()) {
   return readTimesheets(session, args, db, "review", (_t, _access, queue) => queue);
+}
+
+/** Review only a sheet in this queue, with the same lines, grants and week as the list. */
+export function getApprovals(session: Session, args: { weekStart: string; teamId?: string }, choose: (queue: TimesheetQueue) => string | undefined, db: Db = appDb()) {
+  return readTimesheets(session, args, db, "review", async (t, access, queue, tx) => {
+    const id = choose(queue);
+    if (!id || !queue.people.some(p => p.sheet?.id === id)) return { queue, review: null };
+    return { queue, review: timesheetReview(t, access, id, await loadLastReview(tx, access.org.id, id)) };
+  });
 }
 
 /** How many timesheets wait for the person who reviews them, across every week. */
@@ -154,7 +179,7 @@ export function getTimesheetReview(session: Session, id: string, db: Db = appDb(
 
 export function getAttendance(session: Session, args: AttendanceArgs, now = Date.now(), db: Db = appDb()) {
   return asAdmin(db, session.memberId, async (tx) => {
-    const t = await loadOrg(tx, session.memberId);
+    const t = await loadOrg(tx, session.memberId, "people");
     const access = dashboardAccess(t, session);
     const ids = (seesPeople(access) ? membersInScope(t, access) : []).map((m) => m.id);
     await loadRollups(tx, t, access.org.id, args.from, args.to, ids);
@@ -164,5 +189,5 @@ export function getAttendance(session: Session, args: AttendanceArgs, now = Date
 }
 
 export function getSettings(session: Session, db: Db = appDb()) {
-  return asAdmin(db, session.memberId, async (tx) => settings(await loadOrg(tx, session.memberId), session));
+  return asAdmin(db, session.memberId, async (tx) => settings(await loadOrg(tx, session.memberId, "people"), session));
 }

@@ -67,7 +67,7 @@ export const fields = { url: s.odooConnections.url, database: s.odooConnections.
 /** The connection without its API key, for Settings. Admins see it; only owners change it. */
 export function getOdoo(session: Session, db: Db = appDb()) {
   return asAdmin(db, session.memberId, async (tx) => {
-    const access = requireAdmin(await loadOrg(tx, session.memberId), session);
+    const access = requireAdmin(await loadOrg(tx, session.memberId, "people"), session);
     const [row] = await tx.select(fields).from(s.odooConnections).where(eq(s.odooConnections.orgId, access.org.id));
     return row ?? null;
   });

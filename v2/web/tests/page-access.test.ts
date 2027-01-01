@@ -16,7 +16,7 @@ import type { ReportProps } from "@/app/(admin)/reports/parts";
 import { disconnectClaude, getClaude } from "@/lib/data/claude";
 import { appDb } from "@/lib/db/client";
 import { loadWaiting } from "@/lib/db/store";
-import { seededDatabase } from "./db";
+import { NOW, seededDatabase } from "./db";
 
 const signedIn = vi.hoisted(() => ({ memberId: "" }));
 vi.mock("@/lib/auth", () => ({ currentSession: async () => signedIn }));
@@ -57,6 +57,24 @@ describe("who can open Intelligence and Clients from the sidebar", () => {
     }
     as(employee);
     await expect(AdminLayout({ children: null })).rejects.toThrow("to /my-week");
+  });
+
+  it("keeps the full report and its breakdowns out of the browser when only filters and names are shown", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(NOW);
+      const data = await report();
+      expect(data.people).toEqual([{ name: expect.any(String) }]);
+      expect(data.clients).toEqual([{ name: expect.any(String) }]);
+      expect(data).not.toHaveProperty("attribution");
+      expect(data).not.toHaveProperty("apps");
+      const table = (await open(ReportsPage) as ReactElement<ReportProps>).props.data;
+      expect(table).not.toHaveProperty("apps");
+      expect(table.clients.length).toBeGreaterThan(1);
+      for (const row of table.clients) expect(Object.keys(row).sort()).toEqual(["id", "name", "previousSeconds", "seconds"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("separates the reviewer’s identity from navigation so the links can wrap below the account", async () => {

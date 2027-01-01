@@ -231,3 +231,26 @@ npm run db:restore -- /path/to/dir/daylens-2026-01-01T00-00-00-000Z.dump
 Restore into an empty database, then point `DATABASE_URL` at it. A restore over a database that has been updated since the backup fails and changes nothing.
 
 To undo an update that went wrong, put the earlier version of the dashboard back and leave the database as it is. Before each update, check on a copy that the earlier version still works with the updated database. Go back to the backup only if the data itself is wrong: it loses everything recorded since.
+
+## Dashboard performance regression test
+
+The local fixture uses 30 invented people, 90 external clients and 13 weeks of work. The seed refuses to replace an existing firm.
+
+Use Node 24, the locked dependencies in both `v2` and `v2/web`, Chromium from Playwright or a system Chromium, and a dedicated, empty local PostgreSQL database called `daylens_bench`. Enable `pg_stat_statements` in `shared_preload_libraries` and turn on `pg_stat_statements.track_planning`. Use a local role able to migrate the schema and install that extension. Keep Clerk keys unset. Run these commands in the web package, setting `DATABASE_URL` to the local benchmark database in both terminals.
+
+```sh
+export DAYLENS_DEV_SIGN_IN=1
+npm run db:migrate
+npm run db:dashboard-fixture
+npm run dev -- --hostname 127.0.0.1 --port 3131
+```
+
+In another terminal, run the browser check with the same environment. Set `CHROMIUM` if using the system browser. To keep JSON samples, screen text and pictures, set `DAYLENS_PROOF_DIR` to a different directory outside the repository for each run.
+
+```sh
+export DAYLENS_DEV_SIGN_IN=1
+npm run test:dashboard
+npm run test:dashboard -- --history
+```
+
+A permitted view fails if its median ready time or isolated GET reaches 1,000 ms. A navigation path fails if its median response reaches 100 ms. The check also asserts the fixture size, role destinations and access outcomes. The regular test suite checks permission changes, overlap corrections, named review scope and which report fields reach the browser. Development builds can incur extra compilation and instrumentation costs. Compare like builds on the same host.

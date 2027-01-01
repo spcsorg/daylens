@@ -40,7 +40,7 @@ export function PeopleTable({ rows, sort, dir, sortHref, personHref }: {
                   <div className="who">
                     <Avatar id={r.memberId} name={r.name} />
                     <div>
-                      <Link className="row-link" href={personHref(r.memberId)}>{r.name}</Link>
+                      <Link className="row-link" prefetch={false} href={personHref(r.memberId)}>{r.name}</Link>
                       <small>{r.title}</small>
                     </div>
                   </div>
@@ -59,7 +59,7 @@ export function PeopleTable({ rows, sort, dir, sortHref, personHref }: {
       <ul className="people-list" aria-label="People and hours">
         {rows.map((r) => (
           <li key={r.memberId}>
-            <Link className="app-row" href={personHref(r.memberId)}>
+            <Link className="app-row" prefetch={false} href={personHref(r.memberId)}>
               <Avatar id={r.memberId} name={r.name} />
               <span className="app-row-text">
                 <span className="app-row-name">{r.name}</span>

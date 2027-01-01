@@ -88,7 +88,7 @@ export async function getClientSummary(session: Session, args: { clientId: strin
   if (problem) throw new ValidationError({ to: problem });
   const { from, to } = args;
   return asAdmin(db, session.memberId, async (tx) => {
-    const t = await loadOrg(tx, session.memberId);
+    const t = await loadOrg(tx, session.memberId, "projects");
     const access = requireAdmin(t, session);
     const { org } = access;
     const client = t.clients.find((c) => c.id === args.clientId && c.orgId === org.id);
@@ -230,7 +230,7 @@ export type ClientOption = { id: string; name: string; archived: boolean };
 /** Every client in the org, archived ones too, for the page's picker. */
 export function getClientOptions(session: Session, db: Db = appDb()): Promise<ClientOption[]> {
   return asAdmin(db, session.memberId, async (tx) => {
-    const t = await loadOrg(tx, session.memberId);
+    const t = await loadOrg(tx, session.memberId, "clients");
     const { org } = requireAdmin(t, session);
     return t.clients.filter((c) => c.orgId === org.id).map((c) => ({ id: c.id, name: c.name, archived: !!c.archivedAt })).sort((a, b) => a.name.localeCompare(b.name, "en"));
   });

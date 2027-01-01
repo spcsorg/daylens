@@ -142,7 +142,7 @@ function firstDay(args: ReportArgs | PageArgs, now: string) {
 
 function readReports(session: Session, args: ReportArgs | PageArgs, db: Db, instant: number) {
   return asAdmin(db, session.memberId, async (tx) => {
-    const t = await loadOrg(tx, session.memberId);
+    const t = await loadOrg(tx, session.memberId, "projects");
     const viewer = t.members.find((m) => m.id === session.memberId);
     if (viewer?.status === "active" && (viewer.role === "employee" || viewer.role === "approver")) return viewer.role;
     return reportSnapshot(tx, t, session, args, instant);

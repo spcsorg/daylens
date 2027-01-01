@@ -33,7 +33,7 @@ function overlap(a: number, b: number, c: number, d: number): number {
 
 /**
  * One person's work with no moment counted twice. Where two computers overlap, the time goes to the block that started last, so a block
- * can come back in pieces. workOnce in lib/db/store.ts does the same in SQL.
+ * can come back in pieces. dashboard_recount stores the same pieces in Postgres.
  */
 export function countOnce<B extends { id?: string; start: number; end: number }>(work: B[]): B[] {
   const out: B[] = [];
