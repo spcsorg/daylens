@@ -88,25 +88,25 @@ export function directory(t: Tables, session: Session) {
     .sort((a, b) => a.name.localeCompare(b.name));
   // Client tones come from the whole firm's list, so a client looks the same on every screen and to every admin.
   const firmClients = t.clients.filter((c) => c.orgId === org.id && !c.archivedAt).map(({ id, code, billable }) => ({ id, code, billable }));
-  const owner = t.members.find((m) => m.orgId === org.id && m.role === "owner" && m.status === "active");
   const people = members.map((m) => {
     const inTeams = ownTeams.filter((x) => joined.get(m.id)?.has(x.id));
     const approver = approvers.find((a) => a.id === m.approverId);
     const role = roleOf(t, m);
     const department = teams.find((x) => joined.get(m.id)?.has(x.id));
     // Someone who sees only some teams may not see who approves a week, so nobody is named instead of the wrong person.
-    const usual = role === "staff" || role === "approver" ? weeksGoTo(t, m, department?.id, owner) : owner;
-    const weeksTo = role === "owner" ? "Nobody" : approver?.name ?? (m.approverId && teamIds ? null : usual?.name ?? null);
+    // Someone who sees only some teams can't tell nobody from somebody they don't see.
+    const usual = weeksGoTo(t, m, department?.id)?.name ?? (teamIds && role !== "owner" ? null : "Nobody");
+    const weeksTo = role === "owner" ? "Nobody" : approver?.name ?? (m.approverId && teamIds ? null : usual);
     return {
       id: m.id,
       name: m.name,
       email: m.email,
       role,
       roleName: roleNameOf(t, m),
-      /** Whoever gets their week: the approver they name, the person they report to, whoever leads their team, or an owner. */
+      /** Whoever gets their week: the approver they name, the person they report to, whoever leads their team, or nobody. */
       weeksTo,
       /** The same with no approver named. */
-      usually: role === "owner" ? null : usual?.name ?? null,
+      usually: usual,
       editable: canManage && (m.role === "employee" || m.role === "approver"),
       teams: inTeams.map((x) => x.name),
       teamIds: inTeams.filter((x) => !x.leadId).map((x) => x.id),

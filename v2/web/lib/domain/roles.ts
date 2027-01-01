@@ -39,12 +39,15 @@ export const approvesAll = (t: Tables, m: Member) =>
   m.role === "admin" && m.status === "active" && m.canApprove && t.accessGrants.some((g) => g.memberId === m.id && g.level === "everything" && !g.teamId);
 
 /**
- * Whose hands someone's weeks go to when no approver is named: the person they report to, if that one may approve them, or else
- * whoever leads their department, or the owner. Only for saying a name. What anyone sees and approves comes from their access.
+ * Whose hands someone's weeks go to when no approver is named: the person they report to if that one may approve them, or else
+ * whoever leads their department, or approves the whole firm's weeks. Nobody when there's no such person, never the owner for want of
+ * one. Only for saying a name: what anyone sees and approves comes from their access, and an owner sees every week.
  */
-export function weeksGoTo(t: Tables, m: Member, departmentId: string | undefined, owner: Member | undefined) {
+export function weeksGoTo(t: Tables, m: Member, departmentId?: string): Member | undefined {
+  if (m.role === "owner") return;
   const leads = departmentId ? leadsOf(t, departmentId).filter((x) => x.id !== m.id) : [];
   const manager = t.members.find((x) => x.id === m.managerId && x.orgId === m.orgId && x.id !== m.id);
   if (manager && ((manager.role === "owner" && manager.status === "active") || approvesAll(t, manager) || leads.some((x) => x.id === manager.id))) return manager;
-  return leads[0] ?? owner;
+  const here = (x: Member) => Number(t.teamMembers.some((r) => r.memberId === x.id && r.teamId === departmentId));
+  return leads[0] ?? t.members.filter((x) => x.orgId === m.orgId && x.id !== m.id && approvesAll(t, x)).sort((a, b) => here(b) - here(a) || a.name.localeCompare(b.name))[0];
 }

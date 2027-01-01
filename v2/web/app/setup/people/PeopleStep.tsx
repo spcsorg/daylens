@@ -96,7 +96,7 @@ function CheckPeople({ data, drafts, here, onEdit, onAddMore, onAdded }: { data:
   };
   const edits: PeopleEdits = {
     team: (p, teamId) => edit(p.id, (now) => ({ teamId, leads: leadsFor(now.role, teamId), unknownTeam: undefined })),
-    role: (p, role) => edit(p.id, (now) => ({ role, leads: leadsFor(role, now.teamId) })),
+    role: (p, role) => edit(p.id, (now) => ({ role, leads: leadsFor(role, now.teamId), approvesAll: role === "admin" })),
     approver: (p, approverId) => edit(p.id, () => ({ approverId })),
     words: async (p, { name, email }) => {
       edit(p.id, () => (email === undefined ? { name } : { email: email.toLowerCase() }));

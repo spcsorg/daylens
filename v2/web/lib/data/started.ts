@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db } from "../db/client";
 import { loadDevices, loadOrg } from "../db/store";
 import { SETUP_STEPS, type Tables } from "../domain/model";
-import { leadsOf } from "../domain/roles";
+import { weeksGoTo } from "../domain/roles";
 import { membersInScope, requireAdmin, type Session } from "./access";
 
 /**
@@ -14,14 +14,14 @@ export function started(t: Tables, session: Session, hours: boolean) {
   const { org, member } = access;
   const people = membersInScope(t, access).filter((m) => m.id !== member.id).sort((a, b) => a.name.localeCompare(b.name));
   const on = new Set(t.devices.map((d) => d.memberId));
-  const teams = t.teams.filter((x) => x.orgId === org.id && !x.leadId);
+  const teams = t.teams.filter((x) => x.orgId === org.id && !x.leadId).sort((a, b) => a.name.localeCompare(b.name));
   const teamOf = (id: string) => teams.find((x) => t.teamMembers.some((r) => r.memberId === id && r.teamId === x.id));
   const owner = member.role === "owner" && !member.support ? member : t.members.find((m) => m.orgId === org.id && m.role === "owner" && m.status === "active");
   const groups = new Map<string, { key: string; you: boolean; leadId: string; lead: string; team: string | null; people: string[] }>();
   for (const p of people.filter((m) => !on.has(m.id))) {
     const team = teamOf(p.id);
     // Someone who sees only some teams leads whoever they see here.
-    const lead = access.teamIds ? member : (team && leadsOf(t, team.id).find((m) => m.id !== p.id)) ?? owner;
+    const lead = access.teamIds ? member : weeksGoTo(t, p, team?.id) ?? owner;
     const key = `${lead?.id}:${team?.id}`;
     const group = groups.get(key) ?? { key, you: lead?.id === member.id, leadId: lead?.id ?? "", lead: lead?.name ?? "", team: team?.name ?? null, people: [] };
     group.people.push(p.name);

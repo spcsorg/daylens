@@ -82,7 +82,7 @@ export function setup(t: Tables, session: Session) {
       name: m.name,
       email: m.email,
       role: roleOf(t, m),
-      teamId: t.teamMembers.find((r) => r.memberId === m.id && listed.has(r.teamId))?.teamId ?? null,
+      teamId: teams.find((x) => t.teamMembers.some((r) => r.memberId === m.id && r.teamId === x.id))?.id ?? null,
       approverId: m.approverId && approvers.has(m.approverId) ? m.approverId : null,
       managerId: m.managerId ?? null,
       ...(approvesAll(t, m) && { approvesAll: true as boolean }),

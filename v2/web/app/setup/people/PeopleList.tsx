@@ -16,12 +16,14 @@ const FIXED = { owner: "Owner", custom: "Set in Settings" };
 const fixed = (p: SetupPerson) => p.role === "owner" || p.role === "custom";
 const ordinary = (p: SetupPerson) => p.role === "staff" || p.role === "approver";
 
-/** Whoever approves someone's weeks when no approver is named: the person they report to if that one may, the directors of their team, or the owner. */
-export function defaultApprover(person: Pick<SetupPerson, "id" | "teamId"> & { managerId?: string | null }, people: SetupPerson[], owner: string) {
-  const leads = people.filter((p) => p.id !== person.id && person.teamId && p.leads.includes(person.teamId));
-  const manager = people.find((p) => p.id === person.managerId && p.id !== person.id);
+/** Whoever someone's weeks go to when no approver is named, as the People page says it (weeksGoTo). */
+export function defaultApprover(person: Pick<SetupPerson, "id" | "teamId"> & { managerId?: string | null }, people: SetupPerson[]) {
+  const others = people.filter((p) => p.id !== person.id);
+  const leads = others.filter((p) => person.teamId && p.leads.includes(person.teamId));
+  const manager = others.find((p) => p.id === person.managerId);
   if (manager && (manager.role === "owner" || manager.approvesAll || leads.includes(manager))) return manager.name;
-  return leads.map((p) => p.name).join(", ") || owner;
+  const whole = others.filter((p) => p.approvesAll).sort((a, b) => Number(b.teamId === person.teamId) - Number(a.teamId === person.teamId));
+  return leads.map((p) => p.name).join(", ") || whole[0]?.name || "Nobody";
 }
 
 const roleName = (p: SetupPerson) => FIXED[p.role as keyof typeof FIXED] ?? ROLES.find((r) => r.value === p.role)?.label;
@@ -40,7 +42,7 @@ export function PeopleList({ data, people, others = [], title, line, note, error
   data: Setup; people: SetupPerson[]; others?: SetupPerson[]; title: string; line?: string; note?: string;
   errors?: Record<string, string>; problems?: Record<string, Problem>; edits: PeopleEdits; go?: Go; onAddMore: () => void; onBack?: () => void;
 }) {
-  const { teams, you } = data;
+  const { teams } = data;
   const everyone = [...others, ...people];
   const problemOf = (p: SetupPerson) => errors[p.id] || problems[p.id]?.text;
   const [q, setQ] = useState("");
@@ -56,7 +58,7 @@ export function PeopleList({ data, people, others = [], title, line, note, error
   const approvers = everyone.filter((p) => p.role === "approver");
   const teamOptions: Option[] = [...teams.map((t) => ({ value: t.id, label: t.name })), { value: "", label: "No team" }];
   const weeksOptions = (p: SetupPerson): Option[] => [
-    { value: "", label: defaultApprover(p, everyone, you) },
+    { value: "", label: defaultApprover(p, everyone) },
     ...approvers.filter((a) => a.id !== p.id).map((a) => ({ value: a.id, label: a.name })),
   ];
 
@@ -102,7 +104,7 @@ export function PeopleList({ data, people, others = [], title, line, note, error
               )}
               <Field label="Team"><Pick label={`Team for ${p.name}`} value={p.teamId ?? ""} options={teamOptions} onPick={(id) => edits.team(p, id || null)} /></Field>
               <Field label="Role">{fixed(p) ? <span>{roleName(p)}</span> : <Pick label={`Role for ${p.name}`} value={p.role} options={ROLES} onPick={(role) => setRole(p, role)} />}</Field>
-              <Field label="Weeks go to">{ordinary(p) ? <Pick label={`${p.name}’s weeks go to`} value={approvers.some((a) => a.id === p.approverId) ? p.approverId! : ""} options={weeksOptions(p)} onPick={(id) => edits.approver(p, id || null)} /> : <span>{you}</span>}</Field>
+              <Field label="Weeks go to">{ordinary(p) ? <Pick label={`${p.name}’s weeks go to`} value={approvers.some((a) => a.id === p.approverId) ? p.approverId! : ""} options={weeksOptions(p)} onPick={(id) => edits.approver(p, id || null)} /> : <span>{p.role === "owner" ? "Nobody" : approvers.find((a) => a.id === p.approverId)?.name ?? defaultApprover(p, everyone)}</span>}</Field>
               {edits.remove && <button type="button" className="sheet-remove" aria-label={`Remove ${name}`} onClick={() => edits.remove!([p.id])}>Remove</button>}
             </div>
           </details>

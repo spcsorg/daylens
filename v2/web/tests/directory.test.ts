@@ -57,7 +57,7 @@ it("shows direct client assignments separately from project work and keeps each 
     approver: expect.any(String), approverId: grace.approverId, clients: [{ id: client, name: "Fern Books" }],
   });
   expect(people.find((p) => p.name === "Paul Mwangi")).toMatchObject({ roleName: "Owner", weeksTo: "Nobody" });
-  expect(people.find((p) => p.name === "Diane Ingabire")).toMatchObject({ roleName: "Director", weeksTo: "Paul Mwangi" });
+  expect(people.find((p) => p.name === "Diane Ingabire")).toMatchObject({ roleName: "Director", weeksTo: "Nobody" });
   expect(people.some((p) => p.id === otherOwner)).toBe(false);
   expect(clients.some((c) => c.id === otherClient)).toBe(false);
   const other = await getDirectory({ memberId: otherOwner }, env.db);
@@ -128,16 +128,33 @@ it("names the person someone reports to when they may approve the week, and chan
     expect((await reportsTo(diane.id)).weeksTo).toBe("Patrick Mugisha");
     expect((await reportsTo(diane.id)).usually).toBe("Diane Ingabire");
     await env.pool.query("update members set approver_id = null where id = $1", [grace.id]);
-    expect((await reportsTo(null)).weeksTo).toBe("Paul Mwangi");
+    // Nobody named and nobody to report to: whoever approves the whole firm, and never the owner for want of one.
+    expect((await reportsTo(null)).weeksTo).toBe("Diane Ingabire");
     const seen = await seenBy();
     expect((await reportsTo(diane.id)).weeksTo).toBe("Diane Ingabire");
     expect(await seenBy()).toEqual(seen);
     // Someone who may not approve the week is never named for it.
-    for (const other of [patrick.id, member("Mercy Atieno").id]) expect((await reportsTo(other)).weeksTo).toBe("Paul Mwangi");
+    for (const other of [patrick.id, member("Mercy Atieno").id]) expect((await reportsTo(other)).weeksTo).toBe("Diane Ingabire");
     expect((await reportsTo(paul.memberId)).weeksTo).toBe("Paul Mwangi");
     expect(await seenBy()).toEqual(seen);
   } finally {
     await env.pool.query("update members set approver_id = $1, manager_id = null where id = $2", [grace.approverId, grace.id]);
     await setAccess(paul, diane.id, { firm: null, teams: Object.fromEntries(before.map((g) => [g.teamId!, g.level])), leave: true, approve: true, export: true, add: true }, env.db);
+  }
+});
+
+it("says nobody for a week no one but the owner approves, and a colleague's name for a director's own", async () => {
+  const [hana, diane] = [member("Hana Tesfaye"), member("Diane Ingabire")];
+  const to = async (id: string) => (await directory("Paul Mwangi")).people.find((p) => p.id === id)!.weeksTo;
+  const paul = { memberId: member("Paul Mwangi").id }, other = member("Mercy Atieno");
+  await env.pool.query("update members set approver_id = null where id = any($1)", [[hana.id, other.id]]);
+  try {
+    expect([await to(hana.id), await to(diane.id)]).toEqual(["Nobody", "Nobody"]);
+    await setAccess(paul, other.id, { firm: "everything", teams: {}, leave: false, approve: true, export: false, add: true }, env.db);
+    expect([await to(hana.id), await to(diane.id), await to(other.id)]).toEqual([other.name, other.name, diane.name]);
+  } finally {
+    await env.pool.query("update members set approver_id = $1 where id = $2", [hana.approverId, hana.id]);
+    await setAccess(paul, other.id, { firm: null, teams: {}, leave: false, approve: false, export: false, add: false }, env.db);
+    await env.pool.query("update members set approver_id = $1 where id = $2", [other.approverId, other.id]);
   }
 });
