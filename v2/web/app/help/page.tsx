@@ -44,7 +44,7 @@ const QUESTIONS = [
       <p>It starts when you sign in to your computer and records evenings and weekends too, until you pause it.</p>
       <p>If you don’t touch the keyboard or mouse for two minutes, that time doesn’t count, even if you’re reading or on a call. If it was work, add it to your timesheet yourself.</p>
       <p>If you use Claude Code or Codex, it also records when, and in which folder.</p>
-      <p>The record stays on your computer, apart from what <b>Chat</b> reads to answer you. What your firm gets is kept on Daylens’s servers. Apart from that, Daylens hears only that the app was used or that it crashed.</p>
+      <p>The record stays on your computer, apart from what <b>Chat</b> reads to answer you. What your firm gets is kept on Daylens’s servers. Apart from that and <b>Chat</b>, Daylens hears only that the app was used or that it crashed.</p>
     </>,
   },
   {
@@ -123,9 +123,9 @@ const QUESTIONS = [
   {
     id: "claude", ask: "What can Claude read?",
     answer: <>
-      <p>Claude can read your firm’s dashboard only when someone connects it, and then only what that person can see. If you connect it, that’s your own weeks, with the clients, hours and notes, and anything else you can see there. If your director does, it includes yours.</p>
+      <p>Claude can read your firm’s dashboard only when someone connects it, and then only what that person can see. If you connect it, that’s your own weeks, with the clients, hours and notes, and other people’s hours if you can see those. If your director does, it includes yours.</p>
       <p>It can’t change, send or approve hours. If you say yes, it can ask for a week you’ve sent to be sent back.</p>
-      <p><b>Chat</b> in Daylens is different. If your firm has turned it on and you ask something, the AI your firm chose, Claude or ChatGPT, is sent what it needs from the record on your computer. That can include window titles and time you kept private. Your firm doesn’t see it on its dashboard. If you never use <b>Chat</b>, nothing is sent.</p>
+      <p><b>Chat</b> in Daylens is different. If your firm has turned it on and you ask something, the AI your firm chose, Claude or ChatGPT, is sent what it needs from the record on your computer. That can include window titles and time you kept private. Your firm doesn’t see it on its dashboard. <b>Chat</b> sends nothing until you ask it something.</p>
     </>,
   },
   {
