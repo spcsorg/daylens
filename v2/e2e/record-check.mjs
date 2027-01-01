@@ -41,6 +41,11 @@ if (process.argv[2] === 'save') {
     const after = new Set((now.tables[name] ?? []).map(same))
     const gone = rows.filter(row => !after.has(same(row))).length
     console.log(`${name}: ${rows.length} before, ${now.tables[name]?.length ?? 'no table'} after, ${rows.length - gone} exactly as they were`)
+    // Which columns moved, never what they say.
+    if (gone && 'id' in rows[0]) for (const row of rows.filter(row => !after.has(same(row)))) {
+      const next = (now.tables[name] ?? []).find(other => other.id === row.id)
+      console.log(`  ${name} ${rows.indexOf(row) + 1} of ${rows.length} ${next ? 'differs in ' + Object.keys(row).filter(key => JSON.stringify(row[key]) !== JSON.stringify(next[key])).join(', ') : 'is no longer there'}`)
+    }
     if (gone && ['observations', 'corrections', 'edits', 'timesheet_entries'].includes(name)) lost += gone
   }
   const changed = Object.keys(before.settings).filter(key => JSON.stringify(before.settings[key]) !== JSON.stringify(now.settings[key]))
