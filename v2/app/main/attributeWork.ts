@@ -59,6 +59,8 @@ function matcher(config: SyncConfig, corrections: readonly AttributionCorrection
   const clients = config.clients.map((c) => ({ ...c, terms: [c.name, c.code, ...c.aliases].map(words).filter(Boolean) }))
   const projects = config.projects.filter((p) => ids.has(p.clientId)).map((p) => ({ ...p, terms: [fold(p.name) === DEFAULT_PROJECT ? '' : p.name, p.code, ...p.keywords].map(words).filter(Boolean) }))
 
+  // "Payroll" or "Annual audit" is as likely to be someone's own business. A code, or a keyword of several words, was chosen to say whose work it is.
+  const ordinary = new Set(projects.flatMap(p => p.terms.filter(t => t === words(p.name) || /^\p{L}+$/u.test(t))))
   const rules = corrections.filter(r => !r.source)
   const examples = new Map<string, AttributionCorrection[]>()
   for (const rule of corrections) {
@@ -93,21 +95,20 @@ function matcher(config: SyncConfig, corrections: readonly AttributionCorrection
     const matches = (term: string) => input.some((s) => s.includes(' ' + term + ' '))
     const hits = clients.filter((c) => c.terms.some(matches) || c.domains.some((d) => within(site, d)) || c.emailDomains.some((d) => emails.some((e) => within(e, d))))
     if (hits.length > 1) return unassigned
+    const past = examples.get(fold(title))?.filter(r => r.source && r.source.after <= at && r.source.appId === appId && r.source.site === site)
+    const inferred = past && past.length >= 2 ? consensus(past, null) : unassigned
     const terms = projects.flatMap(p => p.terms.filter(matches))
     if (terms.length) {
       // A common service name can occur at several firms. Every clue must fit the same engagement.
       const jobs = projects.filter(p => (!hits.length || p.clientId === hits[0]!.id) && terms.every(term => p.terms.includes(term)))
       if (jobs.length !== 1) return unassigned
+      if (!hits.length && jobs[0]!.id !== inferred.projectId && terms.every(term => ordinary.has(term) && !input[1]!.includes(' ' + term + ' '))) return unassigned
       return { clientId: jobs[0]!.clientId, projectId: jobs[0]!.id, confidence: null }
     }
     // Even a repeatedly corrected template can move between clients. Require independent client evidence.
     if (!hits.length) return unassigned
     const clientId = hits[0]!.id
-    const past = examples.get(fold(title))?.filter(r => r.source && r.source.after <= at && r.source.appId === appId && r.source.site === site)
-    if (past && past.length >= 2) {
-      const inferred = consensus(past, null)
-      if (inferred.clientId === clientId) return inferred
-    }
+    if (inferred.clientId === clientId) return inferred
     return { clientId, projectId: null, confidence: null }
   }
 }

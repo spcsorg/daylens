@@ -195,3 +195,25 @@ test('offline work spanning a temporary rule keeps the minutes on both sides and
     [span.s, span.s + 1000, null], [span.e - 1000, span.e, null],
   ])
 })
+
+test('everyday words in a private title never reach the firm on a project alone', () => {
+  const firm: SyncConfig = { ...config, projects: [
+    { id: 'internal', clientId: 'pine', name: 'Internal', code: 'PW-INTERNAL', keywords: ['Payroll', 'board pack'] },
+    { id: 'audit', clientId: 'reed', name: 'Annual audit', code: 'AUDIT', keywords: [] },
+  ] }
+  const seen = (title: string, corrections: AttributionCorrection[] = [], h = hour) => {
+    const [b] = daySnapshot({ ...day, hours: [h] }, firm, corrections, [{ ...span, title }])
+    return [b!.clientId, b!.projectId]
+  }
+  for (const title of ['Internal Affairs trailer', 'Payroll song lyrics', 'How to survive an annual audit', 'Audit comedy sketch', 'Payroll December.xlsx'])
+    assert.deepEqual(seen(title), [null, null], title)
+  assert.deepEqual(seen('Pine payroll December.xlsx'), ['pine', 'internal'])
+  assert.deepEqual(seen('Reed Bay annual audit.docx'), ['reed', 'audit'])
+  assert.deepEqual(seen('PW-INTERNAL notes'), ['pine', 'internal'])
+  assert.deepEqual(seen('Board pack v2.pptx'), ['pine', 'internal'], 'a keyword of several words was chosen for this')
+  assert.deepEqual(seen('Notes', [], { ...hour, edited: true, title: 'Annual audit', summary: 'Checked the draft.' }), ['reed', 'audit'], 'they wrote it themselves')
+
+  const corrected = (projectId: string): AttributionCorrection => ({ match: 'title', value: 'payroll december.xlsx', clientId: 'pine', projectId, source: { appId: 'writer', site: '', after: start } })
+  assert.deepEqual(seen('Payroll December.xlsx', [corrected('internal'), corrected('internal')]), ['pine', 'internal'])
+  assert.deepEqual(seen('Payroll December.xlsx', [corrected('internal')]), [null, null])
+})
