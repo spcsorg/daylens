@@ -28,6 +28,7 @@ vi.mock("react", async (original) => ({
   useRef: () => ({ current: null }),
   useEffect: () => {},
   useId: () => "menu",
+  useContext: () => "firm",
   useTransition: () => [busy, (run: () => Promise<void>) => {
     busy = true;
     pending = run().finally(() => { busy = false; });

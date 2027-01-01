@@ -12,7 +12,7 @@ vi.mock("@/lib/session", () => ({
   today: async () => "2026-12-21",
 }));
 vi.mock("@/lib/data", () => ({
-  getStarted: async () => ({ hours: true, total: 40, begun: [], left: [], steps: [] }),
+  getStarted: async () => ({ hours: true, total: 40, begun: [], left: [], steps: [], own: [] }),
   getOverview: async () => ({
     totalSeconds: 266 * 3600, billableSeconds: 0, withProjectSeconds: 0, unattributedSeconds: 0,
     people: 40, tracked: 38, logged: 30, activeCount: 0, active: [], byClient: [],

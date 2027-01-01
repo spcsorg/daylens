@@ -104,6 +104,17 @@ npm run db:set-up-firm -- --file ~/private/firm.json --apply  # brings the datab
 
 It needs `DATABASE_URL` and both Clerk keys. It prints counts and the place of any fault, never a name or an address, and refuses a file inside this public checkout. Run it again to finish a run that stopped, or to add people later: what's there already stays as it is. It sends no email. Delete the file once the firm is running.
 
+### Let directors find the firm's clients from Odoo
+
+Once the owner has finished Clients and People in setup, a director who may add clients goes from `/start` through their own team before the download. To let them find a client from Odoo there, load the list exported from Odoo. It's a copy, not a connection: run it again after a new export.
+
+```sh
+npm run db:load-odoo-clients -- --firm "Exact firm name" --clients ~/private/clients.json --projects ~/private/projects.json --names ~/private/names.json          # counts what it would load
+npm run db:load-odoo-clients -- --firm "Exact firm name" --clients ~/private/clients.json --projects ~/private/projects.json --names ~/private/names.json --apply  # replaces the list
+```
+
+`--projects` and `--names` are optional. It changes none of the firm's clients, prints only counts, and refuses files inside this public checkout. The app never gets the list, and no hours are matched with it. A client that's private in Daylens isn't found, whether it's in the list or not.
+
 To make only the firm and its owner:
 
 

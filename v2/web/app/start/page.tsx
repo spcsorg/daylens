@@ -3,9 +3,10 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { webIdentity } from "@/lib/auth";
+import { getTeamSetup } from "@/lib/data";
 import { appDb } from "@/lib/db/client";
 import { members, orgs } from "@/lib/db/schema";
-import { loadTeamSetup, requireSession } from "@/lib/session";
+import { requireSession } from "@/lib/session";
 import { webSignIn } from "@/lib/web-config";
 import { SignInShell } from "../sign-in/SignInStage";
 import { WorkEmail } from "../sign-in/WorkEmail";
@@ -22,10 +23,10 @@ export default async function Start() {
   if (web && !(await webIdentity(web))) return <WorkEmail next="/start" />;
   const { memberId } = await requireSession();
   const [me] = await appDb()
-    .select({ name: members.name, email: members.email, orgId: members.orgId, firm: orgs.name })
+    .select({ name: members.name, email: members.email, role: members.role, orgId: members.orgId, firm: orgs.name })
     .from(members).innerJoin(orgs, eq(orgs.id, members.orgId)).where(eq(members.id, memberId));
   if (!me) redirect("/sign-in");
-  if ((await loadTeamSetup())?.left.length) redirect("/setup");
+  if (me.role === "admin" && (await getTeamSetup({ memberId }))?.left.length) redirect("/setup");
   const agent = (await headers()).get("user-agent") ?? "";
   const phone = /Mobi|Android|iPhone|iPad/.test(agent);
   const platform = phone ? null : /Windows NT/.test(agent) ? "win32" : /Macintosh/.test(agent) ? "darwin" : null;
