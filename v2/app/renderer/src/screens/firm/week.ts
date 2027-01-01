@@ -2,7 +2,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { MyWeek, WeekDraft as Draft, WeekLine } from '../../../../shared/firm.ts'
 import { act } from '../../lib/api.ts'
-import { weekTasks } from '../../../../shared/weekTasks.ts'
+import { allSeen, leftOut, quarters as share, sawLine, weekTasks, type Seen } from '../../../../shared/weekTasks.ts'
 import { change, confirmed, latestWeek } from '../../lib/firm.ts'
 
 const opened = new Set<string>()
@@ -15,7 +15,7 @@ async function persist(weekStart: string) {
   if (!opened.has(weekStart) || unreadable.has(weekStart)) return
   const revision = ++serial
   writing.set(weekStart, revision)
-  const reply = await act({ a: 'firm_draft', weekStart, draft: drafts.get(weekStart) ?? null }).catch(() => null)
+  const reply = await act({ a: 'firm_draft', weekStart, draft: drafts.has(weekStart) ? { ...drafts.get(weekStart)!, seen: seen.get(weekStart) } : null }).catch(() => null)
   if (writing.get(weekStart) !== revision) return
   writing.delete(weekStart)
   if (reply?.ok) trouble.delete(weekStart)
@@ -24,13 +24,15 @@ async function persist(weekStart: string) {
 }
 
 const drafts = new Map<string, Draft>()
+// What they have already seen of each week's recorded work, so nothing they took off comes back.
+const seen = new Map<string, Seen>()
 const saving = new Map<string, 'save' | 'send'>()
 export const sending = () => saving.size > 0 || writing.size > 0 || trouble.size > 0
 const watching = new Set<() => void>()
-let seen = 0
+let told = 0
 
 const say = () => {
-  seen++
+  told++
   watching.forEach((fn) => fn())
 }
 const watch = (fn: () => void) => (watching.add(fn), () => void watching.delete(fn))
@@ -40,7 +42,7 @@ export const stateOf = (weekStart: string): { draft?: Draft; busy: 'save' | 'sen
 
 export function useDraft(week: MyWeek) {
   const { weekStart } = week
-  useSyncExternalStore(watch, () => seen)
+  useSyncExternalStore(watch, () => told)
   useEffect(() => {
     if (opened.has(weekStart)) return
     let active = true
@@ -50,7 +52,11 @@ export function useDraft(week: MyWeek) {
         trouble.add(weekStart)
         unreadable.add(weekStart)
       }
-      else if (reply.result && !drafts.has(weekStart)) drafts.set(weekStart, reply.result as Draft)
+      else if (reply.result && !drafts.has(weekStart)) {
+        const { seen: before, ...draft } = reply.result as Draft
+        drafts.set(weekStart, draft)
+        if (before) seen.set(weekStart, before)
+      }
       opened.add(weekStart)
       say()
     })
@@ -67,22 +73,33 @@ export function useDraft(week: MyWeek) {
 export function edit(week: Pick<MyWeek, 'weekStart' | 'version'>, lines: WeekLine[] | null, rebase = false): void {
   if (saving.has(week.weekStart)) return
   if (lines) drafts.set(week.weekStart, { version: rebase ? week.version : drafts.get(week.weekStart)?.version ?? week.version, lines })
-  else drafts.delete(week.weekStart)
+  else {
+    drafts.delete(week.weekStart)
+    seen.delete(week.weekStart)
+  }
   void persist(week.weekStart)
   say()
 }
 
 const recorded = (week: MyWeek, date: string) => week.tracked.find((d) => d.date === date)?.projects ?? []
 
-/** A day's recorded work in quarter hours, shared out as the firm does: rounded once, the last quarters to the largest remainders. */
-function quarters(week: MyWeek, date: string): Map<string, number> {
-  const work = recorded(week, date).map((p) => ({ projectId: p.projectId, ms: Math.round(p.seconds * 1000) }))
-  const all = work.reduce((n, p) => n + p.ms, 0)
-  const unit = Math.max(900_000, all / 96)
-  const shares = work.map((p) => ({ ...p, whole: Math.floor(p.ms / unit) }))
-  let left = Math.min(96, Math.round(all / 900_000)) - shares.reduce((n, p) => n + p.whole, 0)
-  shares.sort((a, b) => b.ms - b.whole * unit - (a.ms - a.whole * unit) || a.projectId.localeCompare(b.projectId))
-  return new Map(shares.map((p) => [p.projectId, p.whole + (left-- > 0 ? 1 : 0)] as const).filter(([, n]) => n > 0))
+/** A day's recorded work in quarter hours. */
+const quarters = (week: MyWeek, date: string) => share(recorded(week, date).map((p) => ({ id: p.projectId, seconds: p.seconds })))
+
+/** Takes an entry off the week for good: what was recorded for it isn't asked about again. */
+export function remove(week: MyWeek, lines: WeekLine[], line: WeekLine): void {
+  if (saving.has(week.weekStart)) return
+  seen.set(week.weekStart, { ...seen.get(week.weekStart), ...sawLine(week, line) })
+  const next = lines.filter((l) => l !== line)
+  edit(week, next.length || week.lines.length ? next : null)
+}
+
+/** Puts recorded work that is on no entry onto the sheet, once, and returns it: a week never goes without it unseen. */
+export function bringOut(week: MyWeek, lines: WeekLine[]): WeekLine[] {
+  const more = leftOut(week, lines, seen.get(week.weekStart))
+  seen.set(week.weekStart, allSeen(week))
+  if (more.length) edit(week, [...lines, ...more])
+  return more
 }
 
 /** A day's recorded work as the entries it makes. */

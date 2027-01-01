@@ -295,6 +295,52 @@ test('someone fills in their week, keeps it while they look elsewhere, and sends
   }
 })
 
+test('a week never goes without recorded work they haven’t seen', async () => {
+  const d = await launch({}, returning({ sawFirm: true }))
+  try {
+    const service = await fakeServices(d, false, { ...member, role: 'employee' })
+    const week = structuredClone(answers['my-week'] as MyWeek)
+    const [monday, tuesday, wednesday] = week.tracked.map((t) => t.date) as [string, string, string]
+    const larkspur = week.projects.find((p) => p.id === 'larkspur-audit')!
+    week.projects = week.projects.map((p) => ({ ...p, clientId: p.clientName }))
+    week.version = 1
+    week.lines = [{ date: monday, projectId: 'harbor-books', hours: 5, description: 'February close' }]
+    week.tracked = week.tracked.map(({ date }) => {
+      const on = date === monday ? { 'harbor-books': 5 } : date === tuesday ? { 'harbor-books': 3 } : {}
+      const open = date === wednesday ? 4 : 0
+      return { date, seconds: (Object.values(on).reduce((n, h) => n + h, 0) + open) * 3600, unassignedSeconds: open * 3600, projects: Object.entries(on).map(([projectId, h]) => ({ projectId, seconds: h * 3600 })) }
+    })
+    week.clientTime = [{ date: wednesday, clientId: larkspur.clientName, clientName: larkspur.clientName, seconds: 4 * 3600 }]
+    await service.evaluate((s, firm) => void (s.firm = firm), { firm: firmOf('employee'), answers: { 'my-week': week } })
+    await sized(d, { width: 1280, height: 680 })
+    await signIn(d)
+    await place(d, 'My timesheet').click()
+    const send = main(d).getByRole('button', { name: 'Send for approval' })
+    await send.click()
+    await expect(d.window.getByText('Every entry needs a project and its time, in quarter hours.')).toBeVisible()
+    await expect(main(d).getByRole('region', { name: 'Tuesday 4 March' }).getByRole('spinbutton')).toHaveValue('3')
+    const open = main(d).getByRole('region', { name: 'Wednesday 5 March' })
+    await expect(open.getByRole('spinbutton')).toHaveValue('4')
+    await expect(open.getByRole('button', { name: /^Project for entry 1/ })).toHaveText(`${larkspur.clientName} · Choose a project`)
+    await attach(d, 'left-out-brought-out')
+    await send.click()
+    expect(await service.evaluate((s) => s.changes), 'still to choose').toEqual([])
+    await open.getByRole('button', { name: /^Project for entry 1/ }).click()
+    await expect(d.window.getByRole('menu', { name: 'Projects' }).getByRole('group').first()).toHaveAccessibleName(larkspur.clientName)
+    await attach(d, 'left-out-their-client-first')
+    await d.window.getByRole('menuitem', { name: larkspur.name }).first().click()
+    await main(d).getByRole('button', { name: 'Remove entry 1 on Tuesday 4 March' }).click()
+    await send.click()
+    await expect(main(d).getByText('Waiting for approval')).toBeVisible()
+    const sent = await service.evaluate((s) => s.changes)
+    expect(sent).toHaveLength(1)
+    expect((sent[0]!.body as { lines: unknown[] }).lines).toEqual([week.lines[0], { date: wednesday, projectId: 'larkspur-audit', hours: 4, description: '' }])
+    await done(d, service)
+  } finally {
+    await close(d)
+  }
+})
+
 test('someone with no projects can request one without sending their local work', async () => {
   const { d, service } = await start('employee')
   try {

@@ -11,7 +11,7 @@ const time = (seconds: number) => duration(Math.round(seconds / 60) * 60_000)
 export function weekSummary(week: Pick<MyWeek, 'projects' | 'tracked'>, current: boolean, lines: WeekLine[] = []): string | null {
   const total = week.tracked.reduce((n, d) => n + d.seconds, 0)
   if (total < LEAST) return null
-  const without = week.tracked.reduce((n, d) => n + withoutProject(d.seconds, d.unassignedSeconds, lines.reduce((h, l) => l.date === d.date ? h + l.hours * 3600 : h, 0)), 0)
+  const without = week.tracked.reduce((n, d) => n + withoutProject(d.seconds, d.unassignedSeconds, lines.reduce((h, l) => l.date === d.date && l.projectId ? h + l.hours * 3600 : h, 0)), 0)
   // What they've put on projects themselves says more about who it was for than what was recorded.
   const placed = without < week.tracked.reduce((n, d) => n + d.unassignedSeconds, 0)
   const clients = new Map<string, number>()
