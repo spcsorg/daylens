@@ -18,6 +18,11 @@ function SignInOnSite($who, $panes) {
 function Skip($panes) {
   for ($i = 0; $i -lt 8; $i++) {
     [void](CloseStart)
+    # Edge's own first page also says Continue, as the firm's sign-in does, so only there.
+    if (FindRead 'Customize your browser theme|Make Microsoft Edge your own' (& $panes | Select-Object -First 1)) {
+      Shot 'edge-first-page'
+      if (Press '^(Continue|Skip|Confirm and continue|Continue without this data|Start browsing)$' (& $panes)) { Start-Sleep 2; continue }
+    }
     if (!(Press '^(Don.t sign in|Stay signed out|Skip|Skip for now|Not now|No thanks|Maybe later|Continue without (an account|signing in|this data)|Start without your data|Confirm and continue|Start browsing|Got it)$' (& $panes))) { break }
     Start-Sleep 2
   }
