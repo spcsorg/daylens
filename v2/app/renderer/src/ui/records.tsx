@@ -191,7 +191,7 @@ export function OpensTo({ row, children }: { row: ComponentProps<typeof SourceRo
 
 /** A window or page: opens the thing itself; its menu keeps it out or removes it from the day.
  *  `line` puts where it was beside the title instead of under it, as in an open session. With `expands` it opens in place.
- *  `tag` stands before its time, and `action` with its menu. */
+ *  `tag` stands before its time, and `action` beside that while the row is pointed at. */
 export function SourceRow({ s, date, icon, title = s.title, where, line, range, expands, tag, action }: { tag?: ReactNode; action?: ReactNode; s: Source; date: string; icon?: ReactNode; title?: string; where?: string | null; line?: boolean; range?: { from: number; to: number; when: string }; expands?: { open: boolean; toggle: () => void } }) {
   const [menu, setMenu] = useState(false)
   const [remove, setRemove] = useState<RemoveTarget | null>(null)
@@ -218,6 +218,7 @@ export function SourceRow({ s, date, icon, title = s.title, where, line, range, 
     toast(r.ok ? { text: `Daylens won’t record ${rule.label} from now on.` } : { text: errorText(r.error), error: true })
   }
   const place = where !== undefined ? where : s.kind === 'visit' ? `Opened in ${s.app.name} · ${clock(s.first_ms)}` : `${isPage ? siteName(s.site!, s.url) : s.app.name} · ${span(s.first_ms, s.last_ms)}`
+  const time = s.ms > 0 ? <span className="source-ms">{duration(s.ms)}</span> : line && s.kind === 'visit' && <span className="source-ms">{clock(s.first_ms)}</span>
   return (
     <div className={`source-row${menu ? ' menu-open' : ''}`}>
       <button type="button" className="source-main" aria-expanded={expands?.open} onClick={() => (expands ? expands.toggle() : void open())}>
@@ -226,11 +227,15 @@ export function SourceRow({ s, date, icon, title = s.title, where, line, range, 
           <span className="source-title">{title}</span>
           {place && <span className="source-where">{place}</span>}
         </span>
-        {tag}
-        {s.ms > 0 ? <span className="source-ms">{duration(s.ms)}</span> : line && s.kind === 'visit' && <span className="source-ms">{clock(s.first_ms)}</span>}
+        {!action && time}
       </button>
+      {action && (
+        <>
+          <div className="source-action">{action}</div>
+          <div className="source-end" onClick={() => (expands ? expands.toggle() : void open())}>{tag}{time}</div>
+        </>
+      )}
       <div className="source-more">
-        {action}
         <IconButton icon="more" label="More" onClick={() => setMenu((m) => !m)} />
         <Popover open={menu} onClose={() => setMenu(false)}>
           <button

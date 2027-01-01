@@ -66,10 +66,9 @@ function Item({ x, date, share }: { x: SessionItem; date: string; share: ShareOf
         <div className="source-main">
           <OtherIcon />
           <span className="source-text">{OTHER_PAGES}</span>
-          {tag}
-          <span className="source-ms">{duration(x.ms)}</span>
+          {!action && <span className="source-ms">{duration(x.ms)}</span>}
         </div>
-        {action && <div className="source-more">{action}</div>}
+        {action && <><div className="source-action">{action}</div><div className="source-end">{tag}<span className="source-ms">{duration(x.ms)}</span></div></>}
       </div>
     )
   const row = { s: x, date, icon: <PlaceIcon place={x} size={20} />, title: x.label, where: x.where, line: true, tag, action }

@@ -352,6 +352,30 @@
   padding: 0 8px;
 }
 
+.source-end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-width: 0;
+  padding-right: 8px;
+}
+
+.source-action {
+  display: flex;
+  align-items: center;
+  width: 0;
+  height: 36px;
+  overflow: hidden;
+  opacity: 0;
+}
+
+.source-row:hover .source-action,
+.source-action:focus-within {
+  width: auto;
+  overflow: visible;
+  opacity: 1;
+}
+
 .session-inside .source-more {
   width: 0;
   padding: 0;
