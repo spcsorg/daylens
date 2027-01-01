@@ -7,7 +7,7 @@ import { sendClients } from "@/lib/data/waiting";
 import { appDb } from "@/lib/db/client";
 import { desktopSync } from "@/lib/desktop-sync";
 import { readFirmPage } from "@/lib/desktop-firm";
-import { clientsFrom, findsClient } from "@/lib/domain/lists";
+import { clientsFrom, findsClient, projectsCalled } from "@/lib/domain/lists";
 import { addDays, localDate, mondayOf } from "@/lib/domain/time";
 import { answer } from "@/lib/mcp";
 import { NOW, seededDatabase } from "./db";
@@ -37,7 +37,7 @@ it("finds a project by its name, its name in Odoo or part of either, on both lis
   const lists = [await catalog(), (await getSetup(owner(), env.db)).clients];
   for (const list of lists) {
     const found = (q: string) => list.filter((c) => findsClient(q.toLowerCase(), c)).map((c) => c.name);
-    for (const q of ["S00119", "s00119 - bss", "bss  proj", "bookkeeping"]) expect(found(q), q).toEqual([client().name]);
+    for (const q of ["S00119", "s00119 - bss", "bss  proj", "BSS Projects", "bookkeeping"]) expect(found(q), q).toEqual([client().name]);
     expect(found("S00120")).toEqual([]);
   }
 });
@@ -84,4 +84,11 @@ it("knows a project by Odoo's name, so a list that still uses it adds nothing tw
   const typed = clientsFrom([{ teamId: null, rows: [[client().name, ODOO]] }] as never, { ...data, teams: data.teams });
   expect(typed.rows).toEqual([]);
   expect(await sendClients(owner(), [{ name: client().name, project: ODOO }], env.db)).toMatchObject({ waiting: 0, alreadyInDaylens: [client().name] });
+});
+
+it("means the project called that here before one Odoo calls that", () => {
+  const [audit, statutory] = [{ name: "Audit" }, { name: "Statutory audit", odooName: "Audit" }];
+  expect(projectsCalled([statutory, audit], "audit")).toEqual([audit]);
+  expect(projectsCalled([statutory], "audit")).toEqual([statutory]);
+  expect(projectsCalled([statutory, audit], "Tax")).toEqual([]);
 });

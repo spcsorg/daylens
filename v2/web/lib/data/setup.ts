@@ -2,7 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import { loadAssignments, loadOrg } from "../db/store";
-import { goesBy, same, teamInUse } from "../domain/lists";
+import { projectsCalled, same, teamInUse } from "../domain/lists";
 import { SETUP_STEPS, type AccessLevel, type Client, type Org, type SetupStep, type Tables } from "../domain/model";
 import { roleNameOf, roleOf, type GivenRole } from "../domain/roles";
 import { dashboardAccess, type Access, type Session } from "./access";
@@ -186,7 +186,7 @@ export function addClients(session: Session, rows: NewClient[], db: Db = appDb()
       const open = t.projects.some((p) => p.clientId === clientId && !p.archivedAt);
       const made = new Set<string>();
       for (const title of projects.length || open ? projects : [DEFAULT_PROJECT]) {
-        const had = t.projects.find((p) => p.clientId === clientId && goesBy(p, title.trim()));
+        const [had] = projectsCalled(t.projects.filter((p) => p.clientId === clientId), title.trim());
         if (!had) made.add((await insertProject(tx, t, access, { clientId, name: title, code: freeCode(`${code} ${title}`, taken), billable, keywords: [] })).id);
         else if (had.archivedAt) {
           await tx.update(s.projects).set({ archivedAt: null, billable }).where(and(eq(s.projects.id, had.id), eq(s.projects.orgId, orgId)));

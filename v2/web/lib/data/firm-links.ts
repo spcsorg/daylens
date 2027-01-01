@@ -2,7 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { assignments, members } from "../db/schema";
 import { loadAssignments } from "../db/store";
-import { goesBy } from "../domain/lists";
+import { projectsCalled } from "../domain/lists";
 import { asWriter, audit, ValidationError } from "./catalog";
 import type { FirmFile } from "./firm-file";
 import { requireOwner } from "./settings";
@@ -110,7 +110,7 @@ export function connectFirm(db: Db, memberId: string, links: Links, apply: boole
     const removed = new Set(rows.map((r) => r.target));
     for (const { person, clientName, title, at } of links.placements) {
       const client = clients.get(clientName), member = people.get(person);
-      const matches = t.projects.filter((p) => p.clientId === client?.id && (key(p.name) === title || goesBy(p, title)));
+      const matches = projectsCalled(t.projects.filter((p) => p.clientId === client?.id), title);
       const p = matches[0];
       if (client?.archivedAt || member?.status === "deactivated" || p?.archivedAt) continue;
       if (matches.length > 1 || (apply && client && !p)) throw new ValidationError({ [at]: "Project missing or ambiguous." });
@@ -123,7 +123,8 @@ export function connectFirm(db: Db, memberId: string, links: Links, apply: boole
       if (removed.has(target) || t.assignments.some((a) => a.projectId === p.id && a.memberId === member.id)) continue;
       counts.assignments++;
       if (!apply) continue;
-      await tx.insert(assignments).values({ orgId, projectId: p.id, memberId: member.id });
+      const [made] = await tx.insert(assignments).values({ orgId, projectId: p.id, memberId: member.id }).returning({ id: assignments.id });
+      t.assignments.push({ id: made!.id, orgId, projectId: p.id, memberId: member.id });
       await audit(tx, access, "assignment.created", target);
     }
     return counts;

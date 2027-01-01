@@ -149,12 +149,20 @@ export function madeCode(name: string, taken: string[]) {
 }
 
 export type FirmClients = Pick<Setup, "clients"> & { archived: { name: string; code: string; private?: boolean; billable?: boolean }[]; teams: Team[] };
+const spaced = (s: string) => s.replace(/\s+/g, " ").trim();
+
 /** Whether this is the project's name here or in Odoo, whose spacing nobody types the same way. */
-export const goesBy = (p: { name: string; odooName?: string | null }, name: string) => same(p.name, name) || (!!p.odooName && same(p.odooName.replace(/\s+/g, " ").trim(), name.replace(/\s+/g, " ").trim()));
+export const goesBy = (p: { name: string; odooName?: string | null }, name: string) => same(p.name, name) || (!!p.odooName && same(spaced(p.odooName), spaced(name)));
+
+/** The projects a name means: the ones called that here, or else the ones Odoo calls that. */
+export function projectsCalled<P extends { name: string; odooName?: string | null }>(projects: P[], name: string) {
+  const here = projects.filter((p) => same(p.name, name));
+  return here.length ? here : projects.filter((p) => goesBy(p, name));
+}
 
 /** Whether a search finds this client: by its name or code, or a project's name, code or name in Odoo. */
 export const findsClient = (q: string, c: { name: string; code: string; projects: { name: string; code?: string; odooName?: string }[] }) =>
-  [c.name, c.code, ...c.projects.flatMap((p) => [p.name, p.code ?? "", p.odooName ?? ""])].some((x) => x.toLowerCase().includes(q));
+  [c.name, c.code, ...c.projects.flatMap((p) => [p.name, p.code ?? "", p.odooName ?? ""])].some((x) => spaced(x).toLowerCase().includes(spaced(q).toLowerCase()));
 
 /** Codes nothing new can take. A client that was removed and is on the list again takes its own back. */
 export const codesTaken = ({ clients, archived }: FirmClients, rows: DraftClient[], name = "") =>

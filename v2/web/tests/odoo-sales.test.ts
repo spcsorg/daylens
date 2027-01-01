@@ -76,13 +76,15 @@ it("imports confirmed sales once, keeps projects private, and retries two tasks 
 it("keeps a previously mapped project on its client when several orders use it", async () => {
   const project = env.tables.projects.find((p) => !p.archivedAt)!;
   await env.pool.query("update projects set odoo_id = 45 where id = $1", [project.id]);
-  odoo.projects.push({ id: 45, account_id: 81, name: project.name });
+  odoo.projects.push({ id: 45, account_id: 81, name: "S00045 - Projects" });
   odoo.sales.push(...[16, 17].map((id) => ({
     id, state: "sale", order_id: id, order_partner_id: 75, project_id: 45, task_id: 95,
   })));
   odoo.tasks.push({ id: 95, project_id: 45, name: "Review" });
   expect(await pull()).toEqual({ projects: 0, tasks: 1, skipped: 0 });
   expect((await env.pool.query("select id from clients where odoo_partner_id = 75")).rows).toEqual([{ id: project.clientId }]);
+  // It was here before Odoo's name was kept.
+  expect((await env.pool.query("select name, odoo_name from projects where id = $1", [project.id])).rows).toEqual([{ name: project.name, odoo_name: "S00045 - Projects" }]);
   expect(await pull()).toEqual({ projects: 0, tasks: 0, skipped: 0 });
   await env.pool.query("insert into project_tasks (org_id, project_id, name) values ($1, $2, 'Review (#96)')", [project.orgId, project.id]);
   odoo.tasks.push({ id: 96, project_id: 45, name: "Review" });
