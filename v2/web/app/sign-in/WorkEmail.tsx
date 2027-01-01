@@ -99,7 +99,7 @@ export function WorkEmail({ next }: { next?: string }) {
   const submitting = busy === (checking ? "verify" : "send");
 
   return (
-    <SignInShell desktop={next === "/start" || next?.startsWith("/sign-in/desktop?")} step={checking ? "code" : "email"}>
+    <SignInShell>
       <form
         className="wl-content wl-sign-in"
         aria-busy={!!busy}

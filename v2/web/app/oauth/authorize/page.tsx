@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 function Message({ title, line, children }: { title: string; line: string; children?: React.ReactNode }) {
   return (
-    <SignInShell step="code">
+    <SignInShell>
       <div className="wl-content">
         <div className="wl-heading">
           <h1>{title}</h1>

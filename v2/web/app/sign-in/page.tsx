@@ -20,7 +20,7 @@ export default async function SignIn() {
     if (!identity) return <WorkEmail />;
     const unavailable = identity.status === 503;
     return (
-      <SignInShell step="email">
+      <SignInShell>
         <div className="wl-content">
           <div className="wl-heading">
             <h1>{unavailable ? "We couldn’t check your access" : "You don’t have access"}</h1>

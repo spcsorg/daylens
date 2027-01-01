@@ -11,7 +11,7 @@ export default async function Desktop({ searchParams }: { searchParams: Promise<
   const web = webSignIn();
   const request = desktopRequest(await searchParams);
   if (!web || !request) return (
-    <SignInShell desktop>
+    <SignInShell>
       <div className="wl-content wl-heading">
         <h1>Start in Daylens</h1>
         <p>Open Daylens Enterprise on your computer and sign in again.</p>
@@ -24,7 +24,7 @@ export default async function Desktop({ searchParams }: { searchParams: Promise<
   if (identity.status !== 200) {
     const unavailable = identity.status === 503;
     return (
-      <SignInShell desktop>
+      <SignInShell>
         <div className="wl-content wl-sign-in">
           <div className="wl-heading">
             <h1>{unavailable ? "We couldn’t check your access" : "This account can’t sign in"}</h1>
@@ -51,7 +51,7 @@ export default async function Desktop({ searchParams }: { searchParams: Promise<
   }
 
   return (
-    <SignInShell desktop>
+    <SignInShell>
       <div className="wl-content wl-sign-in">
         <div className="wl-heading">
           <h1>Continue to Daylens?</h1>

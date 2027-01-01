@@ -14,7 +14,7 @@ import {
   pastedCode,
   WRONG_CODE_HOLD_MS,
 } from "@/app/sign-in/otp";
-import { signInPhases, SignInShell } from "@/app/sign-in/SignInStage";
+import { SignInShell } from "@/app/sign-in/SignInStage";
 import { webSignIn } from "@/lib/web-config";
 import nextConfig from "@/next.config";
 import { config } from "@/proxy";
@@ -75,40 +75,17 @@ it("sends only an email code and activates only a complete sign-in with six digi
   expect(signIn.finalize).toHaveBeenCalledOnce();
 });
 
-it("renders the desktop Sky and Preview cards during SSR and progresses from email dawn to code morning", () => {
+it("reads the shared pictures' addresses from either bundler", () => {
   expect(assetUrl("/assets/doc.svg")).toBe("/assets/doc.svg");
   expect(assetUrl({ src: "/_next/static/media/doc.svg" })).toBe("/_next/static/media/doc.svg");
-  expect(signInPhases("email")).toEqual({ sky: 0, preview: 1 });
-  expect(signInPhases("code")).toEqual({ sky: 1, preview: 2 });
-
-  const emailProps = { step: "email" as const, children: "form" };
-  const emailHtml = renderToStaticMarkup(createElement(SignInShell, emailProps));
-  expect(emailHtml).toContain('data-phase="0"');
-  expect(emailHtml).toContain('data-sky-phase="0"');
-  expect(emailHtml).toContain('data-preview-phase="1"');
-  expect(emailHtml).not.toContain('class="wl-sky"');
-  expect(emailHtml).toContain("Reviewed sales forecasts");
-  expect(emailHtml).toContain("2h 45m");
-  expect(emailHtml).not.toContain("Tax planning call");
-  expect(emailHtml).not.toContain("[object Object]");
-
-  const codeProps = { step: "code" as const, children: "code" };
-  const codeHtml = renderToStaticMarkup(createElement(SignInShell, codeProps));
-  expect(codeHtml).toContain('data-phase="1"');
-  expect(codeHtml).toContain('data-sky-phase="1"');
-  expect(codeHtml).toContain('data-preview-phase="2"');
-  expect(codeHtml).not.toContain('class="wl-sky"');
-  expect(codeHtml).toContain("Tax planning call");
-  expect(codeHtml).toContain("3h 45m");
-  expect(codeHtml).not.toContain("[object Object]");
 });
 
-it("keeps the same lake beside the installer and desktop browser confirmation", () => {
-  const props = { desktop: true, children: "Continue to Daylens" };
+it("shows the same lake beside every page for signing in", () => {
+  const props = { children: "Continue to Daylens" };
   const html = renderToStaticMarkup(createElement(SignInShell, props));
   expect(html).toContain('class="daylight"');
   expect(html).toContain('class="paper-pane">Continue to Daylens');
-  expect(html).not.toContain('data-preview-phase');
+  expect(html).not.toContain('wl-stage');
 });
 
 it("handles animated OTP typing, pasting, deleting and wrong-code clearing state transitions", () => {
