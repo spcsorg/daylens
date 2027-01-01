@@ -118,9 +118,9 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
   const [everyDay, setEveryDay] = useState(false)
   const [checked, setChecked] = useState(false)
   const editable = ready && (week.status === 'draft' || week.status === 'rejected')
-  const summary = weekSummary(week, week.weekStart === firmWeek(week.timeZone), draft?.lines ?? week.lines)
   const conflict = editable && draft && draft.version !== week.version
   const lines = editable && draft ? draft.lines : week.lines
+  const summary = weekSummary(week, week.weekStart === firmWeek(week.timeZone), lines)
   const workingDay = (date: string) => week.workingDays.includes(new Date(`${date}T00:00:00Z`).getUTCDay() || 7)
   const blank = editable && !lines.length && !week.lines.length
   const request = editable ? week.projectRequest : undefined
@@ -224,7 +224,7 @@ function Day({ week, date, recorded, unassigned, recordedFor, here, lines, edita
   const free = week.projects.filter((p) => p.dates.includes(date) && weekTasks(p, own).canAdd)
   const pick = (projectId: string) => ({ projectId, taskId: weekTasks(free.find((p) => p.id === projectId), own).auto })
   const day = plainDay(date)
-  const left = withoutProject(recorded, unassigned, hours(own))
+  const left = withoutProject(recorded, unassigned, hours(own.filter((l) => l.projectId)))
   const add = () => onLines([...lines, { date, projectId: '', hours: 0, description: '' }])
   // Entries are quarter hours, so a few minutes on one project can be in none of them.
   const missing = recordedFor.flatMap(({ projectId, seconds }) => {

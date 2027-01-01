@@ -11,8 +11,11 @@ const time = (seconds: number) => duration(Math.round(seconds / 60) * 60_000)
 export function weekSummary(week: Pick<MyWeek, 'projects' | 'tracked'>, current: boolean, lines: WeekLine[] = []): string | null {
   const total = week.tracked.reduce((n, d) => n + d.seconds, 0)
   if (total < LEAST) return null
+  const without = week.tracked.reduce((n, d) => n + withoutProject(d.seconds, d.unassignedSeconds, lines.reduce((h, l) => l.date === d.date ? h + l.hours * 3600 : h, 0)), 0)
+  // What they've put on projects themselves says more about who it was for than what was recorded.
+  const placed = without < week.tracked.reduce((n, d) => n + d.unassignedSeconds, 0)
   const clients = new Map<string, number>()
-  for (const { projectId, seconds } of week.tracked.flatMap((d) => d.projects ?? [])) {
+  for (const { projectId, seconds } of placed ? lines.map((l) => ({ ...l, seconds: l.hours * 3600 })) : week.tracked.flatMap((d) => d.projects ?? [])) {
     const name = week.projects.find((p) => p.id === projectId)?.clientName
     if (name) clients.set(name, (clients.get(name) ?? 0) + seconds)
   }
@@ -21,7 +24,6 @@ export function weekSummary(week: Pick<MyWeek, 'projects' | 'tracked'>, current:
   if (first && first[1] >= total * 0.95) said.push(`${total - first[1] < 60 ? 'All' : 'Nearly all'} of it was for ${first[0]}.`)
   else if (first && first[1] * 2 > total) said.push(`Most of it was for ${first[0]}, ${time(first[1])}${second ? `, then ${second[0]}, ${time(second[1])}` : ''}.`)
   else if (first) said.push(`${first[0]} took the most, ${time(first[1])}${second ? `, then ${second[0]}, ${time(second[1])}` : ''}.`)
-  const without = week.tracked.reduce((n, d) => n + withoutProject(d.seconds, d.unassignedSeconds, lines.reduce((h, l) => l.date === d.date ? h + l.hours * 3600 : h, 0)), 0)
   if (without >= NOTABLE) said.push(`${time(without)} has no project yet.`)
   return said.join(' ')
 }

@@ -34,6 +34,9 @@ test('time stops counting as without a project once they enter it', () => {
   assert.match(weekSummary(week, false, [filled, line('2031-03-03', 'hotel', 4.5)])!, /7h 40m has no project yet\.$/)
   assert.doesNotMatch(weekSummary(week, false, [filled, line('2031-03-03', 'hotel', 4.5), line('2031-03-04', 'hotel', 7.75)])!, /no project/)
 
+  assert.equal(weekSummary(week, false, [filled, line('2031-03-03', 'hotel', 4.5), line('2031-03-04', 'hotel', 7.75)]),
+    'Your firm has 15h 40m from you for that week. Most of it was for Umucyo Hotels, 12h 15m, then Akagera Tea, 3h 30m.', 'the client they entered most for is named')
+
   assert.equal(withoutProject(8 * H, 300, 7.75 * H), 300, 'five minutes nobody has entered still show')
   assert.equal(withoutProject(8 * H, 4.5 * H, 6 * H), 2 * H)
   assert.equal(withoutProject(2 * H, 0, 5 * H), 0)

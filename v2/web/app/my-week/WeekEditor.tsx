@@ -96,7 +96,7 @@ export function WeekEditor({ week, current, summary, connector, request, project
             {!(blank && unused) && days.map(({ date, seconds, unassignedSeconds, projects: recordedFor }) => {
               const day = longDate(date);
               const rows = lines.filter((line) => line.date === date);
-              const left = withoutProject(seconds, unassignedSeconds, rows.reduce((n, row) => n + row.hours * 3600, 0));
+              const left = withoutProject(seconds, unassignedSeconds, rows.reduce((n, row) => row.projectId ? n + row.hours * 3600 : n, 0));
               const available = projects.filter((p) => p.dates.includes(date));
               const choices = available.filter((p) => weekTasks(p, rows).canAdd);
               const add = editable && !!choices.length && !rows.some((r) => !r.projectId) && <button type="button" className="btn quiet small" onClick={() =>
