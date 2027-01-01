@@ -316,3 +316,42 @@ it("fills in a client's only project by its name, and never brings back an entry
   const listed = (await getTimesheets(reviewer(), { weekStart }, db)).people.find((p) => p.memberId === me.memberId);
   expect(listed).toMatchObject({ hours: 5, trackedSeconds: 5 * 3600, unattributedSeconds: 3 * 3600 });
 });
+
+it("says whose time has no project until the week is sent, for the person's own work only", async () => {
+  const { db, pool } = env;
+  const me = employee();
+  const weekStart = "2031-08-04";
+  const org = env.tables.orgs[0]!;
+  const start = dayStart(weekStart, org.policy.timeZone) + 8 * 3_600_000;
+  const clientId = randomUUID();
+  const projects = [randomUUID(), randomUUID()];
+  await pool.query("insert into clients (id,org_id,name,code,aliases,domains,billable) values ($1,$2,'Sample orchard','SORC','{}','{}',true)", [clientId, org.id]);
+  for (const [i, id] of projects.entries()) {
+    await pool.query("insert into projects (id,org_id,client_id,name,code,billable,keywords) values ($1,$2,$3,$4,$5,true,'{}')", [id, org.id, clientId, ["Payroll", "Year-end"][i], "SO" + i]);
+    await pool.query("insert into assignments (org_id,member_id,project_id) values ($1,$2,$3)", [org.id, me.memberId, id]);
+  }
+  const block = { id: "open-time", startMs: start, endMs: start + 2 * 3_600_000, kind: "work", app: "Writer", label: "Document", summary: null,
+    confidence: null, revision: 1, deleted: false, projectId: null, clientId, attribution: "auto" };
+  const sync = (who: typeof me, ...blocks: unknown[]) => desktopSync({ ...who, orgId: org.id }, { deviceId: randomUUID(), platform: "linux", appVersion: "2", blocks });
+  await sync(me, block, { ...block, id: "known", startMs: block.endMs, endMs: block.endMs + 3_600_000, projectId: projects[0] });
+  // The same two hours on a second computer are counted once.
+  await sync(me, { ...block, id: "twice" });
+  const open = [{ date: weekStart, clientId, clientName: "Sample orchard", seconds: 7200 }];
+  const draft = await getMyWeek(me, weekStart, db);
+  expect(draft.tracked[0]).toMatchObject({ seconds: 3 * 3600, unassignedSeconds: 7200 });
+  expect(draft.clientTime).toEqual(open);
+  expect((await getMyWeek(reviewer(), weekStart, db)).clientTime).toBeUndefined();
+
+  const line = { date: weekStart, projectId: projects[0]!, hours: 1, description: "Payroll" };
+  const save = (version: number, submit: boolean, lines: WeekInput["lines"]) => saveMyWeek(me, { weekStart, version, submit, lines }, db);
+  const saved = await save(0, false, [line]);
+  expect(saved.clientTime).toEqual(open);
+  await expect(save(saved.version, true, [line, { ...line, projectId: "", clientId, hours: 2 } as WeekInput["lines"][number]])).rejects.toThrow(ValidationError);
+  const sent = await save(saved.version, true, [{ ...line, hours: 3 }]);
+  expect(sent.clientTime).toBeUndefined();
+
+  // Off one of the projects, its time still says whose it was.
+  await rejectTimesheet(reviewer(), { id: sent.id!, version: sent.version }, "Please check the hours again.", db);
+  await pool.query("delete from assignments where member_id = $1 and project_id = $2", [me.memberId, projects[0]]);
+  expect((await getMyWeek(me, weekStart, db)).clientTime).toEqual([{ ...open[0], seconds: 3 * 3600 }]);
+});

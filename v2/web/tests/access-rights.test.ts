@@ -79,7 +79,7 @@ describe("statistics", () => {
     expect(pages(await getMe(s, db))).toEqual(["/totals", "/my-week", "/attendance", "/clients"]);
     const person = { ...WEEK, memberId: id("Grace Mukamana") };
     const reads: [string, () => Promise<unknown>][] = [
-      ["overview", () => getOverview(s, WEEK, NOW, db)], ["people", () => getPeople(s, WEEK, db)], ["person", () => getPerson(s, person, db)],
+      ["overview", () => getOverview(s, WEEK, db)], ["people", () => getPeople(s, WEEK, db)], ["person", () => getPerson(s, person, db)],
       ["directory", () => getDirectory(s, db)], ["settings", () => getSettings(s, db)], ["audit", () => getAudit(s, MONTH, 10, db)],
       ["reports", () => getReports(s, { weekStart: WEEK.from }, db, NOW)], ["timesheets", () => getTimesheets(s, { weekStart: WEEK.from }, db)],
       ["client summary", () => getClientSummary(s, { clientId: env.tables.clients[0]!.id, ...WEEK }, db)],

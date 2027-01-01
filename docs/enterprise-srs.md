@@ -124,7 +124,7 @@ Out of scope for January: Google Workspace and Okta SSO, payroll, mobile apps, s
 
 ### 4.4 Admin dashboard and per-employee time breakdowns
 
-- FR-19 Firm overview: total hours, hours by client and project, billable share, who is active now.
+- FR-19 Firm overview: total hours, hours by client and project, billable share. People's recorded work ends at yesterday, because a day reaches the firm once it is over or its week is sent.
 - FR-20 Per-employee view for any day, week or month: timeline of blocks, time by app, site, document, client and project, and idle time.
 - FR-21 Filters on every view: team, employee, client, project, date range, billable flag.
 - FR-22 Team comparison table: hours, billable share, timesheet status per employee.

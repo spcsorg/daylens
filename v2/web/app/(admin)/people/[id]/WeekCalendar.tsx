@@ -40,8 +40,8 @@ const blockOf = (id: string) => [...document.querySelectorAll<HTMLElement>(`[dat
 export function WeekCalendar({ days, hours, hourPx, blocks }: { days: Day[]; hours: string[]; hourPx: number; blocks: CalendarBlock[] }) {
   const [open, setOpen] = useState<string | null>(null);
   const [shown, setShown] = useState<string | null>(null);
-  // The phone's day: today when it's in the week, else the first day with time.
-  const [day, setDay] = useState(() => (days.some((d) => d.today) ? days.findIndex((d) => d.today) : Math.max(0, days.findIndex((d) => d.total))));
+  // The phone's day: the latest with time in a week still running, else the first.
+  const [day, setDay] = useState(() => Math.max(0, days.some((d) => d.today) ? days.findLastIndex((d) => d.total) : days.findIndex((d) => d.total)));
   if (open !== null && open !== shown) setShown(open);
   const block = blocks.find((b) => b.id === shown);
   const toggle = (id: string) => setOpen(open === id ? null : id);

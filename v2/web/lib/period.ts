@@ -21,23 +21,27 @@ function monthEnd(date: string): string {
   return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
 }
 
-export function period(kind: string | undefined, date: string | undefined, today: string): Period {
+/** `newest` is the last day that can be opened. */
+export function period(kind: string | undefined, date: string | undefined, today: string, newest = today): Period {
   const k: PeriodKind = kind === "day" || kind === "month" ? kind : "week";
-  const anchor = date && DATE.test(date) && date <= today ? date : today;
+  const anchor = date && DATE.test(date) && date <= newest ? date : newest;
   if (k === "day") {
-    return { kind: k, from: anchor, to: anchor, label: longDate(anchor), current: anchor === today, earlier: addDays(anchor, -1), later: anchor < today ? addDays(anchor, 1) : null };
+    return { kind: k, from: anchor, to: anchor, label: longDate(anchor), current: anchor === today, earlier: addDays(anchor, -1), later: anchor < newest ? addDays(anchor, 1) : null };
   }
   if (k === "month") {
     const from = anchor.slice(0, 8) + "01";
     const to = monthEnd(from);
     const current = today >= from && today <= to;
-    return { kind: k, from, to, label: monthName(from), current, earlier: addDays(from, -1).slice(0, 8) + "01", later: current ? null : addDays(to, 1) };
+    return { kind: k, from, to, label: monthName(from), current, earlier: addDays(from, -1).slice(0, 8) + "01", later: to < newest ? addDays(to, 1) : null };
   }
   const from = mondayOf(anchor);
   const to = addDays(from, 6);
   const current = today >= from && today <= to;
-  return { kind: k, from, to, label: dayRange(from, to), current, earlier: addDays(from, -7), later: current ? null : addDays(from, 7) };
+  return { kind: k, from, to, label: dayRange(from, to), current, earlier: addDays(from, -7), later: to < newest ? addDays(from, 7) : null };
 }
+
+/** A period of people's recorded work, up to yesterday: a day reaches the firm once it is over. */
+export const workPeriod = (kind: string | undefined, date: string | undefined, today: string) => period(kind, date, today, addDays(today, -1));
 
 /** The days a week view draws: the firm's working days, and any other day worked, so weekend work isn't hidden. */
 export function daysDrawn<T extends { date: string; seconds: number }>(days: T[], workingDays: number[]): T[] {

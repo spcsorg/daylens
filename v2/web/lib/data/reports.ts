@@ -5,7 +5,7 @@ import { loadOrg, workOnce } from "../db/store";
 import { addDays, DAY_MS, dayStart, isoWeekday, localDate, mondayOf } from "../domain/time";
 import type { Tables } from "../domain/model";
 import { hrs } from "../format";
-import { period } from "../period";
+import { workPeriod } from "../period";
 import { AccessError, membersInScope, requireAdmin, type Session } from "./access";
 import { replayAsk } from "./askReports";
 import { evidenceQuestion, reportEvidence } from "./report-evidence";
@@ -26,7 +26,7 @@ export type AttributionShares = { autoSeconds: number; correctedSeconds: number;
 export type Attribution = AttributionShares & { people: (Named & AttributionShares)[] };
 export type Reports = {
   orgName: string; weekStart: string; previousWeekStart: string;
-  /** Last day of last week counted: the same weekday as today while this week is under way, so both sides cover the same days. */
+  /** Last day of last week counted: the same weekday as yesterday while this week is under way, so both sides cover the same days. */
   previousThrough: string; current: ReportTotals; previous: ReportTotals;
   teams: Named[]; clientOptions: Named[]; clients: ReportClient[]; people: ReportPerson[]; apps: Compared[]; attribution: Attribution;
 };
@@ -101,7 +101,7 @@ export async function getReports(session: Session, args: ReportArgs, db: Db = ap
   return result.data;
 }
 
-export function getReportPage(session: Session, args: PageArgs, db: Db = appDb(), now = Date.now()) {
+export function getReportPage(session: Session, args: ReportArgs | PageArgs, db: Db = appDb(), now = Date.now()) {
   return readReports(session, args, db, now);
 }
 
@@ -137,7 +137,7 @@ export async function logReportAsk(session: Session, args: PageArgs, questions: 
 }
 
 function firstDay(args: ReportArgs | PageArgs, now: string) {
-  return "weekStart" in args ? args.weekStart : period("week", args.date && validDate(args.date) ? args.date : undefined, now).from;
+  return "weekStart" in args ? args.weekStart : workPeriod("week", args.date && validDate(args.date) ? args.date : undefined, now).from;
 }
 
 function readReports(session: Session, args: ReportArgs | PageArgs, db: Db, instant: number) {
@@ -156,7 +156,8 @@ async function reportSnapshot(tx: Tx, t: Tables, session: Session, args: ReportA
   const now = localDate(instant, org.policy.timeZone);
   const weekStart = firstDay(args, now);
   const previousWeekStart = addDays(weekStart, -7);
-  const previousThrough = addDays(previousWeekStart, mondayOf(now) === weekStart ? isoWeekday(now) - 1 : 6);
+  // Up to yesterday, and on a Monday against the Monday before.
+  const previousThrough = addDays(previousWeekStart, mondayOf(now) === weekStart ? Math.max(isoWeekday(now) - 2, 0) : 6);
   const teams = t.teams.filter((v) => !teamIds || teamIds.includes(v.id)).map(({ id, name }) => ({ id, name })).sort(byName);
   if (teamId && !teams.some((v) => v.id === teamId)) throw new AccessError("That team is outside your admin scope");
   const members = membersInScope(t, access, teamId, true);

@@ -42,14 +42,14 @@ it("loads both weeks in at most three reads plus transaction and scope setup", a
   expect(logQuery.mock.calls.length).toBeLessThanOrEqual(7);
 });
 
-it("opens Reports in one scoped transaction using the firm's Monday and clamps a future date", async () => {
+it("opens Reports in one scoped transaction using the firm's calendar and clamps a future date to yesterday", async () => {
   const logQuery = vi.fn();
   const db = drizzle(env.pool, { schema, casing: "snake_case", logger: { logQuery } });
   const now = Date.parse("2026-11-22T22:30:00Z");
   const teamId = team("Accounting");
   const page = await getReportPage(admin(), { date: "2026-12-01", teamId }, db, now);
   expect(logQuery.mock.calls.length).toBeLessThanOrEqual(7);
-  expect(page).toEqual({ now: weekStart, data: await getReports(admin(), { weekStart, teamId }, env.db, now) });
+  expect(page).toEqual({ now: weekStart, data: await getReports(admin(), { weekStart: "2026-11-16", teamId }, env.db, now) });
   await expect(getReportPage(admin(), { date: "2026-11-19" }, db, now)).resolves.toMatchObject({ data: { weekStart: "2026-11-16" } });
   await expect(getReportPage(admin(), { teamId: team("Advisory") }, db, now)).rejects.toThrow(AccessError);
 });
@@ -81,18 +81,20 @@ it("reconciles recorded, billable and internal time and approved weeks once per 
   }
 });
 
-it("compares this week so far with the same days last week, never a part week against a whole one", async () => {
-  for (const [instant, through] of [["2026-11-23T10:00:00Z", "2026-11-16"], ["2026-11-25T10:00:00Z", "2026-11-18"]] as const) {
+it("compares this week up to yesterday with the same days last week, never a part week against a whole one", async () => {
+  for (const [instant, shown, through] of [["2026-11-24T10:00:00Z", weekStart, "2026-11-16"], ["2026-11-26T10:00:00Z", weekStart, "2026-11-18"], ["2026-11-23T10:00:00Z", "2026-11-16", "2026-11-15"]] as const) {
     const page = await getReportPage(owner(), {}, env.db, Date.parse(instant));
     if (typeof page === "string") throw new Error(page);
     const { data } = page;
-    const rows = env.tables.dailyRollups.filter((r) => r.date >= "2026-11-16" && r.date <= through);
-    expect(data.weekStart).toBe(weekStart);
+    const rows = env.tables.dailyRollups.filter((r) => r.date >= data.previousWeekStart && r.date <= through);
+    expect(data.weekStart).toBe(shown);
     expect(data.previous.seconds).toBe(rows.reduce((n, r) => n + r.seconds, 0));
     expect(data.clients.reduce((n, c) => n + c.previousSeconds, 0)).toBe(data.previous.seconds);
     expect(data.people.reduce((n, p) => n + p.previousSeconds, 0)).toBe(data.previous.seconds);
     expect(data.previousThrough).toBe(through);
   }
+  // An app that still asks for the week on its Monday.
+  expect((await getReports(owner(), { weekStart }, env.db, Date.parse("2026-11-23T10:00:00Z"))).previousThrough).toBe("2026-11-16");
   expect((await getReports(owner(), { weekStart }, env.db, Date.parse("2026-12-21T10:00:00Z"))).previousThrough).toBe("2026-11-22");
 });
 

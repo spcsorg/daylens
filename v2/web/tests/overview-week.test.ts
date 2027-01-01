@@ -15,14 +15,21 @@ vi.mock("@/lib/data", () => ({
   getStarted: async () => ({ hours: true, total: 40, begun: [], left: [], steps: [] }),
   getOverview: async () => ({
     totalSeconds: 266 * 3600, billableSeconds: 0, withProjectSeconds: 0, unattributedSeconds: 0,
-    people: 40, tracked: 38, logged: 30, activeCount: 0, active: [], byClient: [],
+    people: 40, tracked: 38, logged: 30, byClient: [],
   }),
 }));
 
-const render = async () => renderToStaticMarkup(await OverviewPage({ searchParams: Promise.resolve({ period: "week", date: "2026-12-14" }) }));
+const render = async (params: Record<string, string> = { period: "week", date: "2026-12-14" }) => renderToStaticMarkup(await OverviewPage({ searchParams: Promise.resolve(params) }));
 
 it("says who logged the hours, and averages them over the people tracked, with two decimal places", async () => {
   const html = await render();
   expect(html).toContain("logged by 30 people");
   expect(html).toContain("38 people tracked · 7.00 h each");
+});
+
+it("opens on yesterday and says nothing of who is working now", async () => {
+  const html = await render({ period: "day" });
+  expect(html).toContain("20 December");
+  expect(html).not.toContain("21 December");
+  expect(html).not.toContain("Active now");
 });

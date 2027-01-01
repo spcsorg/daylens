@@ -22,7 +22,7 @@ test('Settings and /start distinguish the dashboard from hosted Chat', () => {
   assert.equal(OFF_DASHBOARD, 'What stays off the dashboard')
   assert.match(FIRM_CHAT, /server passes the conversation and relevant activity to Anthropic/)
   assert.equal(firmSees('Example Firm'), 'What Example Firm sees')
-  assert.deepEqual(FIRM_SEES.map(([, text]) => text), ['When you work for a client, including right now', 'The app and the kind of work, like Excel or a meeting', 'The client and project', 'Anything you change or write in an entry'])
+  assert.deepEqual(FIRM_SEES.map(([, text]) => text), ['When you work for a client, from the next day', 'The app and the kind of work, like Excel or a meeting', 'The client and project', 'Anything you change or write in an entry'])
   assert.deepEqual(PRIVATE_ITEMS.map(([, text]) => text), ['Time that matches no client, unless you add it', 'Window titles or file names', 'Websites you visit', 'Screenshots, sound, or what you type in other apps'])
   assert.match(FIRM_WHEN, /Keep any session private in Today. Pause any time in Settings/)
 })

@@ -86,6 +86,19 @@ it("returns the clients of active individual and team projects plus direct clien
   expect(data.clients).toHaveLength(clients.length);
 });
 
+it("never gives the app a project's name to look for, however it is called", async () => {
+  const { id, name } = project(0);
+  await env.pool.query("update projects set name = 'Tax Compliance Services' where id = $1", [id]);
+  try {
+    const answer = await (await GET(new Request(url, { headers: accountHeaders() }))).json();
+    expect(answer.projects).toEqual([]);
+    expect(answer.clients.length).toBeGreaterThan(0);
+    expect(JSON.stringify(answer)).not.toMatch(/tax compliance/i);
+  } finally {
+    await env.pool.query("update projects set name = $2 where id = $1", [id, name]);
+  }
+});
+
 it("recounts both dates, ignores stale retries and clears prior content even after an assignment ends", async () => {
   const device = randomUUID();
   const totals = async () => (await env.pool.query("select date::text, seconds, billable_seconds from daily_rollups where member_id = $1 and project_id = $2 order by date", [memberId, project(1).id])).rows;

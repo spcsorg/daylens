@@ -4,7 +4,7 @@ import { getAttendance, getAudit, getMe, getPeople, getTimesheetExport, getTotal
 import { AccessError, type Session } from "@/lib/data/access";
 import { localDate } from "@/lib/domain/time";
 import { download, type Format } from "@/lib/export";
-import { period } from "@/lib/period";
+import { period, workPeriod } from "@/lib/period";
 import { serverFailure } from "@/lib/serverFailures";
 import { attendanceTable, auditTable, peopleTable, sortPeople, timesheetExportRows, timesheetLinesTable, timesheetProjectsTable, timesheetsTable, totalsTable, type Table } from "@/lib/tables";
 
@@ -18,7 +18,7 @@ async function build(session: Session, table: string, format: Format, q: Record<
   const timeZone = (await getMe(session)).org.timeZone;
   const today = localDate(Date.now(), timeZone);
   if (table === "people") {
-    const p = period("week", q.date, today);
+    const p = workPeriod("week", q.date, today);
     const rows = await getPeople(session, { from: p.from, to: p.to, teamId: q.team, clientId: q.client });
     sortPeople(rows, q.sort, q.dir);
     return { data: [peopleTable(rows, p.label)], file: `people-${p.from}` };

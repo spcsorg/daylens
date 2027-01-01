@@ -21,7 +21,7 @@ describe("admin scope in the data-access module", () => {
     const rows = people(t, diane, week);
     expect(rows.length).toBe(26);
     expect(rows.every((r) => r.teams.some((x) => x === "Accounting" || x === "Tax"))).toBe(true);
-    expect(overview(t, diane, week, NOW).people).toBe(26);
+    expect(overview(t, diane, week).people).toBe(26);
     expect(me(t, diane).teams.map((x) => x.name).sort()).toEqual(["Accounting", "Tax"]);
   });
 
@@ -52,7 +52,7 @@ describe("rollup totals", () => {
   });
 
   it("add up across the firm to the people table", () => {
-    const o = overview(t, owner, week, NOW);
+    const o = overview(t, owner, week);
     const sum = people(t, owner, week).reduce((a, r) => a + r.seconds, 0);
     expect(o.totalSeconds).toBeCloseTo(sum, 6);
     expect(o.byClient.reduce((a, c) => a + c.seconds, 0)).toBeCloseTo(o.withProjectSeconds, 6);
@@ -60,10 +60,10 @@ describe("rollup totals", () => {
 
   it("count as logging time only the people with time in the period and filters", () => {
     const rows = people(t, owner, week);
-    expect(overview(t, owner, week, NOW).logged).toBe(rows.filter((r) => r.seconds > 0).length);
+    expect(overview(t, owner, week).logged).toBe(rows.filter((r) => r.seconds > 0).length);
     const worked = t.dailyRollups.find((r) => r.projectId && r.date >= week.from && r.date <= week.to)!;
     const clientId = t.projects.find((p) => p.id === worked.projectId)!.clientId;
-    const one = overview(t, owner, { ...week, clientId }, NOW);
+    const one = overview(t, owner, { ...week, clientId });
     expect(one.logged).toBeGreaterThan(0);
     expect(one.logged).toBeLessThan(one.people);
   });
@@ -75,22 +75,22 @@ describe("the overview average", () => {
 
   it("counts owners and approvers as tracked only when they recorded time", () => {
     expect(reviewers.length).toBeGreaterThan(1);
-    const idle = overview(withoutTime(new Set(reviewers.map((m) => m.id))), owner, week, NOW);
+    const idle = overview(withoutTime(new Set(reviewers.map((m) => m.id))), owner, week);
     expect(idle.people).toBe(40);
     expect(idle.tracked).toBe(40 - reviewers.length);
 
     const some = new Set(reviewers.slice(1).map((m) => m.id));
-    const mixed = overview(withoutTime(some), owner, week, NOW);
+    const mixed = overview(withoutTime(some), owner, week);
     expect(mixed.tracked).toBe(40 - some.size);
   });
 
   it("keeps counting those who recorded time whatever the filter", () => {
-    const filtered = overview(t, owner, { ...week, clientId: t.clients[0]!.id }, NOW);
-    expect(filtered.tracked).toBe(overview(t, owner, week, NOW).tracked);
+    const filtered = overview(t, owner, { ...week, clientId: t.clients[0]!.id });
+    expect(filtered.tracked).toBe(overview(t, owner, week).tracked);
   });
 
   it("is the total over the tracked people, as the tile says", () => {
-    const o = overview(withoutTime(new Set(reviewers.map((m) => m.id))), owner, week, NOW);
+    const o = overview(withoutTime(new Set(reviewers.map((m) => m.id))), owner, week);
     expect(o.totalSeconds / o.tracked).toBeGreaterThan(o.totalSeconds / o.people);
   });
 
@@ -99,12 +99,12 @@ describe("the overview average", () => {
     const otherTeamWorker = byName("Tomás Herrera").id;
     const recordedOnly = withoutTime(new Set(t.members.filter((m) => m.id !== worker && m.id !== otherTeamWorker).map((m) => m.id)));
 
-    const firm = overview(recordedOnly, owner, week, NOW);
+    const firm = overview(recordedOnly, owner, week);
     expect(firm.people).toBe(40);
     expect(firm.totalSeconds).toBeGreaterThan(0);
     expect(firm.tracked).toBe(2);
 
-    const team = overview(recordedOnly, diane, week, NOW);
+    const team = overview(recordedOnly, diane, week);
     const own = person(recordedOnly, diane, { ...week, memberId: worker });
     expect(team.people).toBe(26);
     expect(team.totalSeconds).toBe(own.totals.seconds);

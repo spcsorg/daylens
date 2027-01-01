@@ -1,13 +1,13 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { projectTasks } from "../db/schema";
-import { addDays, dayEnd, dayStart, datesBetween, DAY_MS, mondayOf } from "../domain/time";
+import { addDays, dayEnd, dayStart, datesBetween, mondayOf } from "../domain/time";
 import { appDb, asAdmin, type Db } from "../db/client";
 import type { Tables } from "../domain/model";
-import { loadAppTotals, loadAssignments, loadBlocks, loadClientAssignments, loadDevices, loadFirstDays, loadLastReview, loadLeave, loadOrg, loadRollups, loadTimesheet, loadTimesheets, loadWaiting, splitClientTime } from "../db/store";
+import { loadAppTotals, loadAssignments, loadBlocks, loadClientAssignments, loadFirstDays, loadLastReview, loadLeave, loadOrg, loadRollups, loadTimesheet, loadTimesheets, loadWaiting, splitClientTime } from "../db/store";
 import { AccessError, dashboardAccess, leaveMembers, membersInScope, requireAdmin, requireMemberInScope, requirePower, seesPeople, type Session } from "./access";
 import { serverFailure } from "../serverFailures";
 import { asReviewer, reviewDetails, type ReviewAccess } from "./review";
-import { ACTIVE_WINDOW_MS, attendance, catalog, directory, me, overview, people, person, sentLines, settings, timesheetQueue, timesheetReview, type AttendanceArgs, type OverviewArgs, type PeopleArgs, type Range, type TimesheetQueue } from "./queries";
+import { attendance, catalog, directory, me, overview, people, person, sentLines, settings, timesheetQueue, timesheetReview, type AttendanceArgs, type OverviewArgs, type PeopleArgs, type Range, type TimesheetQueue } from "./queries";
 
 export { approveTimesheets, getReviewer, rejectTimesheet, reopenTimesheet } from "./review";
 export { recordLeave, removeLeave, updateLeave } from "./leave";
@@ -52,16 +52,14 @@ export function getDirectory(session: Session, db: Db = appDb()) {
   });
 }
 
-export function getOverview(session: Session, args: OverviewArgs, now = Date.now(), db: Db = appDb()) {
+export function getOverview(session: Session, args: OverviewArgs, db: Db = appDb()) {
   return asAdmin(db, session.memberId, async (tx) => {
     const t = await loadOrg(tx, session.memberId);
     const access = requireAdmin(t, session);
     const ids = membersInScope(t, access, args.teamId, true).map((m) => m.id);
     await loadRollups(tx, t, access.org.id, args.from, args.to, ids);
     await splitClientTime(tx, t, access.org, args.from, args.to);
-    await loadDevices(tx, t, access.org.id, now - ACTIVE_WINDOW_MS, ids);
-    await loadBlocks(tx, t, access.org.id, now - DAY_MS, now + 1, t.devices.map((d) => d.memberId));
-    return overview(t, session, args, now);
+    return overview(t, session, args);
   });
 }
 

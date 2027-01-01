@@ -44,7 +44,7 @@ On the dashboard, your firm's owners can see what is synced for everyone. They c
 - your hours by day, week and month, by client and project, how much was billable, and idle time;
 - your work blocks, with the details listed above;
 - your weekly timesheet, which you review and send, and whether it was approved or sent back, with any comment;
-- who is active now and on which project, your first and last activity of the day, and the apps you used most;
+- your first and last activity of a day once it is over, and the apps you used most;
 - days you were away, which your firm records in Daylens or brings in from its Odoo without the reason you gave. The type of leave shows only to owners and the people they choose to look after leave;
 - an audit log of changes made in Daylens: who changed what, and when.
 

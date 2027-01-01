@@ -6,7 +6,7 @@ import { AccessError } from "@/lib/data/access";
 import type { Person } from "@/lib/data/queries";
 import { isoWeekday, wallHours } from "@/lib/domain/time";
 import { clock, dayOfMonth, hrs, span } from "@/lib/format";
-import { period } from "@/lib/period";
+import { workPeriod } from "@/lib/period";
 import { openPage, requireSession, today } from "@/lib/session";
 import { Icon } from "../../../ui/Icon";
 import { AppIcon, Empty, Header, Panel, ProjectTag, Segmented, Share, Stat, Steps } from "../../../ui/parts";
@@ -147,7 +147,7 @@ function Month({ data, id, from, today: now }: { data: Person; id: string; from:
               )}
             </>
           );
-          return d.date <= now ? (
+          return d.date < now ? (
             <Link key={d.date} className="month-cell" href={`/people/${id}?range=day&date=${d.date}`}>{body}</Link>
           ) : (
             <div key={d.date} className="month-cell">{body}</div>
@@ -163,7 +163,7 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
   const query = await searchParams;
   const [session, me, now] = [await requireSession(), await openPage("/people"), await today()];
   const kind = query.range === "week" || query.range === "month" ? query.range : "day";
-  const p = period(kind, query.date, now);
+  const p = workPeriod(kind, query.date, now);
   const link = (changes: Params) => {
     const next = new URLSearchParams(Object.entries({ range: kind, date: query.date, ...changes }).filter((e): e is [string, string] => !!e[1]));
     return `/people/${id}?${next}`;

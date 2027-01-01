@@ -297,21 +297,21 @@ describe("someone who has left", () => {
     const owner = as("Paul Mwangi");
     const range = { from: WEEK, to: "2026-11-29" };
     const read = async () => {
-      const [overview, reports, catalog, me] = [await getOverview(owner, range, NOW, env.db), await getReports(owner, { weekStart: WEEK }, env.db, NOW), await getCatalog(owner, range, env.db), await getMe(owner, env.db)];
+      const [overview, reports, catalog, me] = [await getOverview(owner, range, env.db), await getReports(owner, { weekStart: WEEK }, env.db, NOW), await getCatalog(owner, range, env.db), await getMe(owner, env.db)];
       return {
-        overview: { ...overview, people: 0, active: [], activeCount: 0 },
+        overview: { ...overview, people: 0 },
         reports,
         clients: catalog.clients.map((c) => [c.name, c.seconds, c.projects.map((p) => [p.name, p.seconds, p.people])]),
         waiting: me.waitingTimesheets,
       };
     };
     const before = await read();
-    const { people } = await getOverview(owner, range, NOW, env.db);
+    const { people } = await getOverview(owner, range, env.db);
     const gone = (await getTimesheets(owner, { weekStart: WEEK }, env.db)).people.find((p) => p.status === "submitted" && p.trackedSeconds > 0)!;
     await env.pool.query("update members set status = 'deactivated' where id = $1", [gone.memberId]);
 
     expect(await read()).toEqual(before);
-    expect((await getOverview(owner, range, NOW, env.db)).people).toBe(people - 1);
+    expect((await getOverview(owner, range, env.db)).people).toBe(people - 1);
     expect((await getPeople(owner, range, env.db)).map((p) => p.memberId)).not.toContain(gone.memberId);
     expect((await getPerson(owner, { ...range, memberId: gone.memberId }, env.db)).totals.seconds).toBeCloseTo(gone.trackedSeconds, 0);
     expect((await getCatalog(owner, range, env.db)).assignable.members.map((m) => m.id)).not.toContain(gone.memberId);

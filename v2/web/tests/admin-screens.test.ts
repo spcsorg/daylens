@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ClientsScreen, workersOn } from "@/app/(admin)/clients/ClientsScreen";
 import { clientSentence, ClientSummaryView } from "@/app/(admin)/clients/summary/ClientSummary";
-import { ActiveNow, leadSentence } from "@/app/(admin)/overview/Overview";
+import { leadSentence } from "@/app/(admin)/overview/Overview";
 import { PeopleTable } from "@/app/(admin)/people/PeopleTable";
 import { personSentence, PersonWeek } from "@/app/(admin)/people/[id]/PersonWeek";
 import { TimesheetsScreen, WeekList } from "@/app/(admin)/timesheets/TimesheetsScreen";
@@ -71,12 +71,6 @@ describe("Firm", () => {
     expect(filters("")).not.toContain("data-set");
     expect(filters("team=t1")).toContain('class="filters" data-set="true"');
     expect(text(filters("team=t1"))).toContain("Clear filters");
-  });
-
-  it("says in one line that no one is working, not an empty list", () => {
-    const html = render(ActiveNow, { o: { active: [], activeCount: 0, people: 12 } });
-    expect(text(html)).toContain("No one’s working right now.");
-    expect(html).not.toContain("Everyone");
   });
 });
 

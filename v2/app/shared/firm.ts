@@ -39,6 +39,8 @@ export type SheetStatus = 'draft' | 'submitted' | 'approved' | 'rejected'
 export interface WeekLine {
   date: string
   projectId: string
+  // Whose time it is while the project is still to choose, '' when nobody knows. Never sent.
+  clientId?: string
   taskId?: string
   hours: number
   description: string
@@ -53,9 +55,12 @@ export interface MyWeek {
   status: SheetStatus
   reviewNote: string | null
   changeRequest?: string
-  projects: { id: string; name: string; clientName: string; billable: boolean; dates: string[]; tasks?: { id: string; name: string; archived: boolean }[] }[]
+  // `otherName`, what the firm called a project before, is only for finding it in the list. It never says whose work a title is.
+  projects: { id: string; name: string; otherName?: string; clientId?: string; clientName: string; billable: boolean; dates: string[]; tasks?: { id: string; name: string; archived: boolean }[] }[]
   // `projects`, what was recorded for each, is missing from a server before 2.0.0-beta.4.
   tracked: { date: string; seconds: number; unassignedSeconds: number; projects?: { projectId: string; seconds: number }[] }[]
+  // Time on no project they can use, by the client it was for, while the week can still be changed.
+  clientTime?: { date: string; clientId: string; clientName: string; seconds: number }[]
   lines: WeekLine[]
 }
 
@@ -181,9 +186,11 @@ export type FirmChange =
   | { change: 'reopen'; body: { sheet: { id: string; version: number }; reason: string } }
 
 export type WeekDraft = { version: number; lines: WeekLine[] }
+/** What this computer keeps of a week: changes not saved yet, and the recorded work they have already seen. */
+export type KeptWeek = Partial<WeekDraft> & { seen?: Record<string, number> }
 
 export type FirmAction =
-  | { a: 'firm_draft'; weekStart: string; draft?: WeekDraft | null }
+  | { a: 'firm_draft'; weekStart: string; draft?: KeptWeek | null }
   // Without a page, which pages this person has.
   | { a: 'firm_read'; page?: FirmRead; query?: Record<string, string> }
   | ({ a: 'firm_change' } & FirmChange)

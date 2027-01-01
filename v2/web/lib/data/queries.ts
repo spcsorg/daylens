@@ -1,14 +1,13 @@
 import type { AccessLevel, Block, DailyRollup, Tables, TimesheetStatus } from "../domain/model";
 import { withoutProject } from "../../../app/shared/weekTasks";
 import { roleNameOf, roleOf, weeksGoTo } from "../domain/roles";
-import { countOnce, rollupDay } from "../domain/rollup";
+import { countOnce } from "../domain/rollup";
 import { ACTIVE_DAY_SECONDS, addDays, dayEnd, dayStart, datesBetween, isoWeekday, localDate, mondayOf, timesheetDue } from "../domain/time";
 import { timeline, totalsBy } from "../domain/timeline";
 import { AccessError, dashboardAccess, leaveMembers, mayList, membersInScope, requireAdmin, requireAssignee, requireMemberInScope, requirePower, seesPeople, type Session } from "./access";
 import type { ReviewAccess } from "./review";
 
 /** The desktop checks in every 15 minutes, so the window outlasts one. */
-export const ACTIVE_WINDOW_MS = 20 * 60_000;
 
 export type Range = { from: string; to: string };
 
@@ -121,7 +120,7 @@ export function directory(t: Tables, session: Session) {
 
 export type OverviewArgs = Range & { teamId?: string; clientId?: string; projectId?: string; billable?: boolean };
 
-export function overview(t: Tables, session: Session | null, args: OverviewArgs, now: number) {
+export function overview(t: Tables, session: Session | null, args: OverviewArgs) {
   checkRange(args);
   const access = requireAdmin(t, session);
   const { org } = access;
@@ -150,25 +149,6 @@ export function overview(t: Tables, session: Session | null, args: OverviewArgs,
     if (id) byClient.set(id, (byClient.get(id) ?? 0) + r.seconds);
   }
 
-  const activeIds = new Set(t.devices.filter((d) => d.orgId === org.id && d.lastSeenAt >= now - ACTIVE_WINDOW_MS && ids.has(d.memberId)).map((d) => d.memberId));
-  const today = localDate(now, org.policy.timeZone);
-  const active = people
-    .filter((m) => activeIds.has(m.id))
-    .flatMap((m) => {
-      const work = t.blocks.filter((b) => b.memberId === m.id && b.kind === "work" && !b.deleted && b.start <= now);
-      const latest = work.at(-1);
-      // A computer left on still checks in, so only recent work counts as working.
-      if (!latest || Math.max(...work.map((b) => b.end)) < now - ACTIVE_WINDOW_MS) return [];
-      return [{
-        memberId: m.id,
-        name: m.name,
-        project: latest.projectId ? projectLabel(t, latest.projectId) : null,
-        since: latest.start,
-        seconds: sum(rollupDay(work, today, org.policy, () => false), (r) => r.seconds),
-      }];
-    })
-    .sort((a, b) => b.since - a.since);
-
   const recorded = new Set(scopedRows.filter((r) => r.seconds > 0).map((r) => r.memberId));
   const tracked = everyone.filter((m) => recorded.has(m.id));
 
@@ -186,8 +166,6 @@ export function overview(t: Tables, session: Session | null, args: OverviewArgs,
       .filter(([, s]) => s > 0)
       .map(([id, seconds]) => ({ id, name: clients.get(id)?.name ?? "", billable: clients.get(id)?.billable ?? false, seconds }))
       .sort((a, b) => b.seconds - a.seconds),
-    active: active.slice(0, 9),
-    activeCount: active.length,
   };
 }
 
@@ -541,10 +519,10 @@ export function attendance(t: Tables, session: Session | null, args: AttendanceA
       const s = seconds.get(`${m.id}|${date}`) ?? 0;
       const active = s >= ACTIVE_DAY_SECONDS;
       const on = working ? leave.find((l) => l.memberId === m.id && l.startsOn <= date && l.endsOn >= date) : undefined;
-      if (active) daysWorked++;
+      if (active && date < today) daysWorked++;
       if (on) leaveDays++;
       const first = firstDays.get(m.id);
-      const kind: AttendanceKind = on ? "leave" : !seen.has(m.id) ? "before" : active ? "worked" : date >= today ? "later" : !first || date < first ? "before" : "off";
+      const kind: AttendanceKind = on ? "leave" : !seen.has(m.id) ? "before" : date >= today ? "later" : active ? "worked" : !first || date < first ? "before" : "off";
       return { date, kind, seconds: s, leaveType: on?.type ?? null };
     });
     return { memberId: m.id, name: m.name, title: m.title, cells, daysWorked: seen.has(m.id) ? daysWorked : null, leaveDays, canLeave: looksAfter.has(m.id) };

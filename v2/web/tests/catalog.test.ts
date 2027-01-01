@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AccessError } from "@/lib/data/access";
 import { assign, createClient, createProject, getCatalog, getMe, getOverview, putOnClient, setProjectArchived, takeOffClient, unassign, updateAssignment, updateClient, updateProject, ValidationError } from "@/lib/data";
 import { asAdmin } from "@/lib/db/client";
-import { NOW, seededDatabase } from "./db";
+import { seededDatabase } from "./db";
 
 let env: Awaited<ReturnType<typeof seededDatabase>>;
 const member = (name: string) => env.tables.members.find((m) => m.name === name)!.id;
@@ -204,7 +204,7 @@ describe("the clients and projects list", () => {
     const all = await getCatalog(as("Paul Mwangi"), week, env.db);
     const scoped = await getCatalog(as("Diane Ingabire"), week, env.db);
     const sum = (c: typeof all) => c.clients.reduce((a, x) => a + x.seconds, 0);
-    expect(sum(all)).toBeCloseTo((await getOverview(as("Paul Mwangi"), week, NOW, env.db)).withProjectSeconds, 3);
+    expect(sum(all)).toBeCloseTo((await getOverview(as("Paul Mwangi"), week, env.db)).withProjectSeconds, 3);
     expect(scoped.assignable.members).toHaveLength(26);
     expect(scoped.assignable.teams.map((t) => t.name)).toEqual(["Accounting", "Tax"]);
     const erp = scoped.clients.flatMap((c) => c.projects).find((p) => p.code === "TWG-ADV-ERP")!;

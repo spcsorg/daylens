@@ -1,7 +1,8 @@
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
-import { members, projects, weekChanges } from "../db/schema";
-import type { Role, TimesheetStatus } from "../domain/model";
+import { clients, members, orgs, projects, weekChanges } from "../db/schema";
+import { emptyTables, splitClientTime } from "../db/store";
+import type { Org, Role, TimesheetStatus } from "../domain/model";
 import { addDays, isoWeekday, timesheetDue } from "../domain/time";
 import { hrs, shortDate, weekdayShort } from "../format";
 import { AccessError, type Session } from "./access";
@@ -10,7 +11,7 @@ import { validDate, ValidationError } from "./catalog";
 /** What the app calls work it can't describe. The project's name says more. */
 const KIND_ONLY = /^(Document|Web activity|App activity)$/;
 
-export type WeekLine = { date: string; projectId: string; taskId?: string; hours: number; description: string };
+export type WeekLine = { date: string; projectId: string; clientId?: string; taskId?: string; hours: number; description: string };
 export type WeekInput = { weekStart: string; version: number; submit: boolean; lines: WeekLine[] };
 export type MyWeek = {
   name: string; orgName: string; role: Role; timeZone: string; workingDays: number[]; weekStart: string;
@@ -20,6 +21,8 @@ export type MyWeek = {
   projects: { id: string; name: string; code: string; clientId: string; clientName: string; billable: boolean; dates: string[]; /** What Odoo calls it, for finding it. */ otherName?: string; tasks?: { id: string; name: string; archived: boolean }[] }[];
   /** `projects` is what was recorded for each, so a week can say what rounding left out of its entries. */
   tracked: { date: string; seconds: number; unassignedSeconds: number; projects: { projectId: string; seconds: number }[] }[];
+  /** Time on no project they can use, by the client it was for, while the week can still be changed. */
+  clientTime?: { date: string; clientId: string; clientName: string; seconds: number }[];
   lines: WeekLine[];
 };
 
@@ -139,7 +142,40 @@ function hourChanges(before: WeekLine[], after: WeekLine[]): string | null {
 /** A week without a saved sheet is a live draft. A saved sheet keeps the employee's edits as new blocks arrive. */
 export async function getMyWeek(session: Session, weekStart?: string, db: Db = appDb()): Promise<MyWeek> {
   if (weekStart !== undefined) checkMonday(weekStart);
-  return withOdoo(db, await asAdmin(db, session.memberId, (tx) => read(tx, weekStart)));
+  return withClients(session, await withOdoo(db, await asAdmin(db, session.memberId, (tx) => read(tx, weekStart))), db);
+}
+
+/** Says whose time has no project, so a person choosing one never has to guess. */
+async function withClients({ memberId }: Session, week: MyWeek, db: Db): Promise<MyWeek> {
+  if ((week.status !== "draft" && week.status !== "rejected") || !week.tracked.some((d) => d.unassignedSeconds > 0)) return week;
+  const from = week.weekStart, to = addDays(from, 6);
+  const mine = await asAdmin(db, memberId, async (tx) => (await tx.execute<{ mine: {
+    rollups: { date: string; projectId: string | null; seconds: number; coreSeconds: number; billableSeconds: number; idleSeconds: number }[];
+    projects: { id: string; clientId: string; clientName: string }[];
+  } | null }>(sql`select app_my_summary(${from}::date, ${to}::date) as mine`)).rows[0]?.mine);
+  if (!mine) return week;
+  const t = emptyTables();
+  const names = new Map(mine.projects.map((p) => [p.clientId, p.clientName]));
+  // Only their own blocks, on the server's connection, because an employee's can't read blocks.
+  await db.transaction(async (tx) => {
+    const [me] = await tx.select({ org: orgs }).from(members).innerJoin(orgs, eq(orgs.id, members.orgId)).where(eq(members.id, memberId));
+    if (!me) return;
+    t.dailyRollups = mine.rollups.map(({ projectId, ...r }) => ({ ...r, orgId: me.org.id, memberId, ...(projectId && { projectId }) }));
+    await splitClientTime(tx, t, me.org as Org, from, to);
+    const ids = [...new Set(t.dailyRollups.flatMap((r) => r.clientId ?? []))];
+    if (ids.length) for (const c of await tx.select({ id: clients.id, name: clients.name }).from(clients).where(and(eq(clients.orgId, me.org.id), inArray(clients.id, ids)))) names.set(c.id, c.name);
+  });
+  const usable = new Set(week.projects.flatMap((p) => p.dates.map((date) => p.id + date)));
+  const clientOf = new Map(mine.projects.map((p) => [p.id, p.clientId]));
+  const time = new Map<string, NonNullable<MyWeek["clientTime"]>[number]>();
+  for (const { date, projectId, clientId, seconds } of t.dailyRollups) {
+    const id = projectId ? clientOf.get(projectId) : clientId;
+    const clientName = id && names.get(id);
+    if (!id || !clientName || seconds <= 0 || (projectId && usable.has(projectId + date))) continue;
+    const row = time.get(date + id) ?? time.set(date + id, { date, clientId: id, clientName, seconds: 0 }).get(date + id)!;
+    row.seconds += seconds;
+  }
+  return { ...week, clientTime: [...time.values()].sort((a, b) => a.date.localeCompare(b.date) || b.seconds - a.seconds || a.clientName.localeCompare(b.clientName)) };
 }
 
 export async function saveMyWeek(session: Session, input: WeekInput, db: Db = appDb()): Promise<MyWeek> {
@@ -168,7 +204,7 @@ export async function saveMyWeek(session: Session, input: WeekInput, db: Db = ap
     }
     return { ...line, ...(line.taskId && { taskId: line.taskId.toLowerCase() }), projectId: line.projectId.toLowerCase(), description: line.description.trim() };
   });
-  return withOdoo(db, await asAdmin(db, session.memberId, async (tx) => {
+  const saved = await asAdmin(db, session.memberId, async (tx) => {
     const changes = hourChanges((await read(tx, weekStart)).lines, lines);
     const { rows } = await tx.execute<{ result: string }>(sql`
       select app_save_my_week(${weekStart}::date, ${version}, ${submit}, ${JSON.stringify(lines)}::jsonb, ${changes}) as result`);
@@ -180,5 +216,6 @@ export async function saveMyWeek(session: Session, input: WeekInput, db: Db = ap
       case "locked": throw new ValidationError({ form: "This week is already submitted or approved and can’t be edited." });
       default: throw new ValidationError({ form: "Use one entry per assigned project and task each day, up to 24 hours a day." });
     }
-  }));
+  });
+  return withClients(session, await withOdoo(db, saved), db);
 }

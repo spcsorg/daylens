@@ -2,14 +2,14 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getOverview, getStarted } from "@/lib/data";
 import { hoursText, hrs } from "@/lib/format";
-import { period } from "@/lib/period";
+import { workPeriod } from "@/lib/period";
 import { openPage, requireSession, today } from "@/lib/session";
 import { AutoRefresh } from "../../ui/AutoRefresh";
 import { Filters } from "../../ui/Filters";
 import { AskButton, Empty, Header, Segmented, Stat, Steps } from "../../ui/parts";
 import { startLink } from "@/lib/web-config";
 import { FirstDays, NotStarted, SetupLeft } from "./FirstDays";
-import { ActiveNow, ByClient, leadSentence } from "./Overview";
+import { ByClient, leadSentence } from "./Overview";
 
 type Params = Record<string, string | undefined>;
 
@@ -33,7 +33,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
     </>
   );
   const missing = start.left.reduce((n, g) => n + g.people.length, 0);
-  const p = period(params.period, params.date, now);
+  const p = workPeriod(params.period, params.date, now);
   const billable = params.billable === "billable" ? true : params.billable === "non-billable" ? false : undefined;
   const team = me.teams.find((t) => t.id === params.team);
   const o = await getOverview(session, { from: p.from, to: p.to, teamId: team?.id, clientId: params.client, projectId: params.project, billable });
@@ -80,17 +80,14 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
             <div className="stats stats-desktop">
               <Stat href="/people" label="Total hours" value={hoursText(o.totalSeconds)} unit="h" note={`${o.tracked} ${o.tracked === 1 ? "person" : "people"} tracked · ${hrs(o.totalSeconds / Math.max(1, o.tracked))} each`} />
               <Stat label="Billable" value={Math.round(billShare * 100)} unit="%" share={billShare} note={`${hoursText(o.billableSeconds)} of ${hrs(o.totalSeconds)} recorded`} />
-              <Stat label="Active now" value={o.activeCount} unit={`of ${o.people}`} note={<><span className="dot-now" />In the last 20 minutes</>} />
             </div>
             <div className="stats stats-phone">
               <Stat href="/people" label="Logged" value={hoursText(o.totalSeconds)} unit="h" />
               <Stat label="Billable" value={Math.round(billShare * 100)} unit="%" />
-              <Stat label="Active now" value={o.activeCount} unit={`of ${o.people}`} />
               <Stat href={approvals} label="To review" value={waiting ?? "—"} />
             </div>
             <div className="grid-2">
               <ByClient clients={o.byClient} />
-              <ActiveNow o={o} />
             </div>
           </>
         )}
