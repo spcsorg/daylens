@@ -75,17 +75,15 @@ async function send(body: unknown, status = 200, headers: HeadersInit = accountH
   return data;
 }
 
-it("returns active individual and team projects plus direct clients on the firm's local date", async () => {
+it("returns the clients of active individual and team projects plus direct clients on the firm's local date", async () => {
   const response = await GET(new Request(url, { headers: accountHeaders() }));
   expect(response.status).toBe(200);
   expect(response.headers.get("cache-control")).toBe("no-store");
   const data = await response.json();
   const clients = env.tables.clients.filter((c) => [0, 1, 2].some((i) => project(i).clientId === c.id))
-    .map(({ id, name, code, domains, aliases, emailDomains }) => ({ id, name, code, domains, aliases, emailDomains }));
-  const projects = [project(0), project(1)].map(({ id, clientId, name, code, keywords }) => ({ id, clientId, name, code, keywords }));
-  expect(data).toEqual({ clients: expect.arrayContaining(clients), projects: expect.arrayContaining(projects), timeZone: org().policy.timeZone, timesheet: { weekStart: "2026-11-16", dueMs: Date.parse("2026-11-20T16:00:00Z") } });
+    .map(({ id, name, domains, aliases, emailDomains }) => ({ id, name, code: "", domains, aliases: aliases.filter((x) => x.includes(" ")), emailDomains }));
+  expect(data).toEqual({ clients: expect.arrayContaining(clients), projects: [], timeZone: org().policy.timeZone, timesheet: { weekStart: "2026-11-16", dueMs: Date.parse("2026-11-20T16:00:00Z") } });
   expect(data.clients).toHaveLength(clients.length);
-  expect(data.projects).toHaveLength(projects.length);
 });
 
 it("recounts both dates, ignores stale retries and clears prior content even after an assignment ends", async () => {
@@ -108,6 +106,29 @@ it("recounts both dates, ignores stale retries and clears prior content even aft
   expect(await totals()).toEqual([]);
   const stored = await env.pool.query("select revision, deleted, label, summary, app, title, site_domain, evidence, client_id, project_id, confidence from blocks where device_id = $1", [device]);
   expect(stored.rows).toEqual([{ revision: 3, deleted: true, label: null, summary: null, app: null, title: null, site_domain: null, evidence: null, client_id: null, project_id: null, confidence: null }]);
+});
+
+it("keeps what Daylens calls the work, and never the words someone typed about it", async () => {
+  const device = randomUUID();
+  const typed = { ...block(), id: "typed", label: "Called the clinic about my results", summary: "Then the ledger" };
+  const all = async () => (await env.pool.query(`select coalesce((select string_agg(b::text, ' ') from blocks b where device_id = $1), '') ||
+    coalesce((select string_agg(a::text, ' ') from audit_log a), '') as text`, [device])).rows[0].text as string;
+  const label = async () => (await env.pool.query("select label, summary from blocks where device_id = $1", [device])).rows;
+  await send(batch(device, typed));
+  expect(await label()).toEqual([{ label: "App activity", summary: null }]);
+  await send(batch(device, { ...typed, revision: 2, attribution: "corrected", summary: "Client: Example. After the clinic" }));
+  expect(await label()).toEqual([{ label: "App activity", summary: null }]);
+  expect(await all()).not.toMatch(/clinic|ledger/i);
+  for (const [i, own] of ["Meeting", "Email", "Web activity", "Document", "App activity"].entries()) {
+    await send(batch(device, { ...typed, revision: 3 + i, label: own, summary: null }));
+    expect(await label()).toEqual([{ label: own, summary: null }]);
+  }
+  // Words an earlier version stored go the next time the app sends that hour, even when the firm keeps its time.
+  await env.pool.query("update blocks set label = 'Called the clinic', summary = 'Results' where device_id = $1", [device]);
+  await POST(new Request(url, { method: "POST", headers: accountHeaders(), body: JSON.stringify(batch(device, { ...typed, revision: 9, label: null, summary: null, app: null, clientId: null, projectId: null })) }));
+  expect(await label()).toEqual([{ label: "App activity", summary: null }]);
+  await env.pool.query("delete from blocks where device_id = $1", [device]);
+  await env.pool.query("delete from daily_rollups where member_id = $1", [memberId]);
 });
 
 it("keeps the same local ID distinct on two devices and serializes concurrent totals and heartbeats", async () => {
@@ -315,7 +336,7 @@ it("uses a client's only open project that day, counts the time once and leaves 
   await query("update projects set archived_at = now() where id = $1", [only]);
   expect(await stored({ endMs: midnight + 2 * minute, label: "Payroll run", summary: "Checked the payroll run" })).toBe(only);
   expect((await query("select label, summary, extract(epoch from \"end\" - start)::int as seconds from blocks where device_id = $1", [device])).rows)
-    .toEqual([{ label: "Payroll run", summary: "Checked the payroll run", seconds: 120 }]);
+    .toEqual([{ label: "App activity", summary: null, seconds: 120 }]);
   expect(await totals()).toEqual([{ date: "2026-11-28", project_id: only, seconds: 120 }]);
   await query("update projects set archived_at = null where id = $1", [second]);
   await query("update assignments set ends_at = null where project_id = $1", [second]);

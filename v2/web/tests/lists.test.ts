@@ -11,7 +11,7 @@ const short = ({ rows }: { rows: DraftClient[] }) => rows.map((c) => [c.name, c.
 
 it("reads a client and its projects from each line, under the box's team", () => {
   const out = clientsFrom([box("1. Marlow Bakery, 2026 audit\n• Hollin Estates, Ltd, Year-end audit, Tax\n\n"), box("marlow bakery, VAT review", "t")], firm);
-  expect(short(out)).toEqual([["Marlow Bakery", "MAR", "a,t", "2026 audit", "VAT review"], ["Hollin Estates, Ltd", "HOL", "a", "Year-end audit", "Tax"]]);
+  expect(short(out)).toEqual([["Marlow Bakery", "MAR1", "a,t", "2026 audit", "VAT review"], ["Hollin Estates, Ltd", "HOL1", "a", "Year-end audit", "Tax"]]);
   expect(out.found).toBe(3);
 });
 
@@ -25,12 +25,13 @@ it("reads columns by their titles wherever they are, and team names as headings"
   expect(short(titled)).toEqual([["Dunmore Freight", "DF-1", "t", "Customs advice"]]);
   expect(titled.rows[0]!.billable).toBe(false);
   expect(short(clientsFrom([box("Accounting\nOakmere Hotels\nTax\nFenwick Textiles\nPelham Dairy, Accounting", null)], firm)))
-    .toEqual([["Oakmere Hotels", "OAK", "a"], ["Fenwick Textiles", "FEN", "t"], ["Pelham Dairy", "PEL", "a"]]);
+    .toEqual([["Oakmere Hotels", "OAK1", "a"], ["Fenwick Textiles", "FEN1", "t"], ["Pelham Dairy", "PEL1", "a"]]);
 });
 
 it("makes codes nothing else has, and gives a removed client its own back", () => {
   const out = clientsFrom([box("Marsh Farms\nMarlow Bakery\nTamsin Foods")], { ...firm, clients: [{ ...marlow, name: "Marina Hotels" }], archived: [{ name: "Tamsin Foods", code: "TF" }] });
-  expect(out.rows.map((c) => c.code)).toEqual(["MAR2", "MAR3", "TF"]);
+  expect(out.rows.map((c) => c.code)).toEqual(["MAR1", "MAR2", "TF"]);
+  expect(clientsFrom([box("Andover Group\nTheale Foods")], firm).rows.map((c) => c.code)).toEqual(["AND1", "THE1"]);
   expect(clientProblems(out.rows, { ...firm, clients: [{ ...marlow, name: "Marina Hotels" }], archived: [{ name: "Tamsin Foods", code: "TF" }] })).toEqual({});
 });
 
@@ -49,7 +50,7 @@ it("says what each line needs before it can be added", () => {
 
 it("stops at a team it doesn't know, instead of leaving the client under none or under the sheet's", () => {
   const { rows } = clientsFrom([box("Client,Team\nDunmore Freight,Taxx\nPelham Dairy,Tax\nPelham Dairy,Adut")], firm);
-  expect(short({ rows })).toEqual([["Dunmore Freight", "DUN", ""], ["Pelham Dairy", "PEL", "t"]]);
+  expect(short({ rows })).toEqual([["Dunmore Freight", "DUN1", ""], ["Pelham Dairy", "PEL1", "t"]]);
   expect(Object.values(clientProblems(rows, firm))).toEqual([{ field: "team", text: "“Taxx” isn’t one of your teams. Pick one." }, { field: "team", text: "“Adut” isn’t one of your teams. Pick one." }]);
   const has = { ...firm, clients: [marlow] };
   const known = clientsFrom([box("Client,Team\nMarlow Bakery,Adut", null)], has).rows;
@@ -144,7 +145,7 @@ it("reads an Excel file's sheets by team, and refuses what isn't a list", async 
     { data: [row("Fenwick Textiles", "Transfer pricing")], sheet: "Tax" },
   ]).toBuffer();
   const sheets = await readFile(new File([new Uint8Array(book)], "clients.xlsx"), teams);
-  expect(short(clientsFrom(sheets, firm))).toEqual([["Marlow Bakery", "MAR", "a", "2026 audit"], ["Fenwick Textiles", "FEN", "t", "Transfer pricing"]]);
-  expect(short(clientsFrom(await readFile(new File([new Uint8Array([0x43, 0x61, 0x66, 0xe9])], "clients.csv"), teams), firm))).toEqual([["Café", "CAF", ""]]);
+  expect(short(clientsFrom(sheets, firm))).toEqual([["Marlow Bakery", "MAR1", "a", "2026 audit"], ["Fenwick Textiles", "FEN1", "t", "Transfer pricing"]]);
+  expect(short(clientsFrom(await readFile(new File([new Uint8Array([0x43, 0x61, 0x66, 0xe9])], "clients.csv"), teams), firm))).toEqual([["Café", "CAF1", ""]]);
   await expect(readFile(new File(["%PDF"], "clients.pdf"), teams)).rejects.toThrow();
 });

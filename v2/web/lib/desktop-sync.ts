@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { appDb, type Tx } from "./db/client";
 import { assignments as a, blocks as b, clients as c, clientAssignments, dailyRollups, devices, projects as p, teamMembers, timesheets } from "./db/schema";
+import { PUBLIC_MAIL } from "./data/invite";
 import { owesTimesheet, type Org } from "./domain/model";
 import { rollupDay, type Policy } from "./domain/rollup";
 import { addDays, datesBetween, dayStart, DAY_MS, localDate, mondayOf, monthsBefore, timesheetDue } from "./domain/time";
@@ -58,6 +59,24 @@ export async function catalog(tx: Tx, { orgId, memberId }: Scope, timeZone: stri
   return { clients, projects, timeZone };
 }
 
+/** Two words or more, so no everyday word is one. "Booking.com" and "The Group" are one. */
+const phrase = (s: string) => {
+  const words = s.normalize("NFKC").split(/\s+/).map((w) => w.replace(/[^\p{L}\p{M}\p{N}]/gu, "")).filter((w) => w && !/^(?:the|a|an|and|of)$/i.test(w));
+  return words.length > 1 && words.join("").length > 5;
+};
+
+/**
+ * What the app may look for in window titles. Anything it finds there is sent to the firm, so a word people also see in their private
+ * life can't be here: no code, no project ("Payroll"), no name of one word, and not the firm's own work. An app up to beta 4 takes a
+ * project's name without its client's, so it gets no projects, and upload() fills in a client's only one.
+ */
+function matchable(clients: Awaited<ReturnType<typeof catalog>>["clients"], ownWork: string | null) {
+  return clients.filter((c) => c.id !== ownWork && phrase(c.name)).map((c) => ({
+    ...c, code: "", aliases: c.aliases.filter(phrase),
+    domains: c.domains.filter((d) => !PUBLIC_MAIL.test(d)), emailDomains: c.emailDomains.filter((d) => !PUBLIC_MAIL.test(d)),
+  }));
+}
+
 /** Every project they're on, with the days they are. One that has ended still counts as a choice for its own days. */
 function openProjects(tx: Tx, { orgId, memberId }: Scope) {
   const teams = tx.select({ id: teamMembers.teamId }).from(teamMembers).where(and(eq(teamMembers.orgId, orgId), eq(teamMembers.memberId, memberId)));
@@ -97,6 +116,10 @@ function names(id: string) {
   for (let at = id.lastIndexOf("+"); at > 0; at = id.lastIndexOf("+")) all.push(id = id.slice(0, at));
   return all;
 }
+
+/** What the app calls work by itself. Anything else someone typed, about an hour that can be partly private. */
+const OWN_LABELS = new Set(["Meeting", "Email", "Web activity", "Document", "App activity"]);
+const wordless = (row: typeof b.$inferInsert) => ({ ...row, summary: null, label: !row.label || OWN_LABELS.has(row.label) ? row.label : "App activity" });
 
 const anonymousWork = (x: Block) => !x.deleted && x.kind === "work" && x.label === null && !x.clientId;
 
@@ -221,7 +244,7 @@ async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Org["policy"],
   }
   // The member lock serializes revisions across devices. Replacing the whole row also erases old evidence on deletion.
   if (stored.size) await tx.delete(b).where(and(own, inArray(b.id, [...latest.keys()])));
-  await tx.insert(b).values(rows);
+  await tx.insert(b).values(rows.map(wordless));
   await recount(tx, { orgId, memberId }, policy, changed);
 }
 
@@ -229,13 +252,19 @@ export async function desktopSync(scope: Scope, input?: unknown) {
   if (input !== undefined && !validBatch(input)) throw new SyncError("invalid_batch");
   return appDb().transaction(async (tx) => {
     // A policy change rebuilds the same totals. Hold its row for reading and serialize uploads only for this member.
-    const { rows } = await tx.execute<Pick<Org, "policy" | "retention">>(sql`
-      select o.policy, o.retention from orgs o join members m on m.org_id = o.id
+    const { rows } = await tx.execute<Pick<Org, "policy" | "retention"> & { ownWork: string | null }>(sql`
+      select o.policy, o.retention, o.setup->>'ownWork' as "ownWork" from orgs o join members m on m.org_id = o.id
       where o.id = ${scope.orgId} and m.id = ${scope.memberId} and m.status = 'active'
       ${input ? sql`for share of o for no key update of m` : sql``}`);
     if (!rows[0]) throw new SyncError("denied");
-    const { policy, retention } = rows[0];
-    if (!input) return { ...(policy.appRules && { appRules: policy.appRules }), ...(await catalog(tx, scope, policy.timeZone)), timesheet: await reminder(tx, scope, policy) };
+    const { policy, retention, ownWork } = rows[0];
+    if (!input) {
+      const { clients, timeZone } = await catalog(tx, scope, policy.timeZone);
+      return {
+        ...(policy.appRules && { appRules: policy.appRules }), timeZone,
+        clients: matchable(clients, ownWork), projects: [], timesheet: await reminder(tx, scope, policy),
+      };
+    }
     await upload(tx, scope, policy, retention, input);
     // A migrated queue knows the time but not the former client. Confirm only what's still held, including on replay.
     const anonymous = input.blocks.filter(anonymousWork);

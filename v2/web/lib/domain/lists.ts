@@ -138,12 +138,12 @@ const withEndings = (row: string[]) => row.reduce<string[]>((out, x) => (out.len
 /** What a yes or no column says, or null when it's empty or says there's nothing to say. Any other word is a yes, so an odd one never makes a client public. */
 const flag = (cell: string) => (/^(|n\/?a|none|unknown|tbc|tbd|[-–—?.]+)$/i.test(cell) ? null : !/^(no?|false|0|public|open)$/i.test(cell));
 
-/** Up to three letters of the name, then a number once they're taken. */
+/** Up to three letters of the name and a number, so it's never a word. */
 export function madeCode(name: string, taken: string[]) {
   const letters = name.normalize("NFKD").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3) || "C";
   const used = new Set(taken.map((x) => x.toUpperCase()));
   for (let n = 1; ; n++) {
-    const code = n === 1 ? letters : `${letters}${n}`;
+    const code = `${letters}${n}`;
     if (!used.has(code)) return code;
   }
 }

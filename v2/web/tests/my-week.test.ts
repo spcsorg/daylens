@@ -48,7 +48,7 @@ it("drafts from synced work, preserves edits and locks a revised week after appr
   expect(draft).toMatchObject({ id: null, status: "draft", version: 0, role: "employee", name: "Grace Mukamana" });
   expect(draft.projects.find((p) => p.id === block.projectId)).toMatchObject({ clientName: "Lakeside Breweries", name: project().name });
   expect(draft.tracked[0]).toEqual({ date: weekStart, seconds: 118 * 60, unassignedSeconds: 35 * 60, projects: [{ projectId: draft.lines[0]!.projectId, seconds: 83 * 60 }] });
-  expect(draft.lines).toEqual([{ date: weekStart, projectId: block.projectId, hours: 1.5, description: block.label }]);
+  expect(draft.lines).toEqual([{ date: weekStart, projectId: block.projectId, hours: 1.5, description: project().name }]);
 
   const edited = { ...draft.lines[0]!, hours: 1.75, description: "Reviewed the ledger and the supporting receipts" };
   const save = (version: number, submit: boolean, hours = edited.hours) =>
@@ -246,18 +246,21 @@ it("prefills one clear task, allows a split and keeps tasks attached to their ow
 });
 
 it("splits an unsaved day between tasks named by the work, counting overlapping devices once", async () => {
-  const { db } = env;
+  const { db, pool } = env;
   const me = employee(), admin = as("Paul Mwangi");
   const { orgId, clientId, id: projectId } = project();
   const date = "2031-06-02";
   const start = dayStart(date, env.tables.orgs[0]!.policy.timeZone) + 9 * 3_600_000;
   const first = await setProjectTask(admin, projectId, "Review books", false, db);
   const second = await setProjectTask(admin, projectId, "Balance cash", false, db);
-  const send = (deviceId: string, revision: number, label: string, minute: number, end: number) =>
-    desktopSync({ ...me, orgId }, { deviceId, platform: "windows", appVersion: "2", blocks: [{
+  // Uploads don't store a typed name, so it's put there as an earlier version would have.
+  const send = async (deviceId: string, revision: number, label: string, minute: number, end: number) => {
+    await desktopSync({ ...me, orgId }, { deviceId, platform: "windows", appVersion: "2", blocks: [{
       id: "task", startMs: start + minute * 60_000, endMs: start + end * 60_000, kind: "work",
-      app: "Writer", label, summary: null, confidence: null, revision, deleted: false, projectId, clientId,
+      app: "Writer", label: null, summary: null, confidence: null, revision, deleted: false, projectId, clientId,
     }] });
+    await pool.query("update blocks set label = $2 where device_id = $1", [deviceId, label]);
+  };
   const laptop = randomUUID(), other = randomUUID();
   await send(laptop, 1, "Review books", 0, 120);
   await send(other, 1, "BALANCE CASH", 15, 45);
