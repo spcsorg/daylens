@@ -313,6 +313,10 @@ it("uses a client's only open project that day, counts the time once and leaves 
   await query("update projects set archived_at = now() where id = $1", [second]);
   expect(await stored()).toBe(only);
   await query("update projects set archived_at = now() where id = $1", [only]);
+  expect(await stored({ endMs: midnight + 2 * minute, label: "Payroll run", summary: "Checked the payroll run" })).toBe(only);
+  expect((await query("select label, summary, extract(epoch from \"end\" - start)::int as seconds from blocks where device_id = $1", [device])).rows)
+    .toEqual([{ label: "Payroll run", summary: "Checked the payroll run", seconds: 120 }]);
+  expect(await totals()).toEqual([{ date: "2026-11-28", project_id: only, seconds: 120 }]);
   await query("delete from blocks where device_id = $1", [device]);
   expect(await stored()).toBeNull();
 });

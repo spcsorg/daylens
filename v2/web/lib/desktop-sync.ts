@@ -193,9 +193,11 @@ async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Org["policy"],
         .find((x) => x && !x.deleted && x.clientId && +x.start < endMs && +x.end > startMs && (confidence !== 0 || lost(x)));
       return source ? keep(source, summary === "") : removed;
     }
+    // The app doesn't know which project was filled in here, so it keeps adding to the same block after that project closes.
+    const closed = old && lost(old) && kind === "work" && clientId === old.clientId && !projectId && attribution !== "corrected" ? old.projectId : null;
     // Only the person's own correction moves time off what they've lost. An app up to beta 3 re-matches it by itself.
-    if (old && lost(old) && !(attribution === "corrected" && clientId)) return keep(old, !summary);
-    const project = projectId ?? (kind === "work" && clientId && attribution !== "corrected" ? onlyProject(clientId, localDate(startMs, policy.timeZone)) : null);
+    if (old && lost(old) && !closed && !(attribution === "corrected" && clientId)) return keep(old, !summary);
+    const project = projectId ?? closed ?? (kind === "work" && clientId && attribution !== "corrected" ? onlyProject(clientId, localDate(startMs, policy.timeZone)) : null);
     return { ...key, start: new Date(startMs), end: new Date(endMs), kind, label: cuts.length ? null : label, summary: cuts.length ? null : summary, app, clientId, projectId: project, confidence, attribution };
   });
   // Beta 3 sent one block for a merged stretch, then withdrew only that covering ID.
