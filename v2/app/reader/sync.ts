@@ -119,7 +119,8 @@ export class ReaderSync {
     const sent: DayBlock[] = []
     const from = dayStart(start, zone)
     const to = Math.min(now, dayStart(addDays(start, 7), zone))
-    const examples = () => this.examples(config)
+    let read: AttributionCorrection[] | undefined
+    const examples = () => (read ??= this.examples(config))
     for (const date of datesBetween(dateOf(from), dateOf(to - 1))) {
       const all = this.blocks(date, config, examples)
       const waiting = this.waiting(date, zone)
@@ -153,7 +154,8 @@ export class ReaderSync {
     const day = { startMs: startOf(date), endMs: Math.min(this.reader.now(), startOf(date, 1)) }
     const recorded = this.reader.spans(day.startMs, day.endMs)
     const active = recorded.map(({ s, e }) => ({ startMs: s, endMs: e }))
-    const examples = () => this.examples(config)
+    let read: AttributionCorrection[] | undefined
+    const examples = () => (read ??= this.examples(config))
     const all = this.blocks(date, config, examples, [], { spans: recorded })
     const waiting = this.waiting(date, config.timeZone)
     const now = waiting.length ? this.blocks(date, config, examples, waiting, { spans: recorded }) : all
