@@ -278,3 +278,28 @@ it("splits an unsaved day between tasks named by the work, counting overlapping 
   await send(laptop, 2, "Balance cash", 0, 120);
   expect((await open()).lines).toEqual(expect.arrayContaining(draft.lines));
 });
+
+it("fills in a client's only project by its name, and never brings back an entry someone removed", async () => {
+  const { db, pool } = env;
+  const me = employee();
+  const weekStart = "2031-07-07";
+  const org = env.tables.orgs[0]!;
+  const start = dayStart(weekStart, org.policy.timeZone) + 8 * 3_600_000;
+  const [clientId, projectId] = [randomUUID(), randomUUID()];
+  await pool.query("insert into clients (id,org_id,name,code,aliases,domains,billable) values ($1,$2,'Orchard Hotels','ORCH','{}','{}',true)", [clientId, org.id]);
+  await pool.query("insert into projects (id,org_id,client_id,name,code,billable,keywords) values ($1,$2,$3,'Payroll','PAY',true,'{}')", [projectId, org.id, clientId]);
+  await pool.query("insert into assignments (org_id,member_id,project_id) values ($1,$2,$3)", [org.id, me.memberId, projectId]);
+  const block = { id: "sheet", startMs: start, endMs: start + 3_600_000, kind: "work", app: "Writer", label: "Document", summary: null,
+    confidence: null, revision: 1, deleted: false, projectId: null, clientId, attribution: "auto" };
+  const deviceId = randomUUID();
+  const send = (changes = {}) => desktopSync({ ...me, orgId: org.id }, { deviceId, platform: "linux", appVersion: "2", blocks: [{ ...block, ...changes }] });
+  await send();
+  const draft = await getMyWeek(me, weekStart, db);
+  expect(draft.lines).toEqual([{ date: weekStart, projectId, hours: 1, description: "Payroll" }]);
+
+  await saveMyWeek(me, { weekStart, version: 0, submit: false, lines: [] }, db);
+  await send({ revision: 2, endMs: start + 2 * 3_600_000 });
+  const week = await getMyWeek(me, weekStart, db);
+  expect(week.lines).toEqual([]);
+  expect(week.tracked[0]).toMatchObject({ seconds: 7200, unassignedSeconds: 0 });
+});

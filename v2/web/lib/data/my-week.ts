@@ -7,6 +7,9 @@ import { hrs, shortDate, weekdayShort } from "../format";
 import { AccessError, type Session } from "./access";
 import { validDate, ValidationError } from "./catalog";
 
+/** What the app calls work it can't describe. The project's name says more. */
+const KIND_ONLY = /^(Document|Web activity|App activity)$/;
+
 export type WeekLine = { date: string; projectId: string; taskId?: string; hours: number; description: string };
 export type WeekInput = { weekStart: string; version: number; submit: boolean; lines: WeekLine[] };
 export type MyWeek = {
@@ -101,7 +104,7 @@ async function read(tx: Tx, weekStart?: string): Promise<MyWeek> {
       week.lines.push({
         ...(tasks?.length === 1 && { taskId: tasks[0]!.id }),
         date: day.date, projectId: share.projectId, hours: units / 4,
-        description: share.description || project?.name || "",
+        description: (!KIND_ONLY.test(share.description ?? "") && share.description) || project?.name || "",
       });
     }
   }
