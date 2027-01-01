@@ -2,29 +2,28 @@
 import { useState } from 'react'
 import type { PersonRow, PersonWork } from '../../../../shared/firm.ts'
 import { prepare, useFirm } from '../../lib/firm.ts'
-import { addDays, firmWeek, firmDay, plainDay, rangeTitle, workOnDay } from '../../lib/format.ts'
+import { addDays, firmDay, plainDay, rangeTitle, workOnDay } from '../../lib/format.ts'
 import { WeekBars } from '../apps/Apps.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { SlidingList } from '../../ui/records.tsx'
 import { EmptyState } from '../../ui/status.tsx'
-import { FirmRow, Initials, NotYet, STATUS, time, WeekControls, weekQuery, type FirmNav } from './parts.tsx'
+import { FirmRow, Initials, NotYet, shownWeek, STATUS, time, WeekControls, weekQuery, type FirmNav } from './parts.tsx'
 import './firm.css'
 
 const personQuery = (id: string, week: string | null) => ({ id, range: 'week', ...weekQuery(week) })
 
 /** `directory`: whether this person can also see addresses, approvers and clients. */
 export function People({ nav, setNav, directory, timeZone }: { nav: FirmNav; setNav: (n: FirmNav) => void; directory: boolean; timeZone: string }) {
-  const { data, error, refetch } = useFirm('people', weekQuery(nav.week))
   const [find, setFind] = useState('')
-  const current = firmWeek(timeZone)
-  const monday = nav.week ?? current
+  const { current, monday, asked } = shownWeek(nav.week, timeZone)
+  const { data, error, refetch } = useFirm('people', weekQuery(asked))
   const words = find.trim().toLowerCase()
   const everyone = data?.toSorted((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name)) ?? []
   const rows = everyone.filter((p) => [p.name, p.title, ...p.teams].some((x) => x.toLowerCase().includes(words)))
   const selected = everyone.find((p) => p.memberId === nav.open) ?? rows[0]
   return (
     <>
-      <WeekControls current={current} read="people" week={nav.week} onWeek={(week) => setNav({ ...nav, week })} />
+      <WeekControls current={current} timeZone={timeZone} read="people" week={nav.week} onWeek={(week) => setNav({ ...nav, week })} />
       <div className="header">
         <h1 className="title grow">{rangeTitle(monday, addDays(monday, 6))}</h1>
         {data && <p className="apps-total">{time(everyone.reduce((n, p) => n + p.seconds, 0))}</p>}
@@ -41,12 +40,12 @@ export function People({ nav, setNav, directory, timeZone }: { nav: FirmNav; set
               </label>
               <SlidingList of={`${monday}|${words}`} selected={selected?.memberId ?? null}>
                 {rows.map((p) => (
-                  <FirmRow key={p.memberId} name={p.name} seconds={p.seconds} note={p.teams.join(', ') || p.title} selected={p === selected} onNear={() => prepare('person', personQuery(p.memberId, nav.week))} onClick={() => setNav({ ...nav, open: p.memberId })} />
+                  <FirmRow key={p.memberId} name={p.name} seconds={p.seconds} note={p.teams.join(', ') || p.title} selected={p === selected} onNear={() => prepare('person', personQuery(p.memberId, asked))} onClick={() => setNav({ ...nav, open: p.memberId })} />
                 ))}
               </SlidingList>
               {!rows.length && <p className="muted">No one matches “{find.trim()}”.</p>}
             </div>
-            {selected && <Person key={`${selected.memberId}|${monday}`} row={selected} week={nav.week} directory={directory} timeZone={timeZone} />}
+            {selected && <Person key={`${selected.memberId}|${monday}`} row={selected} week={asked} directory={directory} timeZone={timeZone} />}
           </div>
         )}
       </div>

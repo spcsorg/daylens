@@ -2,17 +2,23 @@
 import { useEffect, type ReactNode } from 'react'
 import type { FirmRead, SheetStatus } from '../../../../shared/firm.ts'
 import { prepare } from '../../lib/firm.ts'
-import { addDays, duration } from '../../lib/format.ts'
+import { addDays, duration, firmWeek, workWeek } from '../../lib/format.ts'
 import { TopbarControls } from '../../shell/Topbar.tsx'
 import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { EmptyState } from '../../ui/status.tsx'
 
 export interface FirmNav {
-  // The Monday of the week shown; null is this week.
+  // The Monday of the week shown; null is the latest.
   week: string | null
   // The person, client or timesheet that is open.
   open: string | null
+}
+
+/** The week of recorded work shown, and the week to ask for: null where the firm's own latest is the same, which is already prepared. */
+export function shownWeek(week: string | null, timeZone: string) {
+  const current = workWeek(timeZone)
+  return { current, monday: week ?? current, asked: week ?? (current < firmWeek(timeZone) ? current : null) }
 }
 
 export const weekQuery = (week: string | null): Record<string, string> => (week ? { date: week } : {})
@@ -20,8 +26,8 @@ export const time = (seconds: number) => duration(seconds * 1000)
 
 export const STATUS: Record<SheetStatus | 'missing', string> = { draft: 'Not sent', submitted: 'To review', approved: 'Approved', rejected: 'Sent back', missing: 'Not started' }
 
-/** Steps a week at a time from the title bar, never past this one. The week before is asked for ahead of the click. */
-export function WeekControls({ read, current, week, onWeek }: { read: FirmRead; current: string; week: string | null; onWeek: (week: string | null) => void }) {
+/** Steps a week at a time from the title bar, never past `current`. The week before is asked for ahead of the click. */
+export function WeekControls({ read, current, timeZone, week, onWeek }: { read: FirmRead; current: string; timeZone?: string; week: string | null; onWeek: (week: string | null) => void }) {
   const shown = week ?? current
   const to = (monday: string) => onWeek(monday >= current ? null : monday)
   const ready = () => prepare(read, { date: addDays(shown, -7) })
@@ -36,7 +42,7 @@ export function WeekControls({ read, current, week, onWeek }: { read: FirmRead; 
             <IconButton icon="chevron-left" label="Previous week" onClick={() => to(addDays(shown, -7))} />
           </span>
           <button type="button" className="topbar-today" onClick={() => onWeek(null)}>
-            This week
+            {timeZone && current < firmWeek(timeZone) ? 'Last week' : 'This week'}
           </button>
           <IconButton icon="chevron-right" label="Next week" disabled={!week} onClick={() => to(addDays(shown, 7))} />
         </>

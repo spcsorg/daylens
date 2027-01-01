@@ -1,6 +1,7 @@
 // The employee's week in plain words: what it adds up to, who it was for, and what still needs a project.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { workWeek } from '../../app/renderer/src/lib/format.ts'
 import { weekSummary } from '../../app/renderer/src/screens/firm/summary.ts'
 import { withoutProject } from '../../app/shared/weekTasks.ts'
 
@@ -40,4 +41,11 @@ test('time stops counting as without a project once they enter it', () => {
   assert.equal(withoutProject(8 * H, 300, 7.75 * H), 300, 'five minutes nobody has entered still show')
   assert.equal(withoutProject(8 * H, 4.5 * H, 6 * H), 2 * H)
   assert.equal(withoutProject(2 * H, 0, 5 * H), 0)
+})
+
+test("the firm's latest week ends at yesterday, so a Monday shows last week", () => {
+  const at = (day: string) => Date.parse(`${day}T09:00:00+02:00`)
+  assert.equal(workWeek('Africa/Kigali', at('2027-01-01')), '2026-12-28')
+  assert.equal(workWeek('Africa/Kigali', at('2027-01-04')), '2026-12-28')
+  assert.equal(workWeek('Africa/Kigali', at('2027-01-05')), '2027-01-04')
 })

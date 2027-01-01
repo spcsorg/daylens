@@ -1,11 +1,11 @@
 // The firm's clients with this week's time, and one client's projects and people.
 import { useFirm } from '../../lib/firm.ts'
-import { addDays, firmWeek, rangeTitle } from '../../lib/format.ts'
+import { addDays, rangeTitle } from '../../lib/format.ts'
 import { Icon } from '../../ui/Icon.tsx'
 import { SlidingList } from '../../ui/records.tsx'
 import { EmptyState } from '../../ui/status.tsx'
 import type { FirmClients } from '../../../../shared/firm.ts'
-import { FirmRow, Initials, NotYet, time, WeekControls, weekQuery, type FirmNav } from './parts.tsx'
+import { FirmRow, Initials, NotYet, shownWeek, time, WeekControls, weekQuery, type FirmNav } from './parts.tsx'
 import './firm.css'
 
 const LIST = new Intl.ListFormat('en-GB')
@@ -13,14 +13,13 @@ const count = (n: number) => `${n} ${n === 1 ? 'project' : 'projects'}`
 
 /** `reports`: whether this person can also see who worked on a client. */
 export function Clients({ timeZone, nav, setNav, reports, onPerson }: { timeZone: string; nav: FirmNav; setNav: (n: FirmNav) => void; reports: boolean; onPerson: (id: string) => void }) {
-  const { data, error, refetch } = useFirm('clients', weekQuery(nav.week))
-  const current = firmWeek(timeZone)
-  const monday = nav.week ?? current
+  const { current, monday, asked } = shownWeek(nav.week, timeZone)
+  const { data, error, refetch } = useFirm('clients', weekQuery(asked))
   const clients = data?.clients.filter((c) => !c.archived) ?? []
   const selected = clients.find((c) => c.id === nav.open) ?? clients[0]
   return (
     <>
-      <WeekControls current={current} read="clients" week={nav.week} onWeek={(week) => setNav({ ...nav, week })} />
+      <WeekControls current={current} timeZone={timeZone} read="clients" week={nav.week} onWeek={(week) => setNav({ ...nav, week })} />
       <div className="header">
         <h1 className="title grow">{rangeTitle(monday, addDays(monday, 6))}</h1>
         {data?.showsHours && <p className="apps-total">{time(clients.reduce((n, c) => n + c.seconds, 0))}</p>}
@@ -35,7 +34,7 @@ export function Clients({ timeZone, nav, setNav, reports, onPerson }: { timeZone
                 <FirmRow key={c.id} name={c.name} seconds={data.showsHours ? c.seconds : null} note={count(c.projects.filter((p) => !p.archived).length)} selected={c === selected} onClick={() => setNav({ ...nav, open: c.id })} />
               ))}
             </SlidingList>
-            <Client key={selected.id} client={selected} hours={data.showsHours} week={nav.week} reports={reports} onPerson={onPerson} />
+            <Client key={selected.id} client={selected} hours={data.showsHours} week={asked} reports={reports} onPerson={onPerson} />
           </div>
         )}
       </div>

@@ -1,14 +1,13 @@
 // The firm's week in numbers: its hours by client and by person, beside the week before.
 import { useFirm } from '../../lib/firm.ts'
-import { addDays, firmWeek, rangeTitle } from '../../lib/format.ts'
+import { addDays, rangeTitle } from '../../lib/format.ts'
 import { EmptyState } from '../../ui/status.tsx'
-import { NotYet, time, WeekControls, weekQuery } from './parts.tsx'
+import { NotYet, time, shownWeek, WeekControls, weekQuery } from './parts.tsx'
 import './firm.css'
 
 export function Reports({ timeZone, week, onWeek, onClient, onPerson }: { timeZone: string; week: string | null; onWeek: (week: string | null) => void; onClient: (id: string) => void; onPerson: (id: string) => void }) {
-  const { data, error, refetch } = useFirm('reports', weekQuery(week))
-  const current = firmWeek(timeZone)
-  const monday = week ?? current
+  const { current, monday, asked } = shownWeek(week, timeZone)
+  const { data, error, refetch } = useFirm('reports', weekQuery(asked))
   const share = (t: { seconds: number; billableSeconds: number }) => (t.seconds ? `${Math.round((t.billableSeconds / t.seconds) * 100)}%` : '0%')
   const stats = data && [
     ['Recorded', time(data.current.seconds), time(data.previous.seconds)],
@@ -17,7 +16,7 @@ export function Reports({ timeZone, week, onWeek, onClient, onPerson }: { timeZo
   ]
   return (
     <>
-      <WeekControls current={current} read="reports" week={week} onWeek={onWeek} />
+      <WeekControls current={current} timeZone={timeZone} read="reports" week={week} onWeek={onWeek} />
       <div className="header" data-page="report">
         <h1 className="title grow">{rangeTitle(monday, addDays(monday, 6))}</h1>
       </div>

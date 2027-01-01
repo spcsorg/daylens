@@ -31,6 +31,9 @@ export const firmDay = (ms: number, timeZone: string | undefined) => new Intl.Da
 
 export const firmWeek = (timeZone: string | undefined, now = Date.now()) => weekStart(firmDay(now, timeZone))
 
+/** The latest week with work the firm can have: a day reaches it once it is over, so on a Monday that is last week. */
+export const workWeek = (timeZone: string | undefined, now = Date.now()) => weekStart(addDays(firmDay(now, timeZone), -1))
+
 export function workOnDay(entries: PersonWork['entries'], day: string, timeZone: string) {
   const from = dayStart(day, timeZone)
   const to = dayEnd(day, timeZone)

@@ -19,9 +19,20 @@ async function start() {
 
 const place = (d: Daylens, name: string) => d.window.getByRole('navigation').getByRole('button', { name: new RegExp(`^${name}`) })
 
+/** Today waits on the computer, so what was sent of it was sent from here. */
+async function sendToday(d: Daylens) {
+  const tuesday = d.window.getByRole('region', { name: 'Tuesday 4 March' })
+  await place(d, 'My timesheet').click()
+  await tuesday.getByRole('button', { name: 'Send now' }).click()
+  await expect(tuesday.getByText(/ goes to Example Firm tomorrow$/)).toHaveCount(0)
+  await place(d, 'Today').click()
+  await expect(d.window.locator('.session .session-client').first()).toBeVisible()
+}
+
 test('a session kept private is taken back from the firm, and Undo gives it again', async () => {
   const { d, service } = await start()
   try {
+    await sendToday(d)
     const sent = () => service.evaluate((s) => s.accepted.flatMap((p) => p.blocks))
     expect((await sent()).every((b) => b.clientId === 'cafe'), 'only time matched to a client is sent').toBe(true)
     const sessions = d.window.locator('.session')
@@ -53,6 +64,33 @@ test('a session kept private is taken back from the firm, and Undo gives it agai
     await d.window.keyboard.press('Escape')
     await expect(card).toHaveCount(0)
     await attach(d, 'day-with-clients')
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('one thing in a session can stay while the rest goes, and Undo gives it back', async () => {
+  const { d, service } = await start()
+  try {
+    await sendToday(d)
+    const card = d.window.getByRole('dialog')
+    const row = card.locator('.session-inside .source-row').filter({ has: d.window.locator('.session-client') }).first()
+    await d.window.locator('.session').filter({ has: d.window.locator('.session-client') }).first().click()
+    await expect(row.locator('.session-client')).toHaveText('Corner Café')
+    const at = () => row.evaluate((r) => [(r as HTMLElement).offsetTop, (r as HTMLElement).offsetHeight])
+    const before = await at()
+    await row.hover()
+    expect(await at(), 'pointing at a row moves nothing').toEqual(before)
+    await attach(d, 'session-row-shared')
+    await row.getByRole('button', { name: /^Keep .+ private$/ }).click()
+    await expect(row.locator('.session-client')).toHaveText('Private')
+    await expect.poll(() => service.evaluate((s) => s.accepted.flatMap((p) => p.blocks).at(-1)?.deleted)).toBe(true)
+    await attach(d, 'session-row-private')
+    await row.hover()
+    await row.getByRole('button', { name: /^Undo keeping .+ private$/ }).click()
+    await expect(row.locator('.session-client')).toHaveText('Corner Café')
+    await expect.poll(() => service.evaluate((s) => s.accepted.flatMap((p) => p.blocks).at(-1)?.deleted)).toBe(false)
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)
