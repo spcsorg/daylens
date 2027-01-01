@@ -106,6 +106,7 @@ test('explicit client and project names must resolve uniquely within current ass
   assert.deepEqual(match('Client: Pine Works · Project: Annual plan', { ...config, projects }), ['pine', 'pine-plan', 1])
   const clients = [...config.clients, { ...config.clients[0]!, name: 'REED BAY', id: 'duplicate' }]
   assert.deepEqual(match('Client: Reed Bay', { ...config, clients }), none)
+  assert.deepEqual(match('Client: Pine Works · Project: Annual plan', { ...config, projects: [] }), ['pine', null, 1])
   assert.deepEqual(match('Client: Pine Works', { ...config, clients: config.clients.slice(0, 1) }), none)
 })
 

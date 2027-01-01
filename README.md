@@ -10,7 +10,7 @@ Most work now happens on a computer, spread across a browser, a handful of apps 
 
 - **A calendar of where your time went.** See your days, weeks and months as they actually happened. Open any hour to see what you worked on, what you finished and where you left off.
 - **Ask about any of it.** "When did I work on that forecasting report?" Answers show the hours they came from. Describe a page the way you remember it, and Daylens brings it back.
-- **Your AI gets the same context.** Claude, ChatGPT, Codex, Cursor and any app that supports MCP can read your days.
+- **Your AI gets the same context.** Claude, Codex, Cursor and any app that supports MCP can read your days.
 
 Your record stays on your computer, and you decide what Daylens sees. See [Privacy and security](docs/privacy-and-security.md).
 

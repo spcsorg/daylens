@@ -16,7 +16,7 @@ Daylens puts that context in an interface everyone already knows: a calendar. It
 
 1. **A calendar of where your time went.** See your days, weeks and months as they actually happened. Open any hour to see what you worked on, what you finished and where you left off. You see how long things really took, not how long they felt.
 2. **Ask about any of it.** "When did I work on that forecasting report?" Answers come from the record of what you did and when, and show the hours they came from. Describe a page the way you remember it, and Daylens brings it back. Draft anything from a status update to a client report, with billable hours filled in from what you actually did. No notes on every hour, no timesheets the old way.
-3. **Your AI gets the same context.** Daylens connects to Claude, ChatGPT, Codex and Cursor, so your favorite AI tools start every chat knowing your days.
+3. **Your AI gets the same context.** Daylens connects to Claude, Codex and Cursor, so your favorite AI tools start every chat knowing your days.
 
 ## The browser extension
 
@@ -37,7 +37,7 @@ Agents now do real work for you, and they do it better when they know how you wo
 | "How long will this take me?" | How long similar work took you before |
 | "Plan my week." | How your recent weeks actually went |
 
-It works with the assistant you already use: Claude, ChatGPT, Codex, Cursor and any app that supports MCP. Daylens is the context that makes your AI a real copilot.
+It works with the assistant you already use: Claude, Codex, Cursor and any app that supports MCP. Daylens is the context that makes your AI a real copilot.
 
 ## Why Daylens, and not Toggl, Clockify or another time tracker?
 
@@ -47,7 +47,7 @@ It works with the assistant you already use: Claude, ChatGPT, Codex, Cursor and 
 | Show minutes per app: "Excel, 42 min" | Writes each hour as what you did: "Finished the budget review" |
 | Keep screenshots, audio or what you type | Keeps app names, window titles and pages. Screenshots and audio only if you turn them on. Never what you type. |
 | Guess what you finished | Calls something finished only with proof: a commit, a published page, a sent message. Says so when it can't tell. |
-| Work with one company's AI | Works with Claude, ChatGPT, Codex, Cursor and any MCP app. You pick the AI that writes your hours, or none. |
+| Work with one company's AI | Works with Claude, Codex, Cursor and any MCP app. You pick the AI that writes your hours, or none. |
 | See a coding agent as a terminal window | Knows when your Claude Code and Codex sessions ran, and on which project |
 | Run on Mac only | Runs on Windows and Mac, with Linux as a nightly build |
 

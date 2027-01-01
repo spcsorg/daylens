@@ -36,6 +36,8 @@ function editedAssignment(config: SyncConfig, summary: string | null) {
   const clients = client ? config.clients.filter((c) => fold(c.name) === client) : config.clients
   if (client && clients.length !== 1) return unassigned
   if (!project) return client ? { clientId: clients[0]!.id, projectId: null, confidence: 1 } : unassigned
+  // A site that sends no projects can still be told whose work it was.
+  if (client && !config.projects.length) return { clientId: clients[0]!.id, projectId: null, confidence: 1 }
   const matches = config.projects.filter((p) => fold(p.name) === project && clients.some((c) => c.id === p.clientId))
   if (matches.length !== 1) return unassigned
   return { clientId: matches[0]!.clientId, projectId: matches[0]!.id, confidence: 1 }
