@@ -54,19 +54,22 @@ export function correctionExample(config: SyncConfig, summary: string, spans: Sp
   return { match: 'title', value, clientId: assigned.clientId, projectId: assigned.projectId, source: { appId: first.app_id, site, after } }
 }
 
-function matcher(config: SyncConfig, corrections: readonly AttributionCorrection[]) {
+/** A function is read only when a title turns on them, for a screen that needs the client and not the project. */
+export type Corrections = readonly AttributionCorrection[] | (() => readonly AttributionCorrection[])
+
+function matcher(config: SyncConfig, corrections: Corrections) {
   const ids = new Set(config.clients.map((c) => c.id))
   const clients = config.clients.map((c) => ({ ...c, terms: [c.name, c.code, ...c.aliases].map(words).filter(Boolean) }))
   const projects = config.projects.filter((p) => ids.has(p.clientId)).map((p) => ({ ...p, terms: [fold(p.name) === DEFAULT_PROJECT ? '' : p.name, p.code, ...p.keywords].map(words).filter(Boolean) }))
 
-  // "Payroll" or "Annual audit" is as likely to be someone's own business. A code, or a keyword of several words, was chosen to say whose work it is.
-  const ordinary = new Set(projects.flatMap(p => p.terms.filter(t => t === words(p.name) || /^\p{L}+$/u.test(t))))
-  const rules = corrections.filter(r => !r.source)
-  const examples = new Map<string, AttributionCorrection[]>()
-  for (const rule of corrections) {
-    if (!rule.source) continue
-    if (!examples.has(rule.value)) examples.set(rule.value, [])
-    examples.get(rule.value)!.push(rule)
+  // "Payroll" or "Annual audit" is as likely to be someone's own business. A code with a dash, or a keyword of several words, was chosen to say whose work it is.
+  const ordinary = new Set(projects.flatMap(p => [p.name, ...p.keywords.filter(k => !/\s/.test(k.trim())), /[\s-]/.test(p.code.trim()) ? '' : p.code].map(words)))
+  const rules = typeof corrections === 'function' ? [] : corrections.filter(r => !r.source)
+  let examples: Map<string, AttributionCorrection[]> | undefined
+  const learned = (title: string, appId: string, site: string, at: number) => {
+    examples ??= Map.groupBy((typeof corrections === 'function' ? corrections() : corrections).filter(r => r.source), r => r.value)
+    const past = examples.get(fold(title))?.filter(r => r.source && r.source.after <= at && r.source.appId === appId && r.source.site === site)
+    return past && past.length >= 2 ? consensus(past, null) : unassigned
   }
   function consensus(matches: AttributionCorrection[], confidence: number | null) {
     const { clientId, projectId } = matches[0]!
@@ -95,20 +98,21 @@ function matcher(config: SyncConfig, corrections: readonly AttributionCorrection
     const matches = (term: string) => input.some((s) => s.includes(' ' + term + ' '))
     const hits = clients.filter((c) => c.terms.some(matches) || c.domains.some((d) => within(site, d)) || c.emailDomains.some((d) => emails.some((e) => within(e, d))))
     if (hits.length > 1) return unassigned
-    const past = examples.get(fold(title))?.filter(r => r.source && r.source.after <= at && r.source.appId === appId && r.source.site === site)
-    const inferred = past && past.length >= 2 ? consensus(past, null) : unassigned
     const terms = projects.flatMap(p => p.terms.filter(matches))
     if (terms.length) {
       // A common service name can occur at several firms. Every clue must fit the same engagement.
       const jobs = projects.filter(p => (!hits.length || p.clientId === hits[0]!.id) && terms.every(term => p.terms.includes(term)))
       if (jobs.length !== 1) return unassigned
-      if (!hits.length && jobs[0]!.id !== inferred.projectId && terms.every(term => ordinary.has(term) && !input[1]!.includes(' ' + term + ' '))) return unassigned
+      if (!hits.length && terms.every(term => ordinary.has(term) && !input[1]!.includes(' ' + term + ' '))) return learned(title, appId, site, at)
       return { clientId: jobs[0]!.clientId, projectId: jobs[0]!.id, confidence: null }
     }
     // Even a repeatedly corrected template can move between clients. Require independent client evidence.
     if (!hits.length) return unassigned
     const clientId = hits[0]!.id
-    if (inferred.clientId === clientId) return inferred
+    if (typeof corrections !== 'function') {
+      const inferred = learned(title, appId, site, at)
+      if (inferred.clientId === clientId) return inferred
+    }
     return { clientId, projectId: null, confidence: null }
   }
 }
@@ -130,7 +134,7 @@ function totals(hour: HourRow): Span[] {
 }
 
 /** `quiet`: an hour whose words, though the person's own, stay on this computer. */
-export function daySnapshot(day: DayView, config: SyncConfig, corrections: readonly AttributionCorrection[] = [], spans?: readonly Span[], quiet: (hour: HourRow) => boolean = () => false): DayBlock[] {
+export function daySnapshot(day: DayView, config: SyncConfig, corrections: Corrections = [], spans?: readonly Span[], quiet: (hour: HourRow) => boolean = () => false): DayBlock[] {
   const attribute = matcher(config, corrections)
   const muted: { startMs: number; until: number }[] = []
   const visible = (all: readonly Span[]) => config.appRules?.length ? all.flatMap((span) => {

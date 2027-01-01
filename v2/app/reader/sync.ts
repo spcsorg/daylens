@@ -2,7 +2,7 @@ import { setImmediate } from 'node:timers/promises'
 import { readHour } from '../../storage/hours.ts'
 import type { Change } from '../../storage/changes.ts'
 import { addDays, datesBetween, dayEnd, dayStart, localDate } from '../../web/lib/domain/time.ts'
-import { correctionExample, daySnapshot, type AttributionCorrection } from '../main/attributeWork.ts'
+import { correctionExample, daySnapshot, type AttributionCorrection, type Corrections } from '../main/attributeWork.ts'
 import { inside, publicSpans, type Interval, type Kept, type SyncQueue } from '../main/syncQueue.ts'
 import type { DayBlock, HeldReceipt, SyncBlock, SyncConfig } from '../shared/desktopSync.ts'
 import type { FirmDay, FirmShare } from '../shared/firm.ts'
@@ -80,7 +80,7 @@ export class ReaderSync {
   }
 
   /** A computer day's blocks, excluding private stretches and any web work still waiting. */
-  private blocks(date: string, config: SyncConfig, examples: AttributionCorrection[], waiting: Stretch[] = [], options: { loud?: boolean; spans?: Span[] } = {}): DayBlock[] {
+  private blocks(date: string, config: SyncConfig, examples: Corrections, waiting: Stretch[] = [], options: { loud?: boolean; spans?: Span[] } = {}): DayBlock[] {
     const spans = options.spans ?? this.reader.spans(startOf(date), Math.min(this.reader.now(), startOf(date, 1)))
     const kept = this.kept(date)
     const visible = publicSpans(spans, kept)
@@ -119,13 +119,14 @@ export class ReaderSync {
     const sent: DayBlock[] = []
     const from = dayStart(start, zone)
     const to = Math.min(now, dayStart(addDays(start, 7), zone))
+    const examples = () => this.examples(config)
     for (const date of datesBetween(dateOf(from), dateOf(to - 1))) {
-      const all = this.blocks(date, config, [])
+      const all = this.blocks(date, config, examples)
       const waiting = this.waiting(date, zone)
       here.push(...all.filter((b) => !b.clientId))
       if (waiting.length) {
         matched.push(...all.filter((b) => b.clientId))
-        sent.push(...this.blocks(date, config, [], waiting).filter((b) => b.clientId))
+        sent.push(...this.blocks(date, config, examples, waiting).filter((b) => b.clientId))
       }
     }
     return days.map((date) => {
@@ -152,9 +153,10 @@ export class ReaderSync {
     const day = { startMs: startOf(date), endMs: Math.min(this.reader.now(), startOf(date, 1)) }
     const recorded = this.reader.spans(day.startMs, day.endMs)
     const active = recorded.map(({ s, e }) => ({ startMs: s, endMs: e }))
-    const all = this.blocks(date, config, [], [], { spans: recorded })
+    const examples = () => this.examples(config)
+    const all = this.blocks(date, config, examples, [], { spans: recorded })
     const waiting = this.waiting(date, config.timeZone)
-    const now = waiting.length ? this.blocks(date, config, [], waiting, { spans: recorded }) : all
+    const now = waiting.length ? this.blocks(date, config, examples, waiting, { spans: recorded }) : all
     const held = this.queue.held(day)
     const retained = all.flatMap(b => b.clientId ? [] : inside(b, held))
     const kept = this.kept(date)

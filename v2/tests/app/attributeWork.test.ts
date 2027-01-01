@@ -198,14 +198,14 @@ test('offline work spanning a temporary rule keeps the minutes on both sides and
 
 test('everyday words in a private title never reach the firm on a project alone', () => {
   const firm: SyncConfig = { ...config, projects: [
-    { id: 'internal', clientId: 'pine', name: 'Internal', code: 'PW-INTERNAL', keywords: ['Payroll', 'board pack'] },
+    { id: 'internal', clientId: 'pine', name: 'Internal', code: 'PW-INTERNAL', keywords: ['Payroll', 'board pack', 'year-end', 'FY26'] },
     { id: 'audit', clientId: 'reed', name: 'Annual audit', code: 'AUDIT', keywords: [] },
   ] }
   const seen = (title: string, corrections: AttributionCorrection[] = [], h = hour) => {
     const [b] = daySnapshot({ ...day, hours: [h] }, firm, corrections, [{ ...span, title }])
     return [b!.clientId, b!.projectId]
   }
-  for (const title of ['Internal Affairs trailer', 'Payroll song lyrics', 'How to survive an annual audit', 'Audit comedy sketch', 'Payroll December.xlsx'])
+  for (const title of ['Internal Affairs trailer', 'Payroll song lyrics', 'How to survive an annual audit', 'Audit comedy sketch', 'Year-end party photos', 'FY26 football kits', 'Payroll December.xlsx'])
     assert.deepEqual(seen(title), [null, null], title)
   assert.deepEqual(seen('Pine payroll December.xlsx'), ['pine', 'internal'])
   assert.deepEqual(seen('Reed Bay annual audit.docx'), ['reed', 'audit'])
@@ -216,4 +216,6 @@ test('everyday words in a private title never reach the firm on a project alone'
   const corrected = (projectId: string): AttributionCorrection => ({ match: 'title', value: 'payroll december.xlsx', clientId: 'pine', projectId, source: { appId: 'writer', site: '', after: start } })
   assert.deepEqual(seen('Payroll December.xlsx', [corrected('internal'), corrected('internal')]), ['pine', 'internal'])
   assert.deepEqual(seen('Payroll December.xlsx', [corrected('internal')]), [null, null])
+  const clientOnly = { ...corrected('internal'), projectId: null }
+  assert.deepEqual(seen('Payroll December.xlsx', [clientOnly, clientOnly]), ['pine', null])
 })
