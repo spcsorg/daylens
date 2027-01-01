@@ -6,3 +6,10 @@
 @keyframes fade {
   from { opacity: 0; }
 }
+
+.painted .wl-content > form.wl-content { max-width: none; }
+
+/* iPhones zoom into a field with smaller words. */
+@media (max-width: 850px) {
+  .welcome.painted :is(.wl-email, .wl-code) input { font-size: 16px; }
+}
