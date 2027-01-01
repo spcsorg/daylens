@@ -33,7 +33,9 @@ const hasTools = () => new Promise<boolean>((resolve) => execFile('/usr/bin/xcod
  */
 function log(dir: string): Promise<{ out: string } | { code?: string | number; killed?: boolean; stderr: string }> {
   const args = ['-C', dir, '-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${devNull}`, '-c', 'protocol.allow=never', '--no-pager', 'log', '--no-show-signature', '-g', '--date=unix', '-n', '500', `--format=${FORMAT}`, 'HEAD', '--']
-  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))), GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }
+  const env: NodeJS.ProcessEnv = { ...process.env }
+  for (const key of Object.keys(env)) if (key.startsWith('GIT_')) delete env[key]
+  Object.assign(env, { GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' })
   return new Promise((resolve) =>
     execFile('git', args, { env, timeout: 5000, maxBuffer: 4 << 20, windowsHide: true }, (err, out, stderr) =>
       resolve(err ? { code: (err as NodeJS.ErrnoException).code, killed: err.killed, stderr } : { out }),

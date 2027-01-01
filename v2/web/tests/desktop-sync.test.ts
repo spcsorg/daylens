@@ -346,3 +346,21 @@ it("uses a client's only open project that day, counts the time once and leaves 
   await query("delete from blocks where device_id = $1", [device]);
   expect(await stored()).toBeNull();
 });
+
+it("negotiates assigned projects and leaves a clean client-only block open even with one project", async () => {
+  const response = await GET(new Request(url, { headers: { ...accountHeaders(), "X-Daylens-Clean-Hours": "1" } }));
+  const data = await response.json();
+  expect(data.cleanHours).toBe(true);
+  expect(data.projects.map((p: { id: string }) => p.id).sort()).toEqual([project(0).id, project(1).id].sort());
+  const device = randomUUID();
+  const clean = { ...block(), groupStartMs: midnight, startMs: midnight, projectId: null, confidence: 0.5,
+    attribution: "auto", label: "Ledger entries", app: "Excel", summary: null };
+  await send(batch(device, clean));
+  const read = async () => (await env.pool.query("select project_id, label, summary from blocks where device_id=$1", [device])).rows;
+  expect(await read()).toEqual([{ project_id: null, label: "Ledger entries", summary: "Worked on the ledger." }]);
+  for (const extra of [{ label: "My own words" }, { app: "An unknown app" }, { summary: "A typed note" }, { url: "example.invalid" }])
+    await send(batch(device, { ...clean, ...extra, revision: 2 }), 400);
+  await send(batch(device, { ...clean, id: "past", groupStartMs: midnight - minute, startMs: midnight - minute,
+    endMs: midnight, projectId: project(1).id, clientId: project(1).clientId }));
+  expect((await read()).every(r => r.project_id === null)).toBe(true);
+});

@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16
+        image: postgres:17
         env:
           POSTGRES_USER: daylens
           POSTGRES_DB: daylens
@@ -29,7 +29,7 @@ jobs:
           node-version: 24
       - run: CLEAN_EXAMPLE=1 node --test v2/tests/app/clean*.test.ts
       - run: cd v2 && npm ci --ignore-scripts && npm run typecheck && npm run app:typecheck
-      - run: cd v2/web && npm ci && npm run typecheck
+      - run: cd v2/web && npm ci && npm run typecheck && node_modules/.bin/tsc -p tsconfig.clean-week.json
         if: always()
-      - run: cd v2/web && npm test -- tests/clean-ask.test.ts tests/clean-ask-data.test.ts
+      - run: cd v2/web && npm test -- tests/clean-ask.test.ts tests/clean-ask-data.test.ts tests/clean-week.test.ts tests/desktop-sync.test.ts
         if: always()

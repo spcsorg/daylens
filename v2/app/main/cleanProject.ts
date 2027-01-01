@@ -7,7 +7,7 @@ export type CandidateClient = {
 
 export type ProjectCorrection = { clientId: string, projectId: string, signal: string }
 
-type Choice = {
+export type Choice = {
   clientId: string | null
   projectId: string | null
   confidence: 'high' | 'medium' | 'low'

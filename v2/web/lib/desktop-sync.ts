@@ -1,3 +1,4 @@
+import { appNames, descriptions } from "../../app/shared/cleanWork";
 import { appCuts } from "../../app/shared/managedApps";
 import { createHash } from "node:crypto";
 import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
@@ -10,6 +11,7 @@ import { addDays, datesBetween, dayStart, DAY_MS, localDate, mondayOf, monthsBef
 
 type Scope = { orgId: string; memberId: string };
 type Block = Pick<typeof b.$inferSelect, "id" | "revision" | "kind" | "label" | "summary" | "app" | "clientId" | "projectId" | "confidence" | "deleted"> & {
+  groupStartMs?: number;
   startMs: number;
   endMs: number;
   attribution?: typeof b.$inferSelect.attribution;
@@ -20,7 +22,7 @@ export class SyncError extends Error {}
 
 const uuid = (v: unknown) => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const text = (v: unknown, max: number) => typeof v === "string" && v.length <= max && !v.includes("\0");
-const fields = new Set(["id", "revision", "startMs", "endMs", "kind", "label", "summary", "app", "clientId", "projectId", "confidence", "attribution", "deleted"]);
+const fields = new Set(["groupStartMs", "id", "revision", "startMs", "endMs", "kind", "label", "summary", "app", "clientId", "projectId", "confidence", "attribution", "deleted"]);
 
 function validBatch(input: unknown): input is Batch {
   const v = input as Batch;
@@ -28,6 +30,10 @@ function validBatch(input: unknown): input is Batch {
     uuid(v.deviceId) && ["windows", "macos", "linux"].includes(v.platform) && text(v.appVersion, 128) && !!v.appVersion.trim() &&
     Array.isArray(v.blocks) && v.blocks.length <= 100 && v.blocks.every((x) =>
       x && Object.keys(x).every((k) => fields.has(k)) && text(x.id, 256) && x.id.length > 0 &&
+      (x.groupStartMs === undefined || (Number.isSafeInteger(x.groupStartMs) && x.groupStartMs >= 0 &&
+        x.groupStartMs <= x.startMs && x.startMs - x.groupStartMs < 2 * DAY_MS && x.kind === "work" &&
+        !!x.clientId && !!x.attribution && !!x.label && descriptions.has(x.label) && x.summary === null &&
+        !!x.app && appNames.has(x.app))) &&
       Number.isInteger(x.revision) && x.revision >= 0 && x.revision <= 2147483647 &&
       Number.isSafeInteger(x.startMs) && Number.isSafeInteger(x.endMs) && x.startMs >= 0 && x.endMs < Date.UTC(9999, 0, 1) &&
       x.endMs > x.startMs && x.endMs - x.startMs <= 31 * DAY_MS && ["work", "idle", "away"].includes(x.kind) &&
@@ -38,7 +44,7 @@ function validBatch(input: unknown): input is Batch {
     );
 }
 
-export async function catalog(tx: Tx, { orgId, memberId }: Scope, timeZone: string) {
+export async function catalog(tx: Tx, { orgId, memberId }: Scope, timeZone: string, clean = false) {
   const today = localDate(Date.now(), timeZone);
   const teams = tx.select({ id: teamMembers.teamId }).from(teamMembers).where(and(eq(teamMembers.orgId, orgId), eq(teamMembers.memberId, memberId)));
   const assigned = tx.select({ id: a.projectId }).from(a).where(and(
@@ -52,7 +58,7 @@ export async function catalog(tx: Tx, { orgId, memberId }: Scope, timeZone: stri
     project: { id: p.id, clientId: p.clientId, name: p.name, code: p.code, keywords: p.keywords },
   }).from(c)
     .leftJoin(p, and(eq(p.orgId, orgId), eq(p.clientId, c.id), isNull(p.archivedAt), inArray(p.id, assigned)))
-    .where(and(eq(c.orgId, orgId), isNull(c.archivedAt), or(isNotNull(p.id), inArray(c.id, direct))))
+    .where(and(eq(c.orgId, orgId), clean ? eq(c.private, false) : undefined, isNull(c.archivedAt), or(isNotNull(p.id), inArray(c.id, direct))))
     .orderBy(asc(c.id), asc(p.id));
   const clients = [...new Map(rows.map(({ client }) => [client.id, client])).values()];
   const projects = rows.flatMap(({ project }) => project ? [project] : []);
@@ -68,7 +74,7 @@ const phrase = (s: string) => {
 /**
  * What the app may look for in window titles. Anything it finds there is sent to the firm, so a word people also see in their private
  * life can't be here: no code, no project ("Payroll"), no name of one word, and not the firm's own work. An app up to beta 4 takes a
- * project's name without its client's, so it gets no projects, and upload() fills in a client's only one.
+ * project's name without its client's, so only desktops that request clean hours get the project list.
  */
 function matchable(clients: Awaited<ReturnType<typeof catalog>>["clients"], ownWork: string | null) {
   return clients.filter((c) => c.id !== ownWork && phrase(c.name)).map((c) => ({
@@ -119,7 +125,11 @@ function names(id: string) {
 
 /** What the app calls work by itself. Anything else someone typed, about an hour that can be partly private. */
 const OWN_LABELS = new Set(["Meeting", "Email", "Web activity", "Document", "App activity"]);
-const wordless = (row: typeof b.$inferInsert) => ({ ...row, summary: null, label: !row.label || OWN_LABELS.has(row.label) ? row.label : "App activity" });
+function wordless(row: typeof b.$inferInsert) {
+  const task = row.evidence?.[0]?.startsWith("clean:") && row.label && descriptions.get(row.label);
+  return task ? { ...row, summary: task }
+    : { ...row, summary: null, label: !row.label || OWN_LABELS.has(row.label) ? row.label : "App activity" };
+}
 
 const anonymousWork = (x: Block) => !x.deleted && x.kind === "work" && x.label === null && !x.clientId;
 
@@ -160,9 +170,10 @@ async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Org["policy"],
   }
   if (!latest.size) return;
 
-  const { clients, projects } = await catalog(tx, { orgId, memberId }, policy.timeZone);
-  const projectless = [...latest.values()].some((x) => !x.deleted && x.clientId && !x.projectId && x.attribution !== "corrected");
-  const open = projectless ? await openProjects(tx, { orgId, memberId }) : [];
+  const { clients, projects } = await catalog(tx, { orgId, memberId }, policy.timeZone, blocks.some(x => x.groupStartMs !== undefined));
+  const needsDates = [...latest.values()].some(x => !x.deleted && x.clientId && x.attribution !== "corrected" &&
+    (x.groupStartMs === undefined ? !x.projectId : !!x.projectId));
+  const open = needsDates ? await openProjects(tx, { orgId, memberId }) : [];
   /** The client's only project for them that day. With two or more, the choice is theirs. */
   const onlyProject = (clientId: string, date: string) => {
     const ids = new Set(open.filter((x) => x.clientId === clientId && (!x.startsAt || x.startsAt <= date) && (!x.endsAt || x.endsAt >= date)).map((x) => x.id));
@@ -220,8 +231,15 @@ async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Org["policy"],
     const closed = old && lost(old) && kind === "work" && clientId === old.clientId && attribution !== "corrected" ? old.projectId : null;
     // Only the person's own correction moves time off what they've lost. An app up to beta 3 re-matches it by itself.
     if (old && lost(old) && !closed && !(attribution === "corrected" && clientId)) return keep(old, !summary);
-    const project = closed ?? projectId ?? (kind === "work" && clientId && attribution !== "corrected" ? onlyProject(clientId, localDate(startMs, policy.timeZone)) : null);
-    return { ...key, start: new Date(startMs), end: new Date(endMs), kind, label: cuts.length ? null : label, summary: cuts.length ? null : summary, app, clientId, projectId: project, confidence, attribution };
+    const date = localDate(startMs, policy.timeZone);
+    let project = closed ?? projectId;
+    if (!closed && kind === "work" && clientId && attribution !== "corrected") {
+      if (block.groupStartMs === undefined) project ??= onlyProject(clientId, date);
+      else if (project && !open.some(p => p.id === project && p.clientId === clientId &&
+        (!p.startsAt || p.startsAt <= date) && (!p.endsAt || p.endsAt >= date))) project = null;
+    }
+    const evidence = block.groupStartMs === undefined ? null : ["clean:" + digest(String(block.groupStartMs))];
+    return { ...key, evidence, start: new Date(startMs), end: new Date(endMs), kind, label: cuts.length ? null : label, summary: cuts.length ? null : summary, app, clientId, projectId: project, confidence, attribution };
   });
   // Beta 3 sent one block for a merged stretch, then withdrew only that covering ID.
   if (appVersion === "2.0.0-beta.3") {
@@ -248,7 +266,7 @@ async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Org["policy"],
   await recount(tx, { orgId, memberId }, policy, changed);
 }
 
-export async function desktopSync(scope: Scope, input?: unknown) {
+export async function desktopSync(scope: Scope, input?: unknown, clean = false) {
   if (input !== undefined && !validBatch(input)) throw new SyncError("invalid_batch");
   return appDb().transaction(async (tx) => {
     // A policy change rebuilds the same totals. Hold its row for reading and serialize uploads only for this member.
@@ -259,10 +277,13 @@ export async function desktopSync(scope: Scope, input?: unknown) {
     if (!rows[0]) throw new SyncError("denied");
     const { policy, retention, ownWork } = rows[0];
     if (!input) {
-      const { clients, timeZone } = await catalog(tx, scope, policy.timeZone);
+      const { clients, projects, timeZone } = await catalog(tx, scope, policy.timeZone, clean);
+      const eligible = matchable(clients, ownWork);
+      const ids = new Set(eligible.map(c => c.id));
       return {
         ...(policy.appRules && { appRules: policy.appRules }), timeZone,
-        clients: matchable(clients, ownWork), projects: [], timesheet: await reminder(tx, scope, policy),
+        clients: eligible, ...(clean && { cleanHours: true }),
+        projects: clean ? projects.filter(p => ids.has(p.clientId)) : [], timesheet: await reminder(tx, scope, policy),
       };
     }
     await upload(tx, scope, policy, retention, input);

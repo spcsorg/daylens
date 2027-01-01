@@ -217,7 +217,9 @@ export default function PrivacyPage() {
             editions, earlier work that matches a client can also sync to the firm. Daylens shows the dates and counts
             for your approval. Your original history stays in place. The app sends a device ID, operating system, app version
             and last check-in to your firm. Work sync sends time matched to a client, the client and project,
-            the app and kind of work, and changes you make to entries. Captured window titles, file names and
+            time in each app, a task from a fixed list, how sure Daylens is of the match and changes you make to entries.
+            Daylens checks for private activity like banking, films and medical appointments on your computer before syncing.
+            It can miss things. Check your day and keep anything private before it syncs. Captured window titles, file names and
             web addresses stay out of work sync.
           </p>
           <p>

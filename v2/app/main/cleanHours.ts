@@ -1,77 +1,77 @@
-import { joinBlocks, type WorkWindow } from './cleanBlocks.ts'
+import { joinBlocks, type WorkWindow, type ActivePart } from './cleanBlocks.ts'
 import { isPrivateWindow } from './cleanPrivacy.ts'
-import { chooseProject, type CandidateClient, type ProjectCorrection } from './cleanProject.ts'
+import { chooseProject, type CandidateClient, type Choice, type ProjectCorrection } from './cleanProject.ts'
+import { descriptions, tasks, workApps } from '../shared/cleanWork.ts'
 
-type Observation = Parameters<typeof isPrivateWindow>[0] & { startMs: number; endMs: number }
-
-const apps = new Map([
-  ['excel.exe', 'Excel'], ['com.microsoft.excel', 'Excel'],
-  ['outlook.exe', 'Outlook'], ['com.microsoft.outlook', 'Outlook'], ['olk.exe', 'Outlook'],
-  ['msedge.exe', 'Edge'], ['com.microsoft.edgemac', 'Edge'],
-  ['chrome.exe', 'Chrome'], ['com.google.chrome', 'Chrome'],
-  ['ms-teams.exe', 'Teams'], ['com.microsoft.teams2', 'Teams'], ['teams.exe', 'Teams'],
-  ['winword.exe', 'Word'], ['com.microsoft.word', 'Word'],
-])
-
-const tasks = [
-  [/\bvat return\b/i, 'VAT return', 'Worked on the VAT return'],
-  [/\bvat\b/i, 'VAT records', 'Worked on VAT records'],
-  [/\baudit plan(?:ning)?\b/i, 'Audit planning', 'Worked on the audit plan'],
-  [/\bannual accounts\b/i, 'Annual accounts', 'Worked on the annual accounts'],
-  [/\bpayroll\b/i, 'Payroll', 'Worked on payroll'],
-  [/\b(?:supplier )?ledger\b/i, 'Ledger entries', 'Worked on the ledger'],
-  [/\b(?:workforce|staff) planning\b/i, 'Staff planning', 'Worked on the staffing plan'],
-  [/\b(?:operations|delivery) schedule\b/i, 'Operations schedule', 'Worked on scheduling'],
-  [/\binvoices?\b/i, 'Invoices', 'Worked on invoices'],
-] as const
+export type Observation = Parameters<typeof isPrivateWindow>[0] & {
+  startMs: number
+  endMs: number
+  edit?: { clientId: string | null; projectId: string | null }
+  learned?: string
+}
 
 export function cleanHours(observations: readonly Observation[], clients: readonly CandidateClient[],
   corrections: readonly ProjectCorrection[], timezone: string) {
   const windows: WorkWindow[] = []
-  const choices = new Map<number, ReturnType<typeof chooseProject>>()
-  const ordered = [...observations].sort((a, b) => a.startMs - b.startMs)
+  const choices = new Map<number, Choice & { corrected?: boolean }>()
+  const ordered = observations.filter(w => Number.isSafeInteger(w.startMs) && Number.isSafeInteger(w.endMs) &&
+    w.startMs >= 0 && w.endMs < Date.UTC(9999, 0, 1) && w.endMs > w.startMs)
+    .sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs)
   const withheld = ordered.filter(isPrivateWindow)
+  const matches = new Map<string, Choice>()
   let segment = 0
   let cut = 0
   for (const w of ordered) {
     while (withheld[cut] && withheld[cut]!.endMs <= w.startMs) cut++
-    const appKey = w.app_id.toLowerCase()
-    const appName = apps.get(appKey)
-    if (!appName || !w.title || (withheld[cut]?.startMs ?? Infinity) < w.endMs) {
+    if ((withheld[cut]?.startMs ?? Infinity) < w.endMs) {
       segment++
       continue
     }
-    const choice = chooseProject(w.title, clients, corrections)
+    const appKey = w.app_id.toLowerCase().split(/[\\/]/).at(-1)!
+    const appName = workApps.get(appKey)
+    if (!appName || !w.title) {
+      segment++
+      continue
+    }
+    let choice: Choice & { corrected?: boolean } = w.edit
+      ? { ...w.edit, confidence: 'high', corrected: true, suggestions: [] }
+      : matches.get(w.title) ?? chooseProject(w.title, clients, corrections)
+    if (!w.edit) matches.set(w.title, choice)
     const clientId = choice.clientId ?? choice.suggestions[0]?.clientId
-    if (!clientId) {
+    const client = clients.find(c => c.id === clientId)
+    if (!client || !clientId) {
       segment++
       continue
     }
-    const task = tasks.find(([pattern]) => pattern.test(w.title!))?.[1]
-    if (!task && !choice.projectId && !choice.suggestions.length && !/\bclient work\b/i.test(w.title)) {
+    if (!w.edit && w.learned && client.projects.some(p => p.id === w.learned)) {
+      choice = { clientId, projectId: w.learned, confidence: 'high', suggestions: [] }
+    }
+    const title = w.title.normalize('NFKC').replace(/_/g, ' ')
+    const task = tasks.find(([pattern]) => pattern.test(title))?.[1]
+    if (!task && !w.edit && !choice.projectId && !choice.suggestions.length && !/\bclient work\b/i.test(title)) {
       segment++
       continue
     }
     const prior = choices.get(segment)
     if (!prior || prior.clientId !== choice.clientId || prior.projectId !== choice.projectId ||
-        prior.confidence !== choice.confidence || JSON.stringify(prior.suggestions) !== JSON.stringify(choice.suggestions)) {
+        prior.corrected !== choice.corrected || prior.confidence !== choice.confidence ||
+        JSON.stringify(prior.suggestions) !== JSON.stringify(choice.suggestions)) {
       choices.set(++segment, choice)
     }
     windows.push({ startMs: w.startMs, endMs: w.endMs, clientId, projectId: choice.projectId,
-      task: task ?? (appName === 'Excel' ? 'Client spreadsheet' : 'Client work'), appKey, appName, segment })
+      task: task ?? 'Client work', appKey, appName, segment })
   }
-  const segments: number[] = []
-  return joinBlocks(windows, timezone, id => segments.push(id)).map(({ task, ...block }, i) => {
-    const choice = choices.get(segments[i]!)!
-    const activity = tasks.find(([, title]) => task === title)?.[2] ??
-      (task === 'Client spreadsheet' ? 'Worked on a spreadsheet' : 'Worked on client records')
+  const segments: { id: number; parts: ActivePart[] }[] = []
+  return joinBlocks(windows, timezone, (id, parts) => segments.push({ id, parts })).map(({ task, ...block }, i) => {
+    const { id, parts } = segments[i]!
+    const choice = choices.get(id)!
     const client = clients.find(c => c.id === block.clientId)!
     const project = client.projects.find(p => p.id === block.projectId)
     const suggestions = project ? [] : choice.suggestions.length ? choice.suggestions :
       client.projects.filter(p => p.assigned).slice(0, 2).map(p => ({ clientId: client.id, projectId: p.id }))
     const { clientId, projectId, ...timing } = block
     return {
-      ...timing, title: task, summary: activity + '.',
+      ...timing, parts, title: task, summary: descriptions.get(task)!, corrected: !!choice.corrected,
       client: { id: clientId, name: client.name },
       project: project && projectId ? { id: projectId, name: project.name, clientId } : null,
       confidence: project ? choice.confidence : 'low' as const, suggestions,

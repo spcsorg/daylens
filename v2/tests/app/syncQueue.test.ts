@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { SyncQueue } from '../../app/main/syncQueue.ts'
+import { publicSpans, SyncQueue } from '../../app/main/syncQueue.ts'
 import type { DayBlock, SyncConfig } from '../../app/shared/desktopSync.ts'
 
 const day = '2031-05-09'
@@ -341,4 +341,11 @@ test('after an interrupted upload only confirmed client time stays frozen', (t) 
     assert.deepEqual(queue.pending().filter(x => x.clientId === 'orchard').map(x => [x.startMs, x.endMs]),
       kept === block.endMs ? [] : [[kept, block.endMs]])
   }
+})
+
+test('unordered, nested and adjacent privacy cuts are subtracted once from each foreground interval', () => {
+  const cuts = [[55, 60], [10, 20], [15, 21], [18, 19], [21, 25], [40, 50], [2, 2]] as const
+  const hidden = cuts.map(([startMs, until]) => Object.freeze({ startMs, until }))
+  assert.deepEqual(publicSpans([{ s: 52, e: 57 }, { s: 0, e: 70 }, { s: 12, e: 23 }], hidden),
+    [{ s: 52, e: 55 }, { s: 0, e: 10 }, { s: 25, e: 40 }, { s: 50, e: 55 }, { s: 60, e: 70 }])
 })

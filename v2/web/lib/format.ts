@@ -1,4 +1,12 @@
-import { localDate } from "./domain/time";
+import { localDate } from "./domain/time.ts";
+
+/** Active time in a task or answer, down to a short switch between apps. */
+export function duration(seconds: number) {
+  if (seconds && Math.abs(seconds) < 0.5) return "<1s"
+  const n = Math.round(Math.abs(seconds))
+  const parts = [Math.floor(n / 3600), Math.floor(n / 60) % 60, n % 60]
+  return parts.map((v, i) => v ? v + ["h", "m", "s"][i]! : "").filter(Boolean).join(" ") || "0h"
+}
 
 /**
  * The one way leadership screens and exports write time: decimal hours with two places, as Harvest and Toggl report it

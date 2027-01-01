@@ -301,7 +301,7 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
 
     sync(expected: WorkMember, refreshed?: (member: WorkMember) => void, owed?: (timesheet: TimesheetUnsent | null) => void) {
       const id = generation
-      const headers = { 'X-Daylens-Org': expected.orgId, 'X-Daylens-Member': expected.memberId }
+      const headers = { 'X-Daylens-Org': expected.orgId, 'X-Daylens-Member': expected.memberId, 'X-Daylens-Clean-Hours': '1' }
       let token = firstSync?.orgId === expected.orgId && firstSync.memberId === expected.memberId ? firstSync.jwt : ''
       let minted = firstSync?.minted ?? 0
       firstSync = undefined
@@ -322,12 +322,12 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
       }
       return {
         async config(signal: AbortSignal): Promise<SyncConfig> {
-          const { clients, projects, timeZone, appRules, timesheet = null } = await send<SyncConfig & { timesheet?: TimesheetUnsent | null }>(signal)
+          const { clients, projects, timeZone, appRules, cleanHours, timesheet = null } = await send<SyncConfig & { timesheet?: TimesheetUnsent | null }>(signal)
           if (!Array.isArray(clients) || !Array.isArray(projects) || !text(timeZone)) throw new WorkEmailError('network')
           if (timesheet !== null && !/^\d{4}-\d{2}-\d{2}$/.test(timesheet.weekStart)) throw new WorkEmailError('network')
           if (appRules !== undefined && !validAppRules(appRules)) throw new WorkEmailError('network')
           owed?.(timesheet)
-          return { clients, projects, timeZone, ...(appRules && { appRules }) }
+          return { clients, projects, timeZone, ...(cleanHours === true && { cleanHours }), ...(appRules && { appRules }) }
         },
         upload: (payload: SyncPayload, signal: AbortSignal) => send<{ ok: true } | { error: 'invalid_attribution' }>(signal, payload),
       }

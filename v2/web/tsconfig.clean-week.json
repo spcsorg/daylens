@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["tests/clean-week.test.ts", "tests/global.ts"],
+  "exclude": ["node_modules"]
+}

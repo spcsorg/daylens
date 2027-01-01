@@ -33,7 +33,7 @@ test('either address can veto a client title, including when it is the only evid
     assert.equal(isPrivateWindow({ ...work, site }), true, site)
     assert.equal(isPrivateWindow({ ...work, title: null, site: null, url: 'https://' + site + ':443/a' }), true, site)
   }
-  for (const path of ['careers/apply', 'files/%70rivate', 'search?q=my+tax+return', 'docs#family_budget', '%ff'])
+  for (const path of ['careers/apply', 'files/%70rivate', 'files/%2570rivate', 'files/%2564octor', 'search?q=my+tax+return', 'docs#family_budget', '%ff'])
     assert.equal(isPrivateWindow({ ...work, url: work.url + '/' + path }), true, path)
 })
 
@@ -43,7 +43,7 @@ test('private titles outweigh even explicit client and tax words', () => {
     'InPrivate', 'Ｉｎｃｏｇｎｉｔｏ', 'Pri\u200bvate appointment', 'Personal documents',
     'Internal Affairs trailer', 'Payroll song lyrics', 'Audit comedy sketch', 'The group stage draw',
     'The Ledger (Film)', 'The.Ledger.1080p.mkv', 'Year-end party photos', 'Family group chat',
-    'Access your account', 'Online banking', 'Bank statement', 'Savings account balance', 'Doctor’s appointment', 'Lab results',
+    'Twigbank', 'Bank', 'Telehealth', 'PatientPortal', 'Access your account', 'Online banking', 'Bank statement', 'Savings account balance', 'Doctor’s appointment', 'Lab results',
     'Bakery near me', 'C200 for sale', 'Booking.com: Hotels in Pine Bay', 'Shopping cart',
     'Accountant jobs', 'Job application', 'My CV', 'Résumé.pdf', 'Inbox - sky@gmail.com', 'sky@outlook.com',
     'My tax return.xlsx', 'Household budget', 'Wedding plans',

@@ -40,6 +40,7 @@
   ],
   "exclude": [
     "node_modules",
-    "tests/held-hours.test.ts"
+    "tests/held-hours.test.ts",
+    "tests/clean-week.test.ts"
   ]
 }

@@ -1,4 +1,9 @@
+import { duration } from "../format.ts"
+import { addDays, mondayOf } from "./time.ts"
+
 export type AskFacts = {
+  weekStart?: string
+  selectedClient?: string
   today: string
   viewerId: string
   scope: "firm" | "team" | "hr" | "self"
@@ -10,6 +15,7 @@ export type AskFacts = {
     weekStatus: "missing" | "submitted" | "approved" | "returned" | null
   }[]
   work: {
+    automatic?: boolean
     personId: string
     date: string
     seconds: number
@@ -33,6 +39,22 @@ type Row = AskFacts["work"][number]
 const months = "January February March April May June July August September October November December".split(" ")
 const normalize = (s: string) => s.trim().toLowerCase().replace(/[’]/g, "'").replace(/\s+/g, " ")
 
+const clientTime = /^how (?:much time|long|many hours) did (.+?) take(?: (this week|last week|this month|last month|in [a-z]+(?: \d{4})?))?$/
+const monthRequest = new RegExp("\\b(?:in|from|between|for) (?:" + months.join("|") + ")\\b", "i")
+
+// Keep weekly report questions in their existing conversation, and limit the work read for client totals.
+export function questionRange(question: string, week: string) {
+  const q = normalize(question).replace(/[?.]$/, "")
+  const took = q.match(clientTime)
+  if (took && (!took[2] || took[2].endsWith("week"))) {
+    const from = took[2] === "last week" ? addDays(week, -7) : week
+    return { from, until: addDays(from, 7) }
+  }
+  if (took || monthRequest.test(q) || /^which clients (take|took|are taking) more time/.test(q)) return {}
+  if (/installed daylens|daylens installed|^who(?:se)? .*?(missing|timesheet|submitted)/.test(q) ||
+      /^what('s| is) (pending|waiting for me)|^what needs my attention/.test(q)) return { directory: true }
+}
+
 function month(text: string, today: string) {
   const [name, explicit] = text.split(" ")
   const index = months.findIndex(m => m.toLowerCase() === name)
@@ -40,12 +62,6 @@ function month(text: string, today: string) {
   const key = year + "-" + String(index + 1).padStart(2, "0")
   if (index < 0 || key > today.slice(0, 7)) return
   return { key, label: months[index] + " " + year + (key === today.slice(0, 7) ? " so far" : "") }
-}
-
-function duration(seconds: number) {
-  const n = Math.round(Math.abs(seconds))
-  const parts = [Math.floor(n / 3600), Math.floor(n / 60) % 60, n % 60]
-  return parts.map((v, i) => v ? v + ["h", "m", "s"][i]! : "").filter(Boolean).join(" ") || "0h"
 }
 
 function installation(p: Person) {
@@ -149,6 +165,44 @@ export function answerQuestion(question: string, facts: AskFacts): AskResult {
     return result(answer + (unknown ? ` Status unknown for ${unknown}.` : ""), figures, label)
   }
 
+  const took = q.match(clientTime)
+  if (took) {
+    if (hr) return denied
+    const name = took[1] === "this client" ? facts.selectedClient : took[1]!.replace(/^client /, "")
+    if (!name) return { ...denied, answer: "Choose a client or include its full name in your question." }
+    const when = took[2] ?? "this week"
+    const week = facts.weekStart ?? mondayOf(today)
+    const start = when === "last week" ? addDays(week, -7) : week
+    const previous = addDays(today.slice(0, 8) + "01", -1)
+    const period = when.startsWith("in ") ? month(when.slice(3), today)?.key :
+      when.endsWith("month") ? (when === "last month" ? previous : today).slice(0, 7) : undefined
+    if (!period && !when.endsWith("week")) return denied
+    const end = addDays(start, 6)
+    const roster = new Map(people.map(p => [p.id, p.name]))
+    const target = normalize(name)
+    const rows = facts.work.filter(r => roster.has(r.personId) && /^[\w-]+$/.test(r.personId) && /^\d{4}-\d{2}-\d{2}$/.test(r.date) && r.client && normalize(r.client) === target &&
+      r.date <= today && (period ? r.date.startsWith(period + "-") : r.date >= start && r.date <= end))
+    if (new Set(rows.map(r => r.client)).size > 1) return denied
+    if (!rows.length) return { ...denied, answer: "I can’t find matching hours in the records you can see." }
+    const sum = (items: Row[]) => items.reduce((n, r) => n + r.seconds, 0)
+    const automatic = sum(rows.filter(r => r.automatic))
+    const open = sum(rows.filter(r => !r.project))
+    const range = period ?? ("the week of " + start)
+    const answer = [duration(sum(rows)) + " recorded for " + rows[0]!.client + " in " + range + ".",
+      automatic === sum(rows) ? "Daylens matched all of this time automatically." :
+        automatic ? duration(automatic) + " matched automatically." : "",
+      open ? duration(open) + " still needs a project." : ""].filter(Boolean).join(" ")
+    const figures = rows.map(r => ({
+      label: [r.date, !self && roster.get(r.personId), r.project || "Needs a project",
+        r.task !== r.project && (r.task === "Client work" ? "Task unclear" : r.task),
+        r.automatic && "Automatic"].filter(Boolean).join(" · "),
+      value: duration(r.seconds),
+      href: self ? "/my-week?date=" + r.date : "/people/" + r.personId + "?range=day&date=" + r.date,
+    }))
+    const sources = [...new Map(figures.map(f => [f.href, { label: f.label, href: f.href }])).values()]
+    return { answer, figures, sources, followUps }
+  }
+
   if (/^which clients (take|took|are taking) more time than last month(,? and why)?$/.test(q)) {
     if (hr) return denied
     const key = today.slice(0, 7)
@@ -224,7 +278,8 @@ export function answerQuestion(question: string, facts: AskFacts): AskResult {
   const href = hr ? "/roster" : self ? "/my-week" : "/reports"
   const source = (index: number) => {
     const row = evidence.get(index)!
-    if (!self && !hr && /^[\w-]+$/.test(row.personId) && row.href === "/people/" + row.personId) return row.href
+    if (!self && !hr && /^[\w-]+$/.test(row.personId) &&
+        (row.href === "/people/" + row.personId || row.href === `/people/${row.personId}?range=day&date=${row.date}`)) return row.href
     return (!hr && link(row.href)) || href + "?date=" + row.date
   }
   if (last && evidence.size < 2) return { ...denied, answer: "I need recorded hours in both months to compare them." }
@@ -246,6 +301,7 @@ export function answerQuestion(question: string, facts: AskFacts): AskResult {
   if (/^what did /i.test(question.trim()) && by === "task" && !last) {
     answer += " " + figures.slice(1).map(f => `${f.label}: ${f.value}`).join(", ") + "."
   }
+  if (rows.some(r => r.automatic)) answer += " Includes automatically matched time."
   const sources = figures.slice(0, evidence.size).map(f => ({ label: f.label, href: f.href! }))
   return { answer, figures, sources, followUps }
 }

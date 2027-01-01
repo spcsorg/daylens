@@ -13,7 +13,7 @@ async function sync(request: Request) {
   }
   try {
     const body = request.method === "POST" ? await request.json().catch(() => null) : undefined;
-    return Response.json(await desktopSync(auth.member, body), { headers });
+    return Response.json(await desktopSync(auth.member, body, request.headers.get("X-Daylens-Clean-Hours") === "1"), { headers });
   } catch (error) {
     if (error instanceof SyncError) return Response.json({ error: error.message }, { status: error.message === "denied" ? 403 : 400, headers });
     serverFailure("SyncFailed");

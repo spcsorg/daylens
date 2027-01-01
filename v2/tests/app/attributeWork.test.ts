@@ -252,3 +252,27 @@ test('everyday words in a private title never reach the firm on a project alone'
   const clientOnly = { ...corrected('internal'), projectId: null }
   assert.deepEqual(seen('Payroll December.xlsx', [clientOnly, clientOnly]), ['pine', null])
 })
+
+test('clean work respects a correction, learns from two prior edits and never learns private windows', () => {
+  const clean: SyncConfig = { ...config, cleanHours: true }
+  const work = { ...span, app_id: 'excel.exe', title: 'Reed Bay quarterly review' }
+  const summary = 'Client: Reed Bay · Project: Annual plan'
+  const changed = { ...day, hours: [{ ...hour, edited: true, summary }] }
+  const first = correctionExample(clean, summary, [work], start - 7200000)!
+  const second = correctionExample(clean, summary, [work], start - 3600000)!
+  const future = correctionExample(clean, summary, [work], start + 3600000)!
+  const project = (...examples: AttributionCorrection[]) => daySnapshot(day, clean, examples, [work])[0]!.projectId
+  assert.equal(project(first, future), 'review')
+  assert.equal(project(first, second), 'plan')
+  const [explicit] = daySnapshot(changed, clean, [], [work])
+  assert.equal(explicit!.attribution, 'corrected')
+  assert.equal(explicit!.projectId, 'plan')
+  const secret = { ...work, url: 'https://desk.example/telehealth' }
+  assert.equal(correctionExample(clean, summary, [secret], start), undefined)
+  assert.deepEqual(daySnapshot(changed, clean, [first, second], [secret]), [])
+  const longer = { ...work, e: start + 181000 }
+  const overlap = { ...secret, s: start + 61000, e: start + 121000 }
+  const publicParts = daySnapshot(changed, clean, [], [longer, overlap])
+  assert.deepEqual(publicParts.map(b => [b.groupStartMs, b.endMs, b.projectId]),
+    [[work.s, overlap.s, 'review'], [overlap.e, longer.e, 'review']])
+})

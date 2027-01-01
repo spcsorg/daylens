@@ -6,6 +6,7 @@ type Topic = "hours" | "billable" | "people" | "client" | "projects" | "unattrib
 type Pair = { name: string; seconds: number; previousSeconds: number };
 export type Answer = {
   text: string;
+  records?: import("../domain/clean-ask").AskResult;
   topic?: Topic;
   client?: ReportClient;
   metric?: Pair;

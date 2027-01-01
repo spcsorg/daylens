@@ -1,7 +1,8 @@
 import type { Tone } from "@/lib/colors";
+import { activeSeconds, timeByApp } from "@/lib/domain/timeline";
 import type { Person } from "@/lib/data/queries";
 import { dayEnd, dayStart, wallHours } from "@/lib/domain/time";
-import { clock, dayOfMonth, hrs, roundHours, span, weekdayShort } from "@/lib/format";
+import { clock, duration, dayOfMonth, hrs, roundHours, span, weekdayShort } from "@/lib/format";
 import { daysDrawn } from "@/lib/period";
 import { timesheetNote } from "@/lib/tables";
 import { TimeBreakdown } from "./TimeBreakdown";
@@ -48,7 +49,7 @@ export function PersonWeek({ data, tz, from, today, workingDays, tone }: { data:
   const all = data.days.map(({ date }) => {
     const [start, end] = [dayStart(date, tz), dayEnd(date, tz)];
     const entries = work.filter((e) => e.start >= start && e.start < end);
-    return { date, entries, seconds: entries.reduce((a, e) => a + (e.end - e.start) / 1000, 0) };
+    return { date, entries, seconds: entries.reduce((a, e) => a + activeSeconds(e), 0) };
   });
   const days = daysDrawn(all, workingDays);
   const hours = days.flatMap((d) => d.entries.map((e) => [wallHours(e.start, d.date, tz), Math.min(24, wallHours(e.end, d.date, tz))] as const));
@@ -62,6 +63,8 @@ export function PersonWeek({ data, tz, from, today, workingDays, tone }: { data:
       const top = Math.min(y(e.start, d.date), height - BLOCK_MIN_PX - 1);
       const blockHeight = Math.max(BLOCK_MIN_PX, y(e.end, d.date) - top - 2);
       const project = e.projectId ? data.projects[e.projectId] : undefined;
+      const client = project?.clientId ?? e.clientId;
+      const length = e.clean ? duration(activeSeconds(e)) : hrs(activeSeconds(e));
       return {
         id: `${d.date}-${i}`,
         day,
@@ -71,12 +74,14 @@ export function PersonWeek({ data, tz, from, today, workingDays, tone }: { data:
         tone: project ? tone(project.clientId) : "none",
         tall: blockHeight >= TWO_LINES_PX,
         at: clock(e.start, tz, false),
-        length: hrs((e.end - e.start) / 1000),
-        when: `${span(e.start, e.end, tz)} · ${hrs((e.end - e.start) / 1000)}`,
-        work: project ? (project.internal ? project.name : `${project.clientName} · ${project.name}`) : "Needs a project",
-        summary: e.summary,
-        parts: e.parts.map((p) => ({ app: p.app ?? "", title: p.title, where: [p.app, span(p.start, p.end, tz)].filter(Boolean).join(" · "), length: hrs((p.end - p.start) / 1000), seconds: (p.end - p.start) / 1000 })),
-        ask: `/reports?${new URLSearchParams({ date: from, ...(project ? { client: project.clientId } : {}), ask: "1" })}`,
+        length,
+        when: `${span(e.start, e.end, tz)} · ${length}`,
+        work: project ? (project.internal ? project.name : `${project.clientName} · ${project.name}`) : [client && data.byClient.find(c => c.clientId === client)?.name, "Needs a project"].filter(Boolean).join(" · "),
+        summary: e.attribution === "auto" ? [e.summary, "Matched automatically."].filter(Boolean).join(" ") : e.summary,
+        parts: e.clean ? timeByApp(e).map(([app, seconds]) => ({
+          app, title: app, seconds, length: duration(seconds), where: e.label,
+        })) : e.parts.map((p) => ({ app: p.app ?? "", title: p.title, where: [p.app, span(p.start, p.end, tz)].filter(Boolean).join(" · "), length: hrs((p.end - p.start) / 1000), seconds: (p.end - p.start) / 1000 })),
+        ask: `/reports?${new URLSearchParams({ date: from, ...(client ? { client } : {}), ask: "1" })}`,
       };
     }),
   );

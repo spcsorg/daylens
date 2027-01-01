@@ -26,9 +26,13 @@ function appSeconds(times: Map<string, AppTime>, durationSeconds: number) {
   })).sort((a, b) => b.seconds - a.seconds)
 }
 
-export function joinBlocks(windows: readonly WorkWindow[], timezone: string, onSegment?: (segment: number) => void): Block[] {
+export type ActivePart = { startMs: number; endMs: number; app: string }
+
+export function joinBlocks(windows: readonly WorkWindow[], timezone: string,
+  onSegment?: (segment: number, parts: ActivePart[]) => void): Block[] {
   const blocks: Block[] = []
   const times = new Map<string, AppTime>()
+  let parts: ActivePart[] = []
   let first: WorkWindow | undefined
   let startMs = 0
   let endMs = -Infinity
@@ -39,9 +43,10 @@ export function joinBlocks(windows: readonly WorkWindow[], timezone: string, onS
     if (first && activeMs >= 60_000) {
       const { clientId, projectId, task } = first
       const durationSeconds = Math.floor(activeMs / 1000)
-      onSegment?.(first.segment)
+      onSegment?.(first.segment, parts)
       blocks.push({ startMs, endMs, clientId, projectId, task, durationSeconds, apps: appSeconds(times, durationSeconds) })
     }
+    parts = []
     times.clear()
     activeMs = 0
   }
@@ -62,6 +67,9 @@ export function joinBlocks(windows: readonly WorkWindow[], timezone: string, onS
       endMs = Math.min(window.endMs, midnight)
       const ms = endMs - from
       activeMs += ms
+      const last = parts.at(-1)
+      if (last && last.app === window.appName && last.endMs === from) last.endMs = endMs
+      else parts.push({ startMs: from, endMs, app: window.appName })
       const app = times.get(window.appKey)
       if (app) app.ms += ms
       else times.set(window.appKey, { key: window.appKey, name: window.appName, ms })

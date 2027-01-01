@@ -16,9 +16,31 @@ const wholeSite = (key: string) => key.slice(0, key.indexOf('\u0000') + 1)
 
 /** The spans outside the stretches the person kept private. */
 export function publicSpans<T extends { s: number; e: number }>(spans: readonly T[], kept: readonly Pick<Kept, 'startMs' | 'until'>[]): T[] {
-  let left = [...spans]
-  for (const { startMs, until } of kept)
-    left = left.flatMap((x) => (x.e <= startMs || x.s >= until ? [x] : [{ ...x, e: startMs }, { ...x, s: until }].filter((p) => p.e > p.s)))
+  if (!kept.length) return [...spans]
+  const cuts: { startMs: number; until: number }[] = []
+  for (const cut of [...kept].sort((a, b) => a.startMs - b.startMs)) {
+    if (cut.until <= cut.startMs) continue
+    const last = cuts.at(-1)
+    if (last && cut.startMs <= last.until) last.until = Math.max(last.until, cut.until)
+    else cuts.push({ startMs: cut.startMs, until: cut.until })
+  }
+  const left: T[] = []
+  for (const x of spans) {
+    let s = x.s
+    let lo = 0
+    let hi = cuts.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (cuts[mid]!.until <= s) lo = mid + 1
+      else hi = mid
+    }
+    for (let i = lo; i < cuts.length && cuts[i]!.startMs < x.e; i++) {
+      const cut = cuts[i]!
+      if (s < cut.startMs) left.push({ ...x, s, e: cut.startMs })
+      s = cut.until
+    }
+    if (s < x.e) left.push(s === x.s ? x : { ...x, s })
+  }
   return left
 }
 
@@ -227,8 +249,8 @@ export class SyncQueue {
         })
       const taken = new Set(next.map((block) => block.id))
       // Project explicitly so incidental local fields can never enter the outbox.
-      for (const { id, startMs, endMs, kind, label, summary, app, clientId, projectId, confidence, attribution } of next) {
-        const payload = JSON.stringify({ id, startMs, endMs, kind, label, summary, app, clientId, projectId, confidence, attribution, deleted: false })
+      for (const { id, startMs, endMs, kind, label, summary, app, clientId, projectId, confidence, attribution, groupStartMs } of next) {
+        const payload = JSON.stringify({ id, startMs, endMs, kind, label, summary, app, clientId, projectId, confidence, attribution, groupStartMs, deleted: false })
         save.run(id, date, startMs, endMs, kind, createHash('sha256').update(payload).digest(), payload, clientId, projectId, null)
       }
       const privately = this.kept()

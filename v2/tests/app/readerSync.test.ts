@@ -72,8 +72,8 @@ test('reader sync submits only corrected fields and reconciles older work before
   const r = rig(undefined, { holdDeletions: true })
   const notes = app('com.example.planner', { name: 'Planner' })
   const start = T0 + 9 * HOUR
-  r.feed(focus(notes, 'Bakery private route', start + 5 * MIN))
-  r.feed(focus(notes, 'Bakery private route', start + 25 * MIN, 'reconcile'))
+  r.feed(focus(notes, 'Bakery delivery route', start + 5 * MIN))
+  r.feed(focus(notes, 'Bakery delivery route', start + 25 * MIN, 'reconcile'))
   r.clock.t = start + 2 * HOUR
   r.storage.start()
   await r.storage.derivationSettled()
@@ -114,7 +114,7 @@ test('reader sync submits only corrected fields and reconciles older work before
   assert.equal(row.label, 'App activity')
   assert.equal(row.summary, null)
   assert.equal(row.clientId, 'bakery')
-  assert.doesNotMatch(JSON.stringify(first), /Generated|private route/)
+  assert.doesNotMatch(JSON.stringify(first), /Generated|delivery route/)
   assert.equal(reader.day('2026-10-16').hours[0]!.summary, 'Generated summary')
   assert.deepEqual(await run(null), first)
 
@@ -216,8 +216,8 @@ test('only time matched to a client leaves, work waits a day, and a private stre
   const nine = T0 + 9 * HOUR
   const span = (n: number, from: number, minutes: number, app: string, title: string, site: string | null = null) => insert.run(n, nine + from * MIN, nine + (from + minutes) * MIN, 'app.' + app.toLowerCase(), app, title, site)
   span(1, 0, 20, 'Excel', 'Pine Works schedules.xlsx')
-  span(2, 20, 30, 'Notes', 'Holiday plans')
-  span(3, 70, 15, 'Chrome', 'Pine Works statements', 'bank.example')
+  span(2, 20, 30, 'Notes', 'Office plans')
+  span(3, 70, 15, 'Chrome', 'Pine Works statements', 'portal.example')
   span(4, 105, 10, 'Excel', 'Pine Works schedules.xlsx')
   r.clock.t = nine + 2 * HOUR
   const row = r.storage.writeHour({ start_wall_ms: nine + HOUR, tz: 'Example/Town', status: 'facts' }, r.storage.hourBasis(nine + HOUR))
@@ -274,7 +274,7 @@ function workday(t: TestContext, config = PINE, nine = T0 + 9 * HOUR) {
   return {
     r, nine, sync,
     excel: (from: number, to: number) => add(from, to, 'Excel', 'Pine Works schedules.xlsx', null),
-    chrome: (from: number, to: number) => add(from, to, 'Chrome', 'Pine Works statements', 'bank.example'),
+    chrome: (from: number, to: number) => add(from, to, 'Chrome', 'Pine Works statements', 'portal.example'),
     notes: (from: number, to: number) => add(from, to, 'Notes', 'Plans', null),
     titled: (from: number, to: number, app: string, title: string) => add(from, to, app, title, null),
     keep: (from: number, to: number, on = true) => sync.keep(nine + from * MIN, nine + to * MIN, on),
@@ -413,26 +413,26 @@ test('work an earlier version sent the same day stays with the firm, and the res
 
 test('one thing in a session can be kept private for its day, and the rest still goes', async t => {
   const { r, nine, sync, excel, notes, titled, keep, send } = workday(t)
-  const dinner = 'Dinner with Pine Works'
+  const meeting = 'Meeting with Pine Works'
   excel(0, 30)
-  titled(30, 42, 'Notes', dinner)
+  titled(30, 42, 'Notes', meeting)
   notes(42, 50)
   await send()
   const session = { startMs: nine, endMs: nine + 50 * MIN }
-  const keys = ['app.excel\0Pine Works schedules.xlsx', `app.notes\0${dinner}`, 'app.notes\0Plans'].map((k) => [k])
+  const keys = ['app.excel\0Pine Works schedules.xlsx', `app.notes\0${meeting}`, 'app.notes\0Plans'].map((k) => [k])
   const seen = () => sync.items(session, keys)!.map((x) => [x.state, x.clients.join(), x.waits])
   assert.deepEqual(seen(), [['firm', 'Pine Works', true], ['firm', 'Pine Works', true], ['here', '', false]])
   sync.keepItem(session, keys[1]!, true)
   assert.deepEqual(seen(), [['firm', 'Pine Works', true], ['private', '', false], ['here', '', false]])
   assert.deepEqual(sync.share(session.startMs, session.endMs), { state: 'firm', clients: ['Pine Works'], waits: true, partial_ms: 30 * MIN })
   // It comes back in front later the same day, and stays private.
-  titled(60, 70, 'Notes', dinner)
+  titled(60, 70, 'Notes', meeting)
   keep(0, 50)
   assert.deepEqual(seen().map((x) => x[0]), ['private', 'private', 'here'])
   sync.keepItem(session, keys[0]!, false)
   assert.deepEqual(seen().map((x) => x[0]), ['firm', 'private', 'here'])
   // The next day it is a new thing to decide.
-  titled(24 * 60, 24 * 60 + 10, 'Notes', dinner)
+  titled(24 * 60, 24 * 60 + 10, 'Notes', meeting)
   r.clock.t = nine + 72 * HOUR
   assert.deepEqual(await send(), [[0, 30, false], [24 * 60, 24 * 60 + 10, false]])
 })
@@ -440,10 +440,10 @@ test('one thing in a session can be kept private for its day, and the rest still
 test('one thing already sent and then kept private is taken back, and Undo on the card gives all of it again', async t => {
   const { nine, sync, excel, titled, keep, early, send } = workday(t)
   excel(0, 30)
-  titled(30, 42, 'Notes', 'Dinner with Pine Works')
+  titled(30, 42, 'Notes', 'Meeting with Pine Works')
   early()
   assert.equal((await send()).length, 2)
-  sync.keepItem({ startMs: nine, endMs: nine + 42 * MIN }, ['app.notes\0Dinner with Pine Works'], true)
+  sync.keepItem({ startMs: nine, endMs: nine + 42 * MIN }, ['app.notes\0Meeting with Pine Works'], true)
   assert.deepEqual(await send(), [[30, 42, true]])
   keep(0, 42, false)
   assert.deepEqual(await send(), [[30, 42, false]])
@@ -451,11 +451,11 @@ test('one thing already sent and then kept private is taken back, and Undo on th
 
 test('Undo on a session gives back only what was kept with it, never what was kept on its own', async t => {
   const { nine, sync, excel, titled, keep, early, send } = workday(t)
-  const dinner = { startMs: nine, endMs: nine + 12 * MIN }, key = ['app.notes\0Dinner with Pine Works']
-  titled(0, 12, 'Notes', 'Dinner with Pine Works')
-  sync.keepItem(dinner, key, true)
+  const meeting = { startMs: nine, endMs: nine + 12 * MIN }, key = ['app.notes\0Meeting with Pine Works']
+  titled(0, 12, 'Notes', 'Meeting with Pine Works')
+  sync.keepItem(meeting, key, true)
   excel(60, 80)
-  titled(80, 90, 'Notes', 'Dinner with Pine Works')
+  titled(80, 90, 'Notes', 'Meeting with Pine Works')
   keep(60, 90)
   keep(60, 90, false)
   early()
@@ -504,14 +504,14 @@ test('files that differ only by a number in brackets are different things', asyn
 
 test('a page given back out of a site is forgotten once the whole site is kept again', async t => {
   const { nine, sync, chrome, early, send } = workday(t)
-  const session = { startMs: nine, endMs: nine + 10 * MIN }, page = 'bank.example\0Pine Works statements'
+  const session = { startMs: nine, endMs: nine + 10 * MIN }, page = 'portal.example\0Pine Works statements'
   chrome(0, 10)
   early()
-  sync.keepItem(session, [page, 'bank.example\0'], true)
+  sync.keepItem(session, [page, 'portal.example\0'], true)
   sync.keepItem(session, [page], false)
   assert.deepEqual(await send(), [[0, 10, false]])
-  sync.keepItem(session, ['bank.example\0'], false)
-  sync.keepItem(session, ['bank.example\0'], true)
+  sync.keepItem(session, ['portal.example\0'], false)
+  sync.keepItem(session, ['portal.example\0'], true)
   assert.deepEqual(await send(), [[0, 10, true]])
 })
 
@@ -521,17 +521,17 @@ test('a thing kept private stays so while its title counts messages or is saved,
   titled(0, 10, 'Mail', 'Pine Works (3) - jo@home.example')
   titled(10, 20, 'Word', 'Pine Works letter.docx - Saved')
   chrome(20, 30)
-  sync.keepItem(session, ['app.mail\0Pine Works - jo@home.example', 'app.word\0Pine Works letter.docx', 'bank.example\0Pine Works statements', 'bank.example\0'], true)
+  sync.keepItem(session, ['app.mail\0Pine Works - jo@home.example', 'app.word\0Pine Works letter.docx', 'portal.example\0Pine Works statements', 'portal.example\0'], true)
   titled(30, 40, 'Mail', 'Pine Works (4) - jo@home.example')
   titled(40, 50, 'Word', '*Pine Works letter.docx')
-  r.storage.db.prepare("INSERT INTO intervals (obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name,title,title_state,site) VALUES (99,?,?,-300,'app.chrome','Chrome','Pine Works loan','ok','bank.example')").run(nine + 50 * MIN, nine + 60 * MIN)
+  r.storage.db.prepare("INSERT INTO intervals (obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name,title,title_state,site) VALUES (99,?,?,-300,'app.chrome','Chrome','Pine Works loan','ok','portal.example')").run(nine + 50 * MIN, nine + 60 * MIN)
   r.clock.t = nine + HOUR
   early()
   assert.deepEqual(await send(), [])
   // A page given back leaves the rest of the site private.
-  sync.keepItem(session, ['bank.example\0Pine Works loan'], false)
+  sync.keepItem(session, ['portal.example\0Pine Works loan'], false)
   assert.deepEqual(await send(), [[50, 60, false]])
-  sync.keepItem(session, ['bank.example\0Pine Works loan'], true)
+  sync.keepItem(session, ['portal.example\0Pine Works loan'], true)
   assert.deepEqual(await send(), [[50, 60, true]])
 })
 
@@ -746,4 +746,55 @@ test('an excluded browser still silences mixed notes before the rest of today’
   early()
   const { blocks } = await sync.batch({ type: 'sync', config }, () => {})
   assert.deepEqual(blocks.map(b => [b.app, b.summary]), [['Excel', null]])
+})
+
+test('a private window ends clean work, and a later privacy edit withdraws only the affected time', async t => {
+  const config: SyncConfig = { ...PINE, cleanHours: true,
+    projects: [{ id: 'tax', clientId: 'pine', name: 'Tax filing', code: 'TAX', keywords: ['VAT'] }] }
+  const { r, nine, sync, titled, early } = workday(t, config)
+  const title = 'Pine Works VAT return'
+  titled(0, 30, 'Excel', title + ' draft')
+  titled(30, 31, 'Excel', title + ' doctor')
+  titled(31, 60, 'Excel', title)
+  titled(60, 66, 'Excel', title + ' film')
+  titled(66, 73, 'Excel', title)
+  r.storage.db.prepare("update intervals set app_id='excel.exe', site=case when obs_id=5 then 'bank.example' end").run()
+  const send = () => sync.batch({ type: 'sync', config }, () => {})
+  assert.deepEqual((await send()).blocks, [])
+  early()
+  const first = await send()
+  assert.deepEqual(first.blocks.map(b => [b.startMs, b.endMs, b.groupStartMs, b.projectId, b.label]), [
+    [nine, nine + 30 * MIN, nine, 'tax', 'VAT return'],
+    [nine + 31 * MIN, nine + 60 * MIN, nine + 31 * MIN, 'tax', 'VAT return'],
+  ])
+  assert.doesNotMatch(JSON.stringify(first), /Pine Works|doctor|film|bank|example|title|url|site/i)
+  await sync.batch({ type: 'sync-ack', blocks: first.blocks }, () => {})
+  sync.keepItem({ startMs: nine, endMs: nine + 30 * MIN }, ['excel.exe\0Pine Works VAT return draft'], true)
+  const withdrawn = await send()
+  assert.deepEqual(withdrawn.blocks.map(b => [b.startMs, b.deleted]), [[nine, true]])
+})
+
+test('keeping an earlier correction private withdraws its influence on later matches', async t => {
+  const config: SyncConfig = { ...PINE, cleanHours: true,
+    projects: [{ id: 'annual', clientId: 'pine', name: 'Annual plan', code: 'AP', keywords: [] }] }
+  const { r, nine, sync, titled, keep } = workday(t, config)
+  for (const i of [0, 1, 2]) {
+    const minute = i * 24 * 60
+    titled(minute, minute + 20, 'Excel', 'Pine Works ledger')
+    r.storage.db.prepare("update intervals set app_id='excel.exe'").run()
+    if (i === 2) break
+    const at = nine + i * 24 * HOUR
+    r.clock.t = at + HOUR
+    const row = r.storage.writeHour({ start_wall_ms: at, tz: 'Example/Town', status: 'facts' }, r.storage.hourBasis(at))
+    r.storage.correct(row.id, 'summary', 'Client: Pine Works · Project: Annual plan')
+  }
+  r.clock.t = nine + 5 * 24 * HOUR
+  const send = () => sync.batch({ type: 'sync', config }, () => {})
+  const first = await send()
+  assert.deepEqual(first.blocks.map(b => b.projectId), ['annual', 'annual', 'annual'])
+  await sync.batch({ type: 'sync-ack', blocks: first.blocks }, () => {})
+  keep(0, 20)
+  const update = await send()
+  assert.deepEqual(update.blocks.map(b => [b.startMs, b.deleted, b.projectId]),
+    [[nine, true, null], [nine + 48 * HOUR, false, null]])
 })

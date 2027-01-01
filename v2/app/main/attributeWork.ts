@@ -1,3 +1,6 @@
+import { cleanHours, type Observation } from './cleanHours.ts'
+import { isPrivateWindow } from './cleanPrivacy.ts'
+import { chooseProject, type CandidateClient } from './cleanProject.ts'
 import type { Span } from '../reader/queries.ts'
 import { publicSpans } from './syncQueue.ts'
 import { appCuts } from '../shared/managedApps.ts'
@@ -46,6 +49,7 @@ function editedAssignment(config: SyncConfig, summary: string | null) {
 
 // An hour-wide edit is evidence for a repeat only when it describes one identifiable foreground item.
 export function correctionExample(config: SyncConfig, summary: string, spans: Span[], after: number): AttributionCorrection | undefined {
+  if (spans.some(isPrivateWindow)) return
   if (config.appRules?.length && spans.some((span) => appCuts(config.appRules!, span.s, span.e, span.app_name, span.app_id).length)) return
   const first = spans[0]
   if (!first?.title || words(first.title).split(' ').length < 2) return
@@ -142,7 +146,8 @@ const PERSONAL_SITES = /^(.+\.)?(whatsapp\.com|telegram\.org|messenger\.com|mess
 const personal = (span: Span, site: string) => site ? PERSONAL_SITES.test(site) || kindOfWork({ ...span, site }) === 'media' : PERSONAL_APPS.test(span.app_name ?? '') || kindOfWork({ ...span, app_name: span.app_name ?? '' }) === 'media'
 
 /** `quiet`: an hour whose words don't count, as they can be about what was kept private. `whole`: the day with what is private or waiting still in it. */
-export function daySnapshot(day: DayView, config: SyncConfig, corrections: Corrections = [], spans?: readonly Span[], quiet: (hour: HourRow) => boolean = () => false, whole: readonly Span[] = spans ?? []): DayBlock[] {
+export function daySnapshot(day: DayView, config: SyncConfig, corrections: Corrections = [], spans?: readonly Span[], quiet: (hour: HourRow) => boolean = () => false, whole: readonly Span[] = spans ?? [], breaks: { startMs: number; until: number }[] = []): DayBlock[] {
+  if (config.cleanHours) return cleanSnapshot(day, config, corrections, spans ?? [], quiet, whole, breaks)
   const attribute = matcher(config, corrections)
   const muted: { startMs: number; until: number }[] = []
   const visible = (all: readonly Span[]) => config.appRules?.length ? all.flatMap((span) => {
@@ -189,4 +194,68 @@ export function daySnapshot(day: DayView, config: SyncConfig, corrections: Corre
     }
   }
   return blocks
+}
+
+// Keep exact foreground intervals for sync, including the holes in a joined block.
+function cleanSnapshot(day: DayView, config: SyncConfig, corrections: Corrections, spans: readonly Span[],
+  quiet: (hour: HourRow) => boolean, whole: readonly Span[], breaks: { startMs: number; until: number }[]): DayBlock[] {
+  const clients: CandidateClient[] = config.clients.map(c => ({
+    id: c.id, name: c.name, aliases: c.aliases,
+    projects: config.projects.filter(p => p.clientId === c.id).map(p => ({
+      id: p.id, name: p.name, signals: [p.code, ...p.keywords], assigned: true,
+    })),
+  }))
+  const cuts = [...breaks]
+  for (const s of whole) {
+    if (isPrivateWindow(s)) cuts.push({ startMs: s.s, until: s.e })
+    else if (config.appRules?.length) cuts.push(...appCuts(config.appRules, s.s, s.e, s.app_name, s.app_id))
+  }
+  const observations: Observation[] = cuts.map(({ startMs, until }) => ({
+    startMs, endMs: until, private: true, app_id: '', app_name: '', site: null, url: null, title: null,
+  }))
+  const visible = publicSpans(spans, cuts).sort((a, b) => a.s - b.s || a.e - b.e)
+  let past: Map<string, AttributionCorrection[]> | undefined
+  for (const h of day.hours) {
+    if (h.gap || h.from_history) continue
+    const until = Math.min(h.end_ms, h.recorded_until_ms ?? h.end_ms)
+    const edit = h.edited && !quiet(h) && !cuts.some(x => x.startMs < until && x.until > h.start_ms)
+      ? editedAssignment(config, h.summary) : undefined
+    const items = edit && whole.filter(x => x.s < until && x.e > h.start_ms)
+    const single = items && items.every(x => x.title && x.title === items[0]?.title &&
+      x.app_id === items[0].app_id && x.site === items[0].site)
+    for (const span of visible) {
+      const startMs = Math.max(h.start_ms, span.s)
+      const endMs = Math.min(until, span.e)
+      if (startMs >= endMs) continue
+      const w: Observation = { ...span, startMs, endMs }
+      if (w.title) {
+        if (edit && (single || chooseProject(w.title, clients, []).clientId)) w.edit = edit
+      }
+      if (w.title && !w.edit && config.projects.length) {
+        past ??= Map.groupBy(typeof corrections === 'function' ? corrections() : corrections, r => r.value)
+        const hits = past.get(fold(w.title))?.filter(r => r.source && r.source.after <= startMs &&
+          r.source.appId === w.app_id && r.source.site === host(w.site ?? ''))
+        if (hits && hits.length >= 2 && hits.every(r => r.projectId === hits[0]!.projectId && r.clientId === hits[0]!.clientId))
+          w.learned = hits[0]!.projectId ?? undefined
+      }
+      observations.push(w)
+    }
+  }
+  const blocks = cleanHours(observations, clients, [], config.timeZone)
+  const result: DayBlock[] = blocks.flatMap(b => b.parts.map(({ startMs, endMs, app }): DayBlock => ({
+    id: String(startMs), startMs, endMs, groupStartMs: b.startMs, kind: 'work', app, label: b.title, summary: null,
+    clientId: b.client.id, projectId: b.project?.id ?? null, confidence: b.corrected ? 1 : b.project ? 0.9 : 0.5,
+    attribution: b.corrected ? 'corrected' : 'auto',
+  })))
+  // The local share preview and retractions also need the work we couldn't match.
+  const used = result.map(b => ({ startMs: b.startMs, until: b.endMs }))
+  let cursor = 0
+  for (const w of publicSpans(observations.filter(w => !w.private).map(w => ({ s: w.startMs, e: w.endMs })), used)) {
+    const startMs = Math.max(cursor, w.s)
+    if (startMs >= w.e) continue
+    result.push({ id: String(startMs), startMs, endMs: w.e, kind: 'work', app: null, label: null, summary: null,
+      ...unassigned, attribution: null })
+    cursor = w.e
+  }
+  return result.sort((a, b) => a.startMs - b.startMs)
 }

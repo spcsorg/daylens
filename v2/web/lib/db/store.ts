@@ -112,7 +112,8 @@ export async function loadRollups(tx: Tx, t: Tables, orgId: string, from: string
 export function workOnce(orgId: string, memberIds: string[], from: number, to: number, only: SQL = sql`true`) {
   const at = (x: number) => sql`${new Date(x).toISOString()}::timestamptz`;
   return sql`
-    select b.member_id, b.project_id, b.client_id, b.app, b.attribution, b.confidence, lower(piece) as beginning, upper(piece) as finish
+    select b.member_id, b.project_id, b.client_id, b.app, b.attribution, b.confidence,
+      case when b.evidence[1] like 'clean:%' then b.label end as clean_task, lower(piece) as beginning, upper(piece) as finish
     from blocks b cross join lateral unnest(tstzmultirange(tstzrange(b.start, b."end")) - coalesce((
       select range_agg(tstzrange(o.start, o."end")) from blocks o
       where o.org_id = b.org_id and o.member_id = b.member_id and o.kind = 'work' and not o.deleted

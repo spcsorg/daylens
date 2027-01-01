@@ -7,7 +7,9 @@ import type { Tables } from "../domain/model";
 import { hrs } from "../format";
 import { period } from "../period";
 import { AccessError, membersInScope, requireAdmin, type Session } from "./access";
-import { replayAsk } from "./askReports";
+import { adminFacts } from "./clean-ask";
+import { answerQuestion, questionRange } from "../domain/clean-ask";
+import { type Answer, replayAsk } from "./askReports";
 import { evidenceQuestion, reportEvidence } from "./report-evidence";
 import { asWriter, audit, validDate } from "./catalog";
 
@@ -124,7 +126,16 @@ export async function logReportAsk(session: Session, args: PageArgs, questions: 
     if ((today?.n ?? 0) >= ASKS_A_DAY) throw new AccessError(`You’ve asked ${ASKS_A_DAY} questions in the last day, the most Daylens logs for one admin`);
     const query = evidenceQuestion(question);
     const todayAtFirm = localDate(now, access.org.policy.timeZone);
-    const answer = query
+    const week = firstDay(args, todayAtFirm);
+    const range = questionRange(question, week);
+    let answer: Answer;
+    if (range) {
+      const facts = await adminFacts(tx, t, access, now, { ...args, ...range });
+      facts.weekStart = week;
+      facts.selectedClient = t.clients.find(c => c.id === args.clientId)?.name;
+      const records = answerQuestion(question, facts);
+      answer = { text: records.answer, records };
+    } else answer = query
       ? await reportEvidence(tx, t, access, args, todayAtFirm, firstDay(args, todayAtFirm), query)
       : replayAsk((await reportSnapshot(tx, t, session, args, now)).data, asked).at(-1)!.answer;
     // Audit resolves member IDs in the reader’s current scope, including after a team change.

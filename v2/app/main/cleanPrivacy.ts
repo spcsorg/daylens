@@ -15,6 +15,8 @@ const privateTerms = [
   /\b(movies?|films?|trailers?|episodes?|s\d{1,2}e\d{1,3}|mkv|mp4|avi|mov|m4v|webm|1080p|watch online|streaming|tv)\b/,
   /\b(music|mp3|lyrics|songs?|concert|comedy|games?|football|group stage|photos|podcasts?)\b/,
   /\b(linkedin|indeed|glassdoor|jobinrwanda|brightermonday|myjobmag|jobsearch|jobs?(?! costing\b)|careers?|vacanc(?:y|ies)|hiring|resume|cv|cover letter|interview)\b/,
+  /\b(?:[a-z0-9]*bank|bankofamerica|wellsfargo|hsbc|barclays|revolut|monzo)\b(?! (?:account )?reconciliation\b)/,
+  /\b(physician|doctors|dentists|myhealth|healthcare|hospitals|clinics|diagnosis|medication|radiology|telehealth|patientportal|disney plus|hbo max|paramount plus)\b/,
   /\b(banking|(?:online|net|mobile|e) ?bank(?:ing)?|my bank|bank (of|login|balance|transfers?|statements?|accounts?)(?! reconciliation\b))\b/,
   /\b(account balance|savings|checking account|credit card|mortgage|paypal|venmo|access your account)\b/,
   /\b(health|healthcare|medical|mychart|patients?|hospital|clinic|doctor|dentist|pharmacy|prescription|therapy|therapist|lab results|appointment)\b/,
@@ -39,13 +41,14 @@ const privateSite = /\b(x com|youtu be|mail google com|mail yahoo com|t me)\b/
 function privateAddress(value: string | null): boolean {
   if (!value) return false
   let address = value
-  if (value.includes('%')) {
+  for (let i = 0; i < 3 && address.includes('%'); i++) {
     try {
-      address = decodeURIComponent(value)
+      address = decodeURIComponent(address)
     } catch {
       return true
     }
   }
+  if (address.includes('%')) return true
   const host = address.replace(/^(?:https?:)?\/\//i, '').split(/[/?#]/, 1)[0]!
   const text = words(address)
   return privateSite.test(text) || sensitive(text) || privateSource.test(words(host))

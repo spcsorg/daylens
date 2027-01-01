@@ -2,6 +2,7 @@ import { setImmediate } from 'node:timers/promises'
 import { readHour } from '../../storage/hours.ts'
 import type { Change } from '../../storage/changes.ts'
 import { addDays, datesBetween, dayEnd, dayStart, localDate } from '../../web/lib/domain/time.ts'
+import { isPrivateWindow } from '../main/cleanPrivacy.ts'
 import { correctionExample, daySnapshot, type AttributionCorrection, type Corrections } from '../main/attributeWork.ts'
 import { inside, publicSpans, type Interval, type Kept, type SyncQueue } from '../main/syncQueue.ts'
 import type { DayBlock, HeldReceipt, SyncBlock, SyncConfig } from '../shared/desktopSync.ts'
@@ -59,6 +60,7 @@ export class ReaderSync {
       const hour = readHour(this.reader.db, row.id)
       if (!hour?.summary) continue
       const spans = this.reader.spans(hour.start_wall_ms, hour.end_wall_ms)
+      if (this.kept(dateOf(hour.start_wall_ms), spans).some(k => k.startMs < hour.end_wall_ms && k.until > hour.start_wall_ms)) continue
       const example = correctionExample(config, hour.summary, spans, Math.max(row.at, hour.end_wall_ms))
       if (example) examples.push(example)
     }
@@ -82,12 +84,16 @@ export class ReaderSync {
   private blocks(date: string, config: SyncConfig, examples: Corrections, waiting: Stretch[] = [], options: { loud?: boolean; spans?: Span[]; kept?: Kept[] } = {}): DayBlock[] {
     const spans = options.spans ?? this.reader.spans(startOf(date), Math.min(this.reader.now(), startOf(date, 1)))
     const kept = options.kept ?? this.kept(date, spans)
-    const visible = publicSpans(spans, kept)
+    if (config.cleanHours) {
+      return daySnapshot(this.reader.day(date, { spans }), config, examples, spans, undefined, spans, [...kept, ...waiting])
+    }
+    const privateWindows = spans.filter(isPrivateWindow).map(x => ({ startMs: x.s, until: x.e }))
+    const visible = publicSpans(spans, [...kept, ...privateWindows])
     const open = waiting.length ? publicSpans(visible, waiting) : visible
     // What someone wrote about an hour can be about the part they kept private.
     const rules = config.appRules
     const muted = rules?.length ? spans.flatMap((s) => appCuts(rules, s.s, s.e, s.app_name, s.app_id)) : []
-    const hidden = options.loud ? muted : [...kept, ...muted]
+    const hidden = [...privateWindows, ...muted, ...(options.loud ? [] : kept)]
     const quiet = (h: { start_ms: number }) => hidden.some((k) => k.startMs < h.start_ms + HOUR_MS && k.until > h.start_ms)
     return daySnapshot(this.reader.day(date, { spans }), config, examples, open, quiet, spans)
   }
@@ -207,15 +213,23 @@ export class ReaderSync {
   keepItem(session: Interval, keys: string[], on: boolean): void {
     const date = dateOf(session.startMs)
     this.queue.keepItems(date, keys, on)
+    this.invalidateExamples(session.startMs, session.endMs)
     // Given back out of a session kept whole, and the rest of it stays.
     if (!on) for (const x of this.reader.spans(session.startMs, session.endMs)) if (keys.includes(itemKey(x))) this.queue.keep({ startMs: Math.max(x.s, session.startMs), endMs: Math.min(x.e, session.endMs) }, false, true)
     this.dirty.add(date)
+  }
+
+  // A private correction can no longer teach other days.
+  private invalidateExamples(start: number, end: number) {
+    if (this.reader.db.prepare(`SELECT 1 FROM corrections c JOIN hours h ON h.id = c.hour_id
+      WHERE h.start_wall_ms < ? AND h.end_wall_ms > ? AND c.field = 'summary' AND c.undone_wall_ms IS NULL LIMIT 1`).get(end, start)) this.full = true
   }
 
   /** Keeps a stretch private, taking back what the firm already had of it, or lets the firm have it. */
   keep(startMs: number, endMs: number, on: boolean): void {
     const whole = this.queue.kept().some((k) => k.startMs < endMs && k.until > startMs)
     this.queue.keep({ startMs, endMs }, on)
+    this.invalidateExamples(startMs, endMs)
     // What they kept one by one stays so, unless that was all there was to give back.
     if (!on && !whole) this.queue.keepItems(dateOf(startMs), [...new Set(this.reader.spans(startMs, endMs).map(itemKey))], false)
     for (let day = dateOf(startMs); day <= dateOf(endMs); day = dateOf(startOf(day, 1))) this.dirty.add(day)

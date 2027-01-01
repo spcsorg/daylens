@@ -3,9 +3,10 @@ import type { ReactNode } from "react";
 import { clientTones } from "@/lib/colors";
 import { getPerson } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
+import { activeSeconds, timeByApp } from "@/lib/domain/timeline";
 import type { Person } from "@/lib/data/queries";
 import { isoWeekday, wallHours } from "@/lib/domain/time";
-import { clock, dayOfMonth, hrs, span } from "@/lib/format";
+import { clock, duration, dayOfMonth, hrs, span } from "@/lib/format";
 import { period } from "@/lib/period";
 import { openPage, requireSession, today } from "@/lib/session";
 import { Icon } from "../../../ui/Icon";
@@ -37,8 +38,11 @@ function Bars({ title, figure, items }: { title: string; figure?: string; items:
 }
 
 function Day({ data, first, tz, date, color }: { data: Person; first: string; tz: string; date: string; color: Colour }) {
-  const left = (ms: number) => (wallHours(ms, date, tz) - 7) / 14 * 100;
-  const width = (a: number, b: number) => ((b - a) / 3_600_000 / 14) * 100;
+  const extended = data.entries.some(e => wallHours(e.start, date, tz) < 7 || wallHours(e.end, date, tz) > 21);
+  const ticks = extended ? ["12 AM", "3", "6", "9", "12 PM", "3", "6", "9", "12 AM"] : ["7 AM", "9", "11", "1 PM", "3", "5", "7", "9 PM"];
+  const left = (ms: number) => Math.max(0, Math.min(100,
+    (wallHours(ms, date, tz) - (extended ? 0 : 7)) / (extended ? 24 : 14) * 100));
+  const width = (a: number, b: number) => Math.max(0, left(b) - left(a));
   const billable = data.totals.seconds ? data.totals.billableSeconds / data.totals.seconds : 0;
   const clientsInDay = [...new Map(data.entries.flatMap((e) => (e.kind === "work" && e.projectId ? [[data.projects[e.projectId]!.clientId, data.projects[e.projectId]!]] : []))).values()];
   return (
@@ -57,7 +61,7 @@ function Day({ data, first, tz, date, color }: { data: Person; first: string; tz
                 title={`${e.label} · ${span(e.start, e.end, tz)}`}
                 style={{
                   left: `${left(e.start)}%`,
-                  width: `calc(${width(e.start, e.end)}% - 2px)`,
+                  width: `max(1px, ${width(e.start, e.end)}% - 2px)`,
                   background: e.projectId ? color(data.projects[e.projectId]?.clientId) : "transparent",
                   boxShadow: e.projectId ? undefined : "inset 0 0 0 1.5px var(--line-strong)",
                 }}
@@ -68,7 +72,7 @@ function Day({ data, first, tz, date, color }: { data: Person; first: string; tz
           )}
         </div>
         <div className="axis">
-          {["7 AM", "9", "11", "1 PM", "3", "5", "7", "9 PM"].map((t) => <span key={t}>{t}</span>)}
+          {ticks.map((t, i) => <span key={i}>{t}</span>)}
         </div>
         <div className="legend" style={{ padding: "6px 0 0" }}>
           {clientsInDay.filter((p) => !p.internal).map((p) => (
@@ -85,18 +89,20 @@ function Day({ data, first, tz, date, color }: { data: Person; first: string; tz
               <div className="hour" id={`entry-${i}`} key={i}>
                 <div className="hour-time">{clock(e.start, tz)}</div>
                 <div className="hour-body">
-                  <div className="hour-title">{e.label}</div>
-                  {e.summary && <div className="hour-summary">{e.summary}</div>}
+                  <div className="hour-title">{e.clean && e.summary ? e.summary : e.label}</div>
+                  {!e.clean && e.summary && <div className="hour-summary">{e.summary}</div>}
                   <div className="hour-apps">
                     {e.apps.map((a) => <AppIcon key={a} app={a} />)}
                     <span className="faint" style={{ font: "var(--caption)", marginLeft: 10 }}>
-                      {span(e.start, e.end, tz)} · {hrs((e.end - e.start) / 1000)}
+                      {span(e.start, e.end, tz)} · {e.clean ? duration(activeSeconds(e)) : hrs(activeSeconds(e))}
+                      {e.clean && <><br />{timeByApp(e).map(([app, seconds]) => app + " " + duration(seconds)).join(" · ")}</>}
                     </span>
                   </div>
                   <div style={{ display: "flex", gap: 8, alignItems: "center", paddingTop: 6 }}>
                     <ProjectTag project={e.projectId ? data.projects[e.projectId]! : null} color={color(e.projectId ? data.projects[e.projectId]?.clientId : undefined)} />
                     <span className="faint" style={{ font: "var(--caption)" }}>
-                      {e.projectId ? `Matched by ${e.evidence.map((x) => EVIDENCE[x] ?? x).join(" and ") || "rule"}` : `Waiting for ${first} to pick`}
+                      {!e.projectId && e.clientId && <>{data.byClient.find(c => c.clientId === e.clientId)?.name} · </>}
+                      {e.projectId && e.attribution === "corrected" ? "Confirmed" : e.projectId && e.attribution === "auto" ? "Matched automatically" : e.projectId ? `Matched by ${e.evidence.map((x) => EVIDENCE[x] ?? x).join(" and ") || "rule"}` : `Waiting for ${first} to pick`}
                     </span>
                   </div>
                 </div>
@@ -187,7 +193,7 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
   const when = { day: p.current ? "today" : `on ${p.label}`, week: p.current ? "this week" : `in the week of ${p.label}`, month: p.current ? "this month" : `in ${p.label}` }[kind];
   return (
     <>
-      <Header title={data.member.name} sub={`${data.member.title} · ${data.member.teams.join(", ")}`} back="/people" avatar={data.member} className="person-head">
+      <Header title={data.member.name} sub={[data.member.title, data.member.teams.join(", ")].filter(Boolean).join(" · ")} back="/people" avatar={data.member} className="person-head">
         <div className="person-range">
           <Segmented options={(["day", "week", "month"] as const).map((k) => ({ label: k[0]!.toUpperCase() + k.slice(1), href: link({ range: k }), current: kind === k }))} />
           <Steps earlier={link({ date: p.earlier })} later={p.later && link({ date: p.later })} label={p.label} />

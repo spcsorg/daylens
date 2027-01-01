@@ -149,7 +149,7 @@ test('the first sync takes the verified token once and keeps its original expiry
   const { client, calls, replies } = fixture()
   const auth = client()
   const signal = new AbortController().signal
-  const catalog = { clients: [], projects: [], timeZone: 'UTC' }
+  const catalog = { clients: [], projects: [], timeZone: 'UTC', cleanHours: true }
   await auth.send(member.email)
   replies.push(signIn(complete, 'third'), Response.json({ jwt: 'initial' }), Response.json(member))
   const verified = await auth.verify('123456')
@@ -158,6 +158,7 @@ test('the first sync takes the verified token once and keeps its original expiry
   replies.push(Response.json(catalog))
   assert.deepEqual(await sync.config(signal), catalog)
   assert.equal(calls.length, 6)
+  assert.equal(calls.at(-1)!.headers.get('X-Daylens-Clean-Hours'), '1')
   assert.equal(calls.at(-1)!.headers.get('authorization'), 'Bearer initial')
   replies.push(Response.json({ jwt: 'restart' }), Response.json(member), Response.json(catalog))
   await auth.sync(verified).config(signal)

@@ -16,8 +16,8 @@ export const WELCOME_ROWS = [
 export const firmSees = (firm: string) => `What ${firm} sees`
 export const FIRM_SEES = [
   ['today', 'When you work for a client, from the next day'],
-  ['apps', 'The app and the kind of work, like Excel or a meeting'],
-  ['directory', 'The client and project'],
+  ['apps', 'The apps you used, time in each and the task, like preparing a VAT return'],
+  ['directory', 'The client, the project if known and whether Daylens matched it'],
   ['pencil', 'Anything you change or write in an entry'],
 ] as const
 export const OFF_DASHBOARD = 'What stays off the dashboard'
