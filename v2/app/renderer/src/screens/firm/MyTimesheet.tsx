@@ -139,9 +139,8 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
   const wrong = wrongIn(week)
   const send = async (submit: boolean) => {
     let now = { week, lines }
-    const waits = submit && here?.find((h) => h.waits_ms >= 60_000)?.date
-    if (waits && !lines.some(wrong)) {
-      const brought = await bring(week, waits)
+    if (submit && !lines.some(wrong)) {
+      const brought = await bring(week, here?.filter((h) => h.waits_ms >= 60_000).map((h) => h.date) ?? [])
       if (typeof brought === 'string') return toast({ text: brought, error: true })
       now = brought
     }

@@ -217,8 +217,14 @@ export function label(x: { title: string | null; site: string | null; app_name: 
 
 const unknownPage = (x: Pick<Span, 'app_id' | 'app_name' | 'site' | 'title'>) => x.site === null && isBrowser(x) && (!x.title || x.title === x.app_name)
 
-/** What a window or page is called all day, whatever its tab was counting. */
-export const itemKey = (x: Pick<Span, 'app_id' | 'app_name' | 'site' | 'title' | 'url'>) => `${x.site ?? x.app_id}\u0000${unknownPage(x) ? OTHER_PAGES : label(x)}`
+// What a title says only for now: unread and timer counts, a mark for unsaved changes, and whether the file is saved.
+const FOR_NOW = [/\s*[([]\d[\d,.:]*\+?[)\]](?!\.\w)/g, /\b\d[\d,]*\+? (new|unread)( (messages?|emails?|notifications?))?\b/gi, /\s+[-–—]\s+(auto)?(sav(ed|ing)|edited|unsaved|read-only|protected view|compatibility mode)\b[^-–—]*/gi, /^[^\p{L}\p{N}]+/u]
+
+/** What a window or page is known by all day, so that one kept private stays so while its title counts messages or is saved. */
+export function itemKey(x: Pick<Span, 'app_id' | 'app_name' | 'site' | 'title' | 'url'>): string {
+  const name = unknownPage(x) ? OTHER_PAGES : label(x)
+  return `${siteKey(x) ?? x.app_id}\u0000${FOR_NOW.reduce((t, words) => t.replace(words, ''), name).replace(/\s+/g, ' ').trim() || name}`
+}
 
 // A page every site has, whose title says nothing without the site's name.
 const ANY_SITE = /^(home|inbox|feed|dashboard|overview|new tab|sign in|log in)$/i
@@ -540,7 +546,7 @@ function detail(r: Reader, startMs: number, endMs: number): SessionDetail {
         if (typeof site !== 'string' || pages.length < 2) return pages[0]!
         const name = siteName(pages[0]!.site!, pages[0]!.url)
         const [first_ms, last_ms] = [Math.min(...pages.map((p) => p.first_ms)), Math.max(...pages.map((p) => p.last_ms))]
-        return { ...pages[0]!, title: name, label: name, where: `${pages.length} pages`, url: new URL(pages[0]!.url!).origin, ms: pages.reduce((n, p) => n + p.ms, 0), first_ms, last_ms, keys: pages.flatMap((p) => p.keys), pages: longest(pages).map((p) => ({ ...p, where: null })) }
+        return { ...pages[0]!, title: name, label: name, where: `${pages.length} pages`, url: new URL(pages[0]!.url!).origin, ms: pages.reduce((n, p) => n + p.ms, 0), first_ms, last_ms, keys: [...pages.flatMap((p) => p.keys), `${site}\u0000`], pages: longest(pages).map((p) => ({ ...p, where: null })) }
       }),
     )
   const items = (sources: Source[]): SessionItem[] => {
@@ -550,7 +556,7 @@ function detail(r: Reader, startMs: number, endMs: number): SessionDetail {
       const unknown = unknownPage(at)
       const name = unknown ? OTHER_PAGES : label(at)
       const own = itemKey(at)
-      const key = unknown ? OTHER_PAGES : own
+      const key = unknown ? OTHER_PAGES : `${x.site ?? x.app.id}\u0000${name}`
       const same = by.get(key)
       if (same) Object.assign(same, { ms: same.ms + x.ms, first_ms: Math.min(same.first_ms, x.first_ms), last_ms: Math.max(same.last_ms, x.last_ms), keys: [...new Set([...same.keys, own])] })
       else by.set(key, { ...x, label: name, where: x.site && siteName(x.site, x.url) !== name && kindOfWork({ app_id: x.app.id, app_name: x.app.name, site: x.site }) === 'web' ? siteName(x.site, x.url) : null, keys: [own], pages: [] })

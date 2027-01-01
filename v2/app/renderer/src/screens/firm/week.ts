@@ -74,39 +74,66 @@ export function edit(week: Pick<MyWeek, 'weekStart' | 'version'>, lines: WeekLin
 
 const recorded = (week: MyWeek, date: string) => week.tracked.find((d) => d.date === date)?.projects ?? []
 
-/** Whether a day's entries are still only what was recorded on it. */
+/** A day's recorded work as the entries it makes. */
+const entries = (week: MyWeek, date: string) => recorded(week, date).flatMap(({ projectId, seconds }): WeekLine[] => {
+  const project = week.projects.find((p) => p.id === projectId && p.dates.includes(date))
+  const hours = Math.min(96, Math.round(seconds / 900)) / 4
+  return project && hours ? [{ date, projectId, taskId: weekTasks(project, []).auto, hours, description: project.name }] : []
+})
+
+/** Whether the person has left a day's entries exactly as they were recorded: any change of theirs is never written over. */
 function asRecorded(lines: WeekLine[], week: MyWeek, date: string): boolean {
   const own = lines.filter((l) => l.date === date)
-  const was = recorded(week, date).filter((p) => p.seconds >= 450)
-  return own.length === was.length && was.every((p) => own.some((l) => l.projectId === p.projectId && Math.abs(l.hours - p.seconds / 3600) <= 0.25))
+  const was = entries(week, date)
+  const named = (l: WeekLine) => week.projects.find((p) => p.id === l.projectId)?.tasks?.find((t) => t.id === l.taskId)?.name
+  return own.length === was.length && was.every((w) => own.some((l) => l.projectId === w.projectId && l.hours === w.hours && (l.taskId ?? null) === (w.taskId ?? null) && [w.description, named(l)].includes(l.description.trim())))
 }
 
-/** Gives the firm a day that is still waiting, and adds its work to the week about to be sent.
- *  Says what stops it: the firm can't be reached, or the person changed that day and has to look at what is new. */
-export async function bring(week: MyWeek, date: string): Promise<{ week: MyWeek; lines: WeekLine[] } | string> {
+// Days the firm has been given that the week on screen hasn't taken in, with that week as it was: the answer never came.
+const owed = new Map<string, { week: MyWeek; dates: string[] }>()
+
+/** Gives the firm the days still waiting, and adds their work to the week about to be sent.
+ *  Says what stops it: the firm can't be reached, or the person changed one of those days and has to look at what is new. */
+export async function bring(week: MyWeek, waiting: string[]): Promise<{ week: MyWeek; lines: WeekLine[] } | string> {
   const { weekStart } = week
+  const before = owed.get(weekStart) ?? { week, dates: [] }
+  const dates = [...new Set([...before.dates, ...waiting])]
+  if (!dates.length) return { week, lines: drafts.get(weekStart)?.lines ?? week.lines }
   saving.set(weekStart, 'send')
   say()
-  const r = await act({ a: 'firm_release', date }).catch(() => null)
-  const fresh = r?.ok ? await latestWeek(weekStart) : null
+  let sent = true
+  for (const date of waiting) {
+    const r = await act({ a: 'firm_release', date }).catch(() => null)
+    if (!r?.ok) {
+      sent = false
+      break
+    }
+    before.dates = [...new Set([...before.dates, date])]
+    owed.set(weekStart, before)
+  }
+  const fresh = sent ? await latestWeek(weekStart) : null
   saving.delete(weekStart)
   say()
   if (!fresh) return 'Daylens couldn’t reach your firm. Check your connection and try again.'
+  owed.delete(weekStart)
   const draft = drafts.get(weekStart)
   // A week never saved or changed is filled in by the firm.
   if (!draft && !week.version) return { week: fresh, lines: fresh.lines }
-  const lines = draft?.lines ?? week.lines
-  const [before, now] = [week, fresh].map((w) => recorded(w, date).reduce((n, p) => n + p.seconds, 0)) as [number, number]
-  if (now - before < 450) return { week: fresh, lines }
-  if (!asRecorded(lines, week, date)) return 'There’s more work for today. Check it, then send.'
-  const day = week.version ? recorded(fresh, date).flatMap(({ projectId, seconds }): WeekLine[] => {
-    const project = fresh.projects.find((p) => p.id === projectId && p.dates.includes(date))
-    const hours = Math.min(96, Math.round(seconds / 900)) / 4
-    return project && hours ? [{ date, projectId, taskId: weekTasks(project, []).auto, hours, description: project.name }] : []
-  }) : fresh.lines.filter((l) => l.date === date)
-  const next = [...lines.filter((l) => l.date !== date), ...day]
-  edit(fresh, next)
-  return { week: fresh, lines: next }
+  let lines = draft?.lines ?? week.lines
+  let changed = false
+  let added = false
+  for (const date of dates) {
+    const [was, now] = [before.week, fresh].map((w) => recorded(w, date).reduce((n, p) => n + p.seconds, 0)) as [number, number]
+    if (now - was < 450) continue
+    if (!asRecorded(lines, before.week, date)) {
+      changed = true
+      continue
+    }
+    lines = [...lines.filter((l) => l.date !== date), ...(week.version ? entries(fresh, date) : fresh.lines.filter((l) => l.date === date))]
+    added = true
+  }
+  if (added) edit(fresh, lines)
+  return changed ? 'There’s more work for today. Check it, then send.' : { week: fresh, lines }
 }
 
 /** Says what went wrong, or null once the saved week is the one shown. */

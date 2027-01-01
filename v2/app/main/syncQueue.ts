@@ -12,6 +12,9 @@ type Identity = Pick<DayBlock, 'id' | 'startMs' | 'endMs' | 'kind' | 'clientId' 
 /** A day as it is now: every stretch still here and not kept private, matched or not, and those matched only by words that stay here. */
 export type DayNow = { here: readonly Interval[]; hushed: readonly Interval[] }
 
+const EXCEPT = 'except\u0000'
+const wholeSite = (key: string) => key.slice(0, key.indexOf('\u0000') + 1)
+
 /** The spans outside the stretches the person kept private. */
 export function publicSpans<T extends { s: number; e: number }>(spans: readonly T[], kept: readonly Pick<Kept, 'startMs' | 'until'>[]): T[] {
   let left = [...spans]
@@ -110,16 +113,17 @@ export class SyncQueue {
     return this.db.prepare<[], Kept>('SELECT startMs, endMs, until FROM kept ORDER BY startMs').all()
   }
 
-  /** Keeps a stretch private, or lets the firm have it again. */
-  keep({ startMs, endMs }: Interval, on: boolean): void {
+  /** Keeps a stretch private, or lets the firm have it again. `rest`: what its session goes on to stays private. */
+  keep({ startMs, endMs }: Interval, on: boolean, rest = false): void {
     this.db.transaction(() => {
       const overlaps = this.db.prepare<[number, number], Kept>('SELECT startMs, endMs, until FROM kept WHERE startMs < ? AND until > ?').all(endMs, startMs)
       this.db.prepare('DELETE FROM kept WHERE startMs < ? AND until > ?').run(endMs, startMs)
-      const add = this.db.prepare<Kept>('INSERT INTO kept (startMs, endMs, until) VALUES (@startMs, @endMs, @until)')
+      const add = this.db.prepare<Kept>('INSERT INTO kept (startMs, endMs, until) VALUES (@startMs, @endMs, @until) ON CONFLICT (startMs) DO UPDATE SET endMs = max(endMs, excluded.endMs), until = max(until, excluded.until)')
       if (on) add.run({ startMs: Math.min(startMs, ...overlaps.map((x) => x.startMs)), endMs: Math.max(endMs, ...overlaps.map((x) => x.endMs)), until: Math.max(endMs, ...overlaps.map((x) => x.until)) })
       else for (const x of overlaps) {
         if (x.startMs < startMs) add.run({ startMs: x.startMs, endMs: Math.min(x.endMs, startMs), until: startMs })
         if (x.endMs > endMs) add.run({ ...x, startMs: endMs })
+        else if (rest) add.run({ startMs: endMs, endMs, until: Math.max(x.until, endMs) })
       }
     })()
   }
@@ -132,12 +136,19 @@ export class SyncQueue {
     const rows = this.db.prepare<[string], Buffer>('SELECT item FROM kept_items WHERE day = ?').pluck().all(day) as Buffer[]
     if (!rows.length) return null
     const items = new Set(rows.map((x) => x.toString('hex')))
-    return (key) => items.has(this.named(key).toString('hex'))
+    const has = (key: string) => items.has(this.named(key).toString('hex'))
+    return (key) => (has(key) || has(wholeSite(key))) && !has(`${EXCEPT}${key}`)
   }
 
+  /** A key with no page after its site is the whole site, and a page given back out of one is remembered as an exception. */
   keepItems(day: string, keys: readonly string[], on: boolean): void {
-    const change = this.db.prepare(on ? 'INSERT OR IGNORE INTO kept_items (day, item) VALUES (?, ?)' : 'DELETE FROM kept_items WHERE day = ? AND item = ?')
-    this.db.transaction(() => keys.forEach((key) => change.run(day, this.named(key))))()
+    const add = this.db.prepare('INSERT OR IGNORE INTO kept_items (day, item) VALUES (?, ?)')
+    const drop = this.db.prepare('DELETE FROM kept_items WHERE day = ? AND item = ?')
+    const has = this.db.prepare('SELECT 1 FROM kept_items WHERE day = ? AND item = ?')
+    this.db.transaction(() => {
+      for (const key of keys) (on ? add : drop).run(day, this.named(key))
+      for (const key of keys) (!on && has.get(day, this.named(wholeSite(key))) ? add : drop).run(day, this.named(`${EXCEPT}${key}`))
+    })()
   }
 
   /** Remembers how far a private stretch has gone on. */

@@ -208,14 +208,16 @@ export class ReaderSync {
     const date = dateOf(session.startMs)
     this.queue.keepItems(date, keys, on)
     // Given back out of a session kept whole, and the rest of it stays.
-    if (!on) for (const x of this.reader.spans(session.startMs, session.endMs)) if (keys.includes(itemKey(x))) this.queue.keep({ startMs: Math.max(x.s, session.startMs), endMs: Math.min(x.e, session.endMs) }, false)
+    if (!on) for (const x of this.reader.spans(session.startMs, session.endMs)) if (keys.includes(itemKey(x))) this.queue.keep({ startMs: Math.max(x.s, session.startMs), endMs: Math.min(x.e, session.endMs) }, false, true)
     this.dirty.add(date)
   }
 
   /** Keeps a stretch private, taking back what the firm already had of it, or lets the firm have it. */
   keep(startMs: number, endMs: number, on: boolean): void {
+    const whole = this.queue.kept().some((k) => k.startMs < endMs && k.until > startMs)
     this.queue.keep({ startMs, endMs }, on)
-    if (!on) this.queue.keepItems(dateOf(startMs), [...new Set(this.reader.spans(startMs, endMs).map(itemKey))], false)
+    // What they kept one by one stays so, unless that was all there was to give back.
+    if (!on && !whole) this.queue.keepItems(dateOf(startMs), [...new Set(this.reader.spans(startMs, endMs).map(itemKey))], false)
     for (let day = dateOf(startMs); day <= dateOf(endMs); day = dateOf(startOf(day, 1))) this.dirty.add(day)
   }
 

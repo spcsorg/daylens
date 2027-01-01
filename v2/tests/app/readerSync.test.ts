@@ -449,6 +449,52 @@ test('one thing already sent and then kept private is taken back, and Undo on th
   assert.deepEqual(await send(), [[30, 42, false]])
 })
 
+test('Undo on a session gives back only what was kept with it, never what was kept on its own', async t => {
+  const { nine, sync, excel, titled, keep, early, send } = workday(t)
+  const dinner = { startMs: nine, endMs: nine + 12 * MIN }, key = ['app.notes\0Dinner with Pine Works']
+  titled(0, 12, 'Notes', 'Dinner with Pine Works')
+  sync.keepItem(dinner, key, true)
+  excel(60, 80)
+  titled(80, 90, 'Notes', 'Dinner with Pine Works')
+  keep(60, 90)
+  keep(60, 90, false)
+  early()
+  assert.deepEqual(await send(), [[60, 80, false]])
+  // With nothing else to give back, Undo on the card is for the thing itself.
+  keep(0, 12, false)
+  assert.deepEqual(await send(), [[0, 12, false], [80, 90, false]])
+})
+
+test('one thing given back out of a session kept while it was going on leaves the rest of it private', async t => {
+  const { nine, sync, excel, titled, keep, early, send } = workday(t)
+  excel(0, 20)
+  keep(0, 20)
+  sync.keepItem({ startMs: nine, endMs: nine + 20 * MIN }, ['app.excel\0Pine Works schedules.xlsx'], false)
+  titled(20, 40, 'Word', 'Pine Works dismissal letter.docx')
+  early()
+  assert.deepEqual(await send(), [[0, 20, false]])
+})
+
+test('a thing kept private stays so while its title counts messages or is saved, and a whole site covers its later pages', async t => {
+  const { r, nine, sync, chrome, titled, early, send } = workday(t)
+  const session = { startMs: nine, endMs: nine + HOUR }
+  titled(0, 10, 'Mail', 'Pine Works (3) - jo@home.example')
+  titled(10, 20, 'Word', 'Pine Works letter.docx - Saved')
+  chrome(20, 30)
+  sync.keepItem(session, ['app.mail\0Pine Works - jo@home.example', 'app.word\0Pine Works letter.docx', 'bank.example\0Pine Works statements', 'bank.example\0'], true)
+  titled(30, 40, 'Mail', 'Pine Works (4) - jo@home.example')
+  titled(40, 50, 'Word', '*Pine Works letter.docx')
+  r.storage.db.prepare("INSERT INTO intervals (obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name,title,title_state,site) VALUES (99,?,?,-300,'app.chrome','Chrome','Pine Works loan','ok','bank.example')").run(nine + 50 * MIN, nine + 60 * MIN)
+  r.clock.t = nine + HOUR
+  early()
+  assert.deepEqual(await send(), [])
+  // A page given back leaves the rest of the site private.
+  sync.keepItem(session, ['bank.example\0Pine Works loan'], false)
+  assert.deepEqual(await send(), [[50, 60, false]])
+  sync.keepItem(session, ['bank.example\0Pine Works loan'], true)
+  assert.deepEqual(await send(), [[50, 60, true]])
+})
+
 test('a day stays until midnight at the firm too, when the computer is ahead of it', async t => {
   const { r, excel, send } = workday(t, { ...PINE, timeZone: 'Etc/GMT+12' })
   excel(0, 20)

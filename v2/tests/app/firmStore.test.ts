@@ -9,7 +9,7 @@ type Asked = { a: string; page?: string; query?: Record<string, string>; body?: 
 let asked: Asked[] = []
 Object.assign(globalThis, { window: { daylens: { action: (a: Asked) => new Promise((answer) => asked.push({ ...a, answer })) } } })
 const firm = await import('../../app/renderer/src/lib/firm.ts')
-const { edit, save, stateOf } = await import('../../app/renderer/src/screens/firm/week.ts')
+const { bring, edit, save, stateOf } = await import('../../app/renderer/src/screens/firm/week.ts')
 
 const tick = () => new Promise((resolve) => setImmediate(resolve))
 const next = async (page?: string) => {
@@ -51,6 +51,53 @@ test('a save the firm turns down keeps every change', async () => {
   assert.equal(await saved, 'This week changed.')
   assert.deepEqual(stateOf('2031-03-03').draft!.lines, [line(3)])
   edit(week(2, 4), null)
+})
+
+const FRIDAY = '2031-03-14'
+/** A saved week, with so many seconds recorded on its days. */
+const worked = (lines: WeekLine[], seconds: Record<string, number>) => ({
+  weekStart: '2031-03-10', version: 1, lines, projects: [{ id: 'p', name: 'Books', clientName: 'Café', billable: true, dates: ['2031-03-13', FRIDAY] }],
+  timeZone: 'UTC', workingDays: [1, 2, 3, 4, 5], status: 'draft', tracked: Object.entries(seconds).map(([date, n]) => ({ date, seconds: n, unassignedSeconds: 0, projects: n ? [{ projectId: 'p', seconds: n }] : [] })),
+}) as unknown as MyWeek
+const own = (hours: number, description = 'Books', date = FRIDAY): WeekLine => ({ date, projectId: 'p', taskId: undefined, hours, description })
+const arrives = async (w: MyWeek | null) => {
+  ;(await next()).answer({ ok: true })
+  await tick()
+  ;(await next('my-week')).answer(w ? { ok: true, result: { data: w } } : { ok: false, error: 'network' })
+}
+
+test('sending a week tops up a day only while its entries are as they were recorded', async () => {
+  for (const mine of [own(1, 'Called Ana'), own(0.75)]) {
+    const before = worked([mine], { [FRIDAY]: 3600 })
+    const brought = bring(before, [FRIDAY])
+    await arrives(worked([mine], { [FRIDAY]: 4500 }))
+    assert.equal(await brought, 'There’s more work for today. Check it, then send.')
+    assert.equal(stateOf('2031-03-10').draft, undefined)
+  }
+  const brought = bring(worked([own(1)], { [FRIDAY]: 3600 }), [FRIDAY])
+  await arrives(worked([own(1)], { [FRIDAY]: 4500 }))
+  assert.deepEqual((await brought as { lines: WeekLine[] }).lines, [own(1.25)])
+  edit(worked([], {}), null)
+})
+
+test('a day the firm was given still joins the week when its answer was lost the first time', async () => {
+  const before = worked([], { [FRIDAY]: 0 }), after = worked([], { [FRIDAY]: 3600 })
+  const first = bring(before, [FRIDAY])
+  await arrives(null)
+  assert.match(await first as string, /couldn’t reach your firm/)
+  const again = bring(after, [])
+  await tick()
+  ;(await next('my-week')).answer({ ok: true, result: { data: after } })
+  assert.deepEqual((await again as { lines: WeekLine[] }).lines, [own(1)])
+  edit(after, null)
+})
+
+test('every day still waiting goes with the week', async () => {
+  const brought = bring(worked([], { '2031-03-13': 0, [FRIDAY]: 0 }), ['2031-03-13', FRIDAY])
+  ;(await next()).answer({ ok: true })
+  await arrives(worked([], { '2031-03-13': 1800, [FRIDAY]: 3600 }))
+  assert.deepEqual((await brought as { lines: WeekLine[] }).lines, [own(0.5, 'Books', '2031-03-13'), own(1)])
+  edit(worked([], {}), null)
 })
 
 test('a failed refresh after approval cannot offer the submitted sheet again', async () => {
