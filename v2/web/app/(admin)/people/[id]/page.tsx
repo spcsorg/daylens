@@ -74,8 +74,8 @@ function Day({ data, first, tz, date, color }: { data: Person; first: string; tz
           {clientsInDay.filter((p) => !p.internal).map((p) => (
             <span key={p.clientId}><span className="swatch" style={{ background: color(p.clientId) }} />{p.clientName}</span>
           ))}
-          <span><span className="swatch" style={{ background: "var(--ent-mark-internal)" }} />Internal</span>
-          <span><span className="swatch none" />Needs a project</span>
+          {clientsInDay.some((p) => p.internal) && <span><span className="swatch" style={{ background: "var(--ent-mark-internal)" }} />Internal</span>}
+          {data.entries.some((e) => e.kind === "work" && !e.projectId) && <span><span className="swatch none" />Needs a project</span>}
         </div>
       </div>
       <div className="grid-2">

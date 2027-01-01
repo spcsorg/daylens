@@ -24,6 +24,8 @@ export function WeekEditor({ week, current, summary, connector, request, project
   const { weekStart, status, projects } = week;
   const lines = draft ?? week.lines;
   const editable = status === "draft" || status === "rejected";
+  // A week whose time has no project yet is still one to send: sending puts that time on the sheet.
+  const sendable = lines.length > 0 || leftOut(week, lines).length > 0;
   const end = addDays(weekStart, 6);
   const recorded = week.tracked.reduce((sum, day) => sum + day.seconds, 0);
   const unused = !projects.some((project) => project.dates.length);
@@ -70,6 +72,7 @@ export function WeekEditor({ week, current, summary, connector, request, project
     if (submit) seen.current = allSeen(week);
     if (more.length) {
       change([...lines, ...more]);
+      requestAnimationFrame(() => document.querySelector(`.week-card[aria-label="${longDate(more[0]!.date)}"]`)?.scrollIntoView({ block: "nearest" }));
       return setError(more.some((line) => !line.projectId) ? "Every entry needs a project and its time, in quarter hours." : "There’s more work for this week. Check it, then send.");
     }
     start(async () => {
@@ -188,12 +191,12 @@ export function WeekEditor({ week, current, summary, connector, request, project
               <button type="button" className="btn quiet small week-more" onClick={() => setEveryDay(true)}>Add another day</button>
             )}
           </fieldset>
-          {editable && (lines.length > 0 || draft || saved) && <div className="week-actions">
+          {editable && (sendable || draft || saved) && <div className="week-actions">
             {error
               ? <span className="grow field-error" role="alert">{error}</span>
               : <span className="grow" role="status">{busy ? "Saving…" : draft ? "Unsaved changes" : saved ? "Draft saved" : ""}</span>}
             <button type="submit" className="btn secondary small" disabled={busy}>Save draft</button>
-            {lines.length > 0 && <button type="submit" name="submitWeek" className="btn primary small" disabled={busy}>
+            {sendable && <button type="submit" name="submitWeek" className="btn primary small" disabled={busy}>
               {status === "rejected" ? "Resubmit week" : "Submit week"}
             </button>}
           </div>}
