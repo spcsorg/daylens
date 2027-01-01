@@ -181,7 +181,7 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
             </div>
           )}
           {days.map((d) => (
-            <Day key={d.date} week={week} date={d.date} recorded={d.seconds} unassigned={d.unassignedSeconds} recordedFor={d.projects ?? []} here={here?.find((h) => h.date === d.date)} lines={lines} editable={editable && !busy} wrong={checked ? wrong : () => false} onLines={(next) => edit(week, next.length || week.lines.length ? next : null)} />
+            <Day key={d.date} waiting={editable && !busy ? waitingFor(week, d, lines) : []} onChoose={(clientId, projectId) => edit(week, choose(week, lines, clientId, projectId))} week={week} date={d.date} recorded={d.seconds} unassigned={d.unassignedSeconds} recordedFor={d.projects ?? []} here={here?.find((h) => h.date === d.date)} lines={lines} editable={editable && !busy} wrong={checked ? wrong : () => false} onLines={(next) => edit(week, next.length || week.lines.length ? next : null)} />
           ))}
           {editable && regular && days.length < 7 && (
             <Button kind="quiet" className="firm-more" onClick={() => setEveryDay(true)}>
@@ -219,12 +219,32 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
   )
 }
 
-function Day({ week, date, recorded, unassigned, recordedFor, here, lines, editable, wrong, onLines }: { week: MyWeek; date: string; recorded: number; unassigned: number; recordedFor: { projectId: string; seconds: number }[]; here: FirmDay | undefined; lines: WeekLine[]; editable: boolean; wrong: (l: WeekLine) => boolean; onLines: (lines: WeekLine[]) => void }) {
+type Waiting = { id: string; name: string; seconds: number; projects: MyWeek['projects'] }
+
+/** Time recorded for a client that day, with only its project left to choose. */
+function waitingFor(week: MyWeek, day: MyWeek['tracked'][number], lines: WeekLine[]): Waiting[] {
+  const own = lines.filter((l) => l.date === day.date).map((l) => week.projects.find((p) => p.id === l.projectId)?.clientId)
+  return (day.clients ?? []).flatMap((c) => {
+    const projects = week.projects.filter((p) => p.clientId === c.id && p.dates.includes(day.date))
+    return c.seconds >= QUARTER / 2000 && projects.length && !own.includes(c.id) ? [{ ...c, projects }] : []
+  })
+}
+
+/** One choice covers every day that week the client is still waiting on. */
+function choose(week: MyWeek, lines: WeekLine[], clientId: string, projectId: string): WeekLine[] {
+  const project = week.projects.find((p) => p.id === projectId)!
+  return [...lines, ...week.tracked.flatMap((day) => waitingFor(week, day, lines)
+    .filter((w) => w.id === clientId && project.dates.includes(day.date))
+    .map((w) => ({ date: day.date, projectId, taskId: weekTasks(project, lines.filter((l) => l.date === day.date)).auto, hours: Math.max(1, Math.round((w.seconds * 1000) / QUARTER)) / 4, description: project.name })))]
+}
+
+function Day({ waiting, onChoose, week, date, recorded, unassigned, recordedFor, here, lines, editable, wrong, onLines }: { waiting: Waiting[]; onChoose: (clientId: string, projectId: string) => void; week: MyWeek; date: string; recorded: number; unassigned: number; recordedFor: { projectId: string; seconds: number }[]; here: FirmDay | undefined; lines: WeekLine[]; editable: boolean; wrong: (l: WeekLine) => boolean; onLines: (lines: WeekLine[]) => void }) {
   const own = lines.filter((l) => l.date === date)
   const free = week.projects.filter((p) => p.dates.includes(date) && weekTasks(p, own).canAdd)
   const pick = (projectId: string) => ({ projectId, taskId: weekTasks(free.find((p) => p.id === projectId), own).auto })
   const day = plainDay(date)
-  const left = withoutProject(recorded, unassigned, hours(own.filter((l) => l.projectId)))
+  const asked = waiting.reduce((n, w) => n + w.seconds, 0)
+  const left = withoutProject(recorded, unassigned, hours(own.filter((l) => l.projectId)) + asked)
   const add = () => onLines([...lines, { date, projectId: '', hours: 0, description: '' }])
   // Entries are quarter hours, so a few minutes on one project can be in none of them.
   const missing = recordedFor.flatMap(({ projectId, seconds }) => {
@@ -236,7 +256,7 @@ function Day({ week, date, recorded, unassigned, recordedFor, here, lines, edita
       <div className="firm-day-head">
         <h2>{day}</h2>
         <span className="grow">{left > 0 && editable
-          ? `${recorded > left ? `${time(recorded)} recorded · ` : ''}${time(left)} without a project`
+          ? `${recorded > left + asked ? `${time(recorded)} recorded · ` : ''}${time(left)} without a project`
           : recorded > 0 && Math.abs(hours(own) - recorded) >= 450 && `${time(recorded)} recorded`}</span>
         {own.length > 0 && <b>{time(hours(own))}</b>}
         {editable && free.length > 0 && !own.some((l) => !l.projectId) && (
@@ -278,6 +298,13 @@ function Day({ week, date, recorded, unassigned, recordedFor, here, lines, edita
           </div>
         )
       })}
+      {waiting.map((w) => (
+        <div className="firm-line" key={w.id}>
+          <ProjectPicker projects={w.projects} project={undefined} prompt={`${w.name} · Choose a project`} label={`Project for ${w.name} on ${day}`} open={false} onPick={(projectId) => onChoose(w.id, projectId)} />
+          <span />
+          <span className="firm-hours">{time(w.seconds)}</span>
+        </div>
+      ))}
       {editable && missing.length > 0 && (
         <div className="firm-here">
           <Icon name="today" size={14} />
@@ -327,13 +354,13 @@ function Here({ here, beyond, projects, choosing, onAdd }: { here: FirmDay; beyo
 }
 
 /** The projects someone can still add that day, under their clients. */
-function ProjectPicker({ projects, project, label, open: first, onPick }: { projects: MyWeek['projects']; project: MyWeek['projects'][number] | undefined; label: string; open: boolean; onPick: (id: string) => void }) {
+function ProjectPicker({ projects, project, prompt = 'Choose a project', label, open: first, onPick }: { projects: MyWeek['projects']; project: MyWeek['projects'][number] | undefined; prompt?: string; label: string; open: boolean; onPick: (id: string) => void }) {
   const [open, setOpen] = useState(first)
   const clients = [...Map.groupBy(projects, (p) => p.clientName)]
   return (
     <div className="firm-picker">
       <button type="button" className="field" title={project && `${project.clientName} · ${project.name}`} aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="grow">{project ? `${project.clientName} · ${project.name}` : 'Choose a project'}</span>
+        <span className="grow">{project ? `${project.clientName} · ${project.name}` : prompt}</span>
         <Icon name="chevron-down" size={12} />
       </button>
       <Popover open={open} onClose={() => setOpen(false)} align="left" className="firm-menu">

@@ -53,9 +53,9 @@ export interface MyWeek {
   status: SheetStatus
   reviewNote: string | null
   changeRequest?: string
-  projects: { id: string; name: string; clientName: string; billable: boolean; dates: string[]; tasks?: { id: string; name: string; archived: boolean }[] }[]
+  projects: { id: string; name: string; clientId?: string; clientName: string; billable: boolean; dates: string[]; tasks?: { id: string; name: string; archived: boolean }[] }[]
   // `projects`, what was recorded for each, is missing from a server before 2.0.0-beta.4.
-  tracked: { date: string; seconds: number; unassignedSeconds: number; projects?: { projectId: string; seconds: number }[] }[]
+  tracked: { date: string; seconds: number; unassignedSeconds: number; projects?: { projectId: string; seconds: number }[]; clients?: { id: string; name: string; seconds: number }[] }[]
   lines: WeekLine[]
 }
 

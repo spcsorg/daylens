@@ -19,7 +19,7 @@ export type MyWeek = {
   id: string | null; version: number; status: TimesheetStatus; reviewNote: string | null; changeRequest?: string;
   projects: { id: string; name: string; code: string; clientId: string; clientName: string; billable: boolean; dates: string[]; tasks?: { id: string; name: string; archived: boolean }[] }[];
   /** `projects` is what was recorded for each, so a week can say what rounding left out of its entries. */
-  tracked: { date: string; seconds: number; unassignedSeconds: number; projects: { projectId: string; seconds: number }[] }[];
+  tracked: { date: string; seconds: number; unassignedSeconds: number; projects: { projectId: string; seconds: number }[]; clients?: { id: string; name: string; seconds: number }[] }[];
   lines: WeekLine[];
 };
 
@@ -59,7 +59,10 @@ async function read(tx: Tx, weekStart?: string): Promise<MyWeek> {
     sql`select * from app_my_task_seconds(${week.weekStart}::date)`,
   )).rows : [];
   const tracked: MyWeek["tracked"] = Array.from({ length: 7 }, (_, day) => ({ date: addDays(week.weekStart, day), seconds: 0, unassignedSeconds: 0, projects: [] }));
+  const clients = week.status === "draft" || week.status === "rejected"
+    ? (await tx.execute<{ day: string; client: string; name: string; seconds: number }>(sql`select * from app_my_client_seconds(${week.weekStart}::date) order by seconds desc`)).rows : [];
   for (const day of tracked) {
+    day.clients = clients.filter((c) => c.day === day.date).map((c) => ({ id: c.client, name: c.name, seconds: c.seconds }));
     const rows = activity.filter((a) => a.date === day.date);
     day.seconds = rows.reduce((n, a) => n + a.seconds, 0);
     // Projectless rollups include work matched to a client only.
