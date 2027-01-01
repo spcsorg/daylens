@@ -50,7 +50,7 @@ const QUESTIONS = [
       <dl>
         <div><dt>Your director, admins and the owner</dt><dd>Your client work, day by day: when it started and ended, the client, the project, the app, and the kind of work, like a document or a meeting.</dd></div>
         <div><dt>Your approver</dt><dd>Your week once you’ve sent it: your entries, your notes, and the time Daylens recorded for clients each day.</dd></div>
-        <div><dt>HR</dt><dd>Whether you’ve joined, whether you’ve sent your week, and its total hours.</dd></div>
+        <div><dt>HR</dt><dd>Your name and work email, whether you’ve joined, whether you’ve sent your week, and its total hours.</dd></div>
         <div><dt>Everyone else at your firm</dt><dd>Nothing.</dd></div>
         <div><dt>Daylens support</dt><dd>What the owner sees, when they open your firm’s dashboard to help. Your firm’s log shows each visit.</dd></div>
       </dl>
@@ -117,7 +117,7 @@ const QUESTIONS = [
     answer: <>
       <p>Nothing, unless you connect it. Then Claude can see what you can see on your firm’s dashboard: your weeks, with the clients, hours and notes. It can’t change, send or approve hours.</p>
       <p>The same goes for your director. If they connect Claude, it can see the hours they can see, and that includes yours.</p>
-      <p>If your firm has turned on <b>Chat</b> in Daylens, asking it a question is different. Claude gets what it needs from the record on your computer, and that can include window titles. Your firm doesn’t see them.</p>
+      <p>If your firm has turned on <b>Chat</b> in Daylens, asking it a question is different. Claude gets what it needs from the record on your computer, and that can include window titles. They stay off your firm’s dashboard.</p>
     </>,
   },
   {
