@@ -287,7 +287,7 @@ function OpenTray {
   Note "right-clicked '$($icon.Name)' beside the clock"
   Start-Sleep 2
 }
-function FindTray($bar) { foreach ($pane in @(& $bar)) { foreach ($c in @(Controls $pane)) { if ($c.Name -match '^Daylens' -and $c.Rect.Width -lt 60) { return [PSCustomObject]@{ Name = $c.Name; X = [int]($c.Rect.X + $c.Rect.Width / 2); Y = [int]($c.Rect.Y + $c.Rect.Height / 2) } } } } }
+function FindTray($bar) { foreach ($pane in @(& $bar)) { foreach ($c in @(Controls $pane)) { if ($c.Name -match '^Daylens' -and $c.Name -notmatch 'running window|pinned' -and $c.Rect.Width -lt 60) { return [PSCustomObject]@{ Name = $c.Name; X = [int]($c.Rect.X + $c.Rect.Width / 2); Y = [int]($c.Rect.Y + $c.Rect.Height / 2) } } } } }
 # Windows draws its warning in a window with no title, so its words say which one it is.
 function Warning {
   foreach ($p in @(Panes | Where-Object { $_.Process -eq 'smartscreen' -or $_.Class -in 'ApplicationFrameWindow', '#32770' })) {

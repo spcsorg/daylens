@@ -6,6 +6,7 @@ $exe = Join-Path $folder 'Daylens Enterprise.exe'
 $older = (Get-ChildItem 'earlier\Daylens-Enterprise-local-*-win-x64.exe').FullName
 $newer = (Get-ChildItem 'later\Daylens-Enterprise-local-*-win-x64.exe').FullName
 function Version { (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -like 'Daylens Enterprise*' } | Select-Object -First 1).DisplayVersion }
+function Fetches { @(Select-String -Path (Join-Path $env:RUNNER_TEMP 'bucket.log') -Pattern 'GET .*\.exe' -ErrorAction SilentlyContinue).Count }
 NoteWindowsVersion
 if (Test-Path $folder) { throw 'Expected a fresh Windows' }
 SettleDesktop
@@ -52,6 +53,8 @@ try {
 
   node v2/app/package/publishEnterprise.ts $newer | ForEach-Object { Note $_ }
   if ($LASTEXITCODE) { throw 'The newer version was not published to the practice firm' }
+  # Publishing reads the file back once itself, so only a later request is Daylens'.
+  $before = Fetches
   OpenFromStart
   $opened = [DateTime]::UtcNow
   Start-Sleep 4
@@ -59,7 +62,7 @@ try {
   $old = @(Get-Process 'Daylens Enterprise').Id
   # The person goes on working while it downloads. Notepad is in front when it finishes.
   Start-Process notepad.exe
-  $served = { Select-String -Path (Join-Path $env:RUNNER_TEMP 'bucket.log') -Pattern "GET .*\.exe" -Quiet -ErrorAction SilentlyContinue }
+  $served = { (Fetches) -gt $before }
   if (!(Until $served 90)) { throw 'Daylens did not ask for the newer version' }
   Note "Daylens fetched the newer version from the practice firm's bucket"
   $box = { DaylensPanes | Where-Object { $_.Class -eq '#32770' } | Select-Object -First 1 }
