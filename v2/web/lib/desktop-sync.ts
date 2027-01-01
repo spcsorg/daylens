@@ -59,9 +59,9 @@ export async function catalog(tx: Tx, { orgId, memberId }: Scope, timeZone: stri
   return { clients, projects, timeZone };
 }
 
-/** Two words or more, so no everyday word is one. */
+/** Two words or more, so no everyday word is one. "Booking.com" and "The Group" are one. */
 const phrase = (s: string) => {
-  const words = s.normalize("NFKC").match(/[\p{L}\p{N}]+/gu) ?? [];
+  const words = s.normalize("NFKC").split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w) && !/^(?:the|a|an|and|of)$/i.test(w));
   return words.length > 1 && words.join("").length > 5;
 };
 

@@ -129,7 +129,7 @@ it("gives the app no everyday word to match, and still takes a project an earlie
   const [own, one, two] = [await client("Payroll"), await client("Internal"), await client("Audit 2026")];
   for (const c of [own, one, two]) await onProject(who, c);
   await q("update clients set code = 'AND' where id = $1", [own.id]);
-  await q("update clients set name = 'Access', code = 'TAX', aliases = '{Group}' where id = $1", [one.id]);
+  await q("update clients set name = 'Access', code = 'TAX', aliases = '{Group,The Group,Booking.com,McDonald''s}' where id = $1", [one.id]);
   await q("update clients set name = 'Marlow & Sons Bakery', code = 'C200', aliases = '{Operations,Marlow Bakery}', email_domains = '{gmail.com,marlow.example}' where id = $1", [two.id]);
   await q("update projects set keywords = '{tax,audit}' where id = $1", [two.projectId]);
   await q("update orgs set setup = jsonb_set(setup, '{ownWork}', to_jsonb($2::text)) where id = $1", [orgId(), own.id]);
@@ -139,7 +139,7 @@ it("gives the app no everyday word to match, and still takes a project an earlie
       { hours: [{ start_ms: nine, end_ms: nine + HOUR, recorded_until_ms: null, facts: { apps: [] } }] } as never, config, [],
       [{ s: nine, e: nine + 30 * MIN, app_id: "app.chrome", app_name: "Google Chrome", title, site: null, url: null }])[0]!.clientId;
     for (const title of ["Pride and Prejudice trailer", "Internal Affairs trailer", "Payroll song lyrics", "My tax return", "Family group chat", "Access your account",
-      "Operations Room", "Mercedes C200 for sale", "Inbox - aline@gmail.com", "Audit 2026 questions", "Internal audit checklist", own.name + " handbook"]) {
+      "Operations Room", "The group stage draw", "Booking.com: Hotels in Zanzibar", "McDonald's near me", "Mercedes C200 for sale", "Inbox - aline@gmail.com", "Audit 2026 questions", "Internal audit checklist", own.name + " handbook"]) {
       expect([title, matched(title)]).toEqual([title, null]);
     }
     for (const title of ["Marlow & Sons Bakery and VAT", "Marlow Bakery internal audit", "Inbox - ines@marlow.example"]) expect([title, matched(title)]).toEqual([title, two.id]);
