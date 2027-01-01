@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { webIdentity } from "@/lib/auth";
 import { appDb } from "@/lib/db/client";
 import { members, orgs } from "@/lib/db/schema";
-import { requireSession } from "@/lib/session";
+import { loadTeamSetup, requireSession } from "@/lib/session";
 import { webSignIn } from "@/lib/web-config";
 import { SignInShell } from "../sign-in/SignInStage";
 import { WorkEmail } from "../sign-in/WorkEmail";
@@ -16,7 +16,7 @@ import "./start.css";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Get Daylens" };
 
-/** The address the firm sends its people: sign in, download Daylens, open it. */
+/** The address the firm sends its people: sign in, download Daylens, open it. A director checks their own team first. */
 export default async function Start() {
   const web = webSignIn();
   if (web && !(await webIdentity(web))) return <WorkEmail next="/start" />;
@@ -25,6 +25,7 @@ export default async function Start() {
     .select({ name: members.name, email: members.email, orgId: members.orgId, firm: orgs.name })
     .from(members).innerJoin(orgs, eq(orgs.id, members.orgId)).where(eq(members.id, memberId));
   if (!me) redirect("/sign-in");
+  if ((await loadTeamSetup())?.left.length) redirect("/setup");
   const agent = (await headers()).get("user-agent") ?? "";
   const phone = /Mobi|Android|iPhone|iPad/.test(agent);
   const platform = phone ? null : /Windows NT/.test(agent) ? "win32" : /Macintosh/.test(agent) ? "darwin" : null;

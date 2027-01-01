@@ -1,14 +1,16 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useState, useTransition, type ReactNode } from "react";
+import { createContext, useContext, useState, useTransition, type ReactNode } from "react";
 import { Daylight } from "../../../app/renderer/src/screens/onboarding/Daylight";
 import { ToastView, useToast } from "../ui/controls";
 import { Icon } from "../ui/Icon";
-import { finish } from "./actions";
-import { STEPS, SUN, stepHref, type Step } from "./steps";
+import { finish, finishTeam } from "./actions";
+import { FLOW, STEPS, SUN, stepHref, type Flow, type Step } from "./steps";
 
 export const saveFailed = () => ({ ok: false as const, message: "We couldn’t save that. Check your connection and try again." });
+
+const SetupFlow = createContext<Flow>("firm");
 
 const useStep = () => {
   const name = usePathname().split("/")[2];
@@ -16,7 +18,7 @@ const useStep = () => {
 };
 
 /** The painting beside every step, and the way out. */
-export function SetupFrame({ children }: { children: ReactNode }) {
+export function SetupFrame({ flow = "firm", children }: { flow?: Flow; children: ReactNode }) {
   const named = useStep();
   const ready = usePathname() === "/setup/ready";
   const step: Step | "ready" = ready ? "ready" : named ?? STEPS[0];
@@ -26,14 +28,14 @@ export function SetupFrame({ children }: { children: ReactNode }) {
   return (
     <main className="welcome setup painted" data-step={step}>
       <Daylight initial={SUN[step]} />
-      {children}
+      <SetupFlow value={flow}>{children}</SetupFlow>
       <button
         type="button"
         className="btn small setup-later"
         aria-busy={busy}
         disabled={busy}
         onClick={() => start(async () => {
-          const r = await finish("welcome").catch(saveFailed);
+          const r = flow === "team" ? { ok: true as const } : await finish("welcome").catch(saveFailed);
           if (r.ok) router.push("/overview");
           else notify({ text: r.message, error: true });
         })}
@@ -47,10 +49,11 @@ export function SetupFrame({ children }: { children: ReactNode }) {
 
 /** Where the owner is in the steps. */
 function Progress({ step }: { step: Step }) {
+  const steps: readonly Step[] = FLOW[useContext(SetupFlow)].steps;
   return (
     <footer className="setup-foot">
-      <div className="wl-steps" role="img" aria-label={`Step ${STEPS.indexOf(step) + 1} of ${STEPS.length}`}>
-        {STEPS.map((x) => <span key={x} className={x === step ? "on" : undefined} />)}
+      <div className="wl-steps" role="img" aria-label={`Step ${steps.indexOf(step) + 1} of ${steps.length}`}>
+        {steps.map((x) => <span key={x} className={x === step ? "on" : undefined} />)}
       </div>
     </footer>
   );
@@ -83,7 +86,9 @@ export function SetupStep({ title, line, tools, bar, go, skip, onBack, children 
   const router = useRouter();
   const [busy, start] = useTransition();
   const [toast, notify] = useToast();
-  const back = stepHref(step, -1);
+  const flow = useContext(SetupFlow);
+  const { steps, end } = FLOW[flow];
+  const back = stepHref(step, -1, steps);
   const [added, setAdded] = useState(false);
   const leave = (save?: Go["save"]) => start(async () => {
     // Adding the list and finishing the step are separate requests. Retry only the one that failed.
@@ -93,8 +98,8 @@ export function SetupStep({ title, line, tools, bar, go, skip, onBack, children 
       if (!saved) return;
       setAdded(true);
     }
-    const r = await finish(step!).catch(saveFailed);
-    if (r.ok) router.push(stepHref(step, 1) ?? "/overview");
+    const r = await (flow === "team" ? finishTeam : finish)(step!).catch(saveFailed);
+    if (r.ok) router.push(stepHref(step, 1, steps) ?? end);
     else notify({ text: r.message, error: true });
   });
   return (

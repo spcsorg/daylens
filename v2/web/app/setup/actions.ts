@@ -1,10 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { addClients, addPerson, addProject, finishStep, saveFirm, setClientBillable, setFirstDay, setPersonRole, setPersonTeam, setWhoSees, ValidationError } from "@/lib/data";
+import { addClients, addPerson, addProject, addToTeam, findClients, finishStep, finishTeamStep, saveFirm, setClientBillable, setFirstDay, setPersonRole, setPersonTeam, setWhoSees, takeBack, ValidationError } from "@/lib/data";
 import { AccessError, type Session } from "@/lib/data/access";
 import { editDirectory } from "@/lib/data/directory";
-import { SETUP_STEPS, type AccessLevel } from "@/lib/domain/model";
+import type { Found, Search } from "@/lib/data/team-setup";
+import { SETUP_STEPS, TEAM_STEPS, type AccessLevel } from "@/lib/domain/model";
 import { ROLES } from "@/lib/domain/roles";
 import { serverFailure } from "@/lib/serverFailures";
 import { requireSession } from "@/lib/session";
@@ -40,6 +41,39 @@ export async function finish(step: string) {
     if (!known) throw new ValidationError({ form: "That isn’t a step of setup." });
     await finishStep(s, known);
   });
+}
+
+/** The same, for a director's own team. */
+export async function finishTeam(step: string) {
+  return run(async (s) => {
+    const known = TEAM_STEPS.find((x) => x === step);
+    if (!known) throw new ValidationError({ form: "That isn’t a step of setup." });
+    await finishTeamStep(s, known);
+  });
+}
+
+/** What a director finds as they type, or null when it couldn't be looked up. */
+export async function searchClients(q: string): Promise<Search | null> {
+  const session = await requireSession();
+  return findClients(session, str(q)).catch(() => {
+    serverFailure("SetupWrite");
+    return null;
+  });
+}
+
+/** Adds the client they picked, or a new one. `near` is one it may already be, which they answer first. */
+export async function addTeamClient(what: { key: string } | { name: string; sure?: boolean }): Promise<Result & { near?: Found }> {
+  let near: Found | undefined;
+  const r = await run(async (s) => {
+    const added = await addToTeam(s, "key" in what ? { key: str(what.key) } : { name: str(what.name), sure: what.sure === true });
+    if ("id" in added) return added.id;
+    near = added.near;
+  });
+  return { ...r, near };
+}
+
+export async function removeTeamClient(id: string) {
+  return run((s) => takeBack(s, str(id)));
 }
 
 type YourFirm = { name?: string; shortName?: string; teams: { renamed: Record<string, string>; removed: string[]; added: string[] } };

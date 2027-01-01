@@ -17,7 +17,7 @@ import { requireOwner, setAccess, updateMember } from "./settings";
 export const DEFAULT_PROJECT = "Client work";
 
 /** The firm's own work, such as training and admin: a client that isn't billable and is under no team. */
-const isOwnWork = (t: Tables, c: Client) => !c.billable && !t.clientTeams.some((x) => x.clientId === c.id);
+export const isOwnWork = (t: Tables, c: Client) => !c.billable && !t.clientTeams.some((x) => x.clientId === c.id);
 
 /** Who is in a team or sees it, and the clients under it or that only it is on: what would lose something if it were removed. Needs loadAssignments. */
 function teamUse(t: Tables, id: string) {
@@ -128,7 +128,7 @@ export function getSetup(session: Session, db: Db = appDb()) {
 }
 
 /** A code from these words that nothing in taken uses yet, and adds it there. */
-function freeCode(words: string, taken: Set<string>) {
+export function freeCode(words: string, taken: Set<string>) {
   const base = words.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 28).replace(/-+$/, "") || "X";
   let code = base;
   for (let n = 2; taken.has(code); n++) code = `${base}-${n}`;
@@ -136,7 +136,7 @@ function freeCode(words: string, taken: Set<string>) {
   return code;
 }
 
-const codes = (rows: { code: string }[]) => new Set(rows.map((x) => x.code.toUpperCase()));
+export const codes = (rows: { code: string }[]) => new Set(rows.map((x) => x.code.toUpperCase()));
 
 export async function addProject(session: Session, clientId: string, name: string, db: Db = appDb()) {
   const { code, billable } = await asAdmin(db, session.memberId, async (tx) => {

@@ -40,7 +40,7 @@ export function NotStarted({ left, link }: { left: Group[]; link: string }) {
   );
 }
 
-/** For an owner whose staff started before setup was finished: the way back to it, above the usual page. */
+/** The way back to setup, above the usual page: for an owner whose staff started before it was finished, and a director with their own team to check. */
 export function SetupLeft({ steps }: { steps: Started["steps"] }) {
   if (!steps.length) return null;
   return <div className="setup-left-over"><span>{COUNT[steps.length]} left to set up.</span><Link className="btn small secondary" href="/setup">Carry on</Link></div>;

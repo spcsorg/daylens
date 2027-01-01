@@ -14,6 +14,9 @@ export const owesTimesheet = (status: TimesheetStatus | "missing", started: bool
 /** What an owner goes through when setting their firm up. "welcome" is done once they've opened setup, whether or not they carried on. */
 export const SETUP_STEPS = ["welcome", "firm", "clients", "people", "access", "share"] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
+/** What a director goes through for their own team, once the firm is set up. */
+export const TEAM_STEPS = ["clients", "people"] as const satisfies readonly SetupStep[];
+export type TeamStep = (typeof TEAM_STEPS)[number];
 
 /** The AI a firm's people ask in Chat, each signed in to their own account on their own computer. */
 export type FirmAi = "claude" | "codex";
@@ -65,7 +68,7 @@ export type ClientTeam = { orgId: string; clientId: string; teamId: string };
 export type ClientAssignment = { orgId: string; memberId: string; clientId: string };
 export type Device = { id: string; orgId: string; memberId: string; platform: "windows" | "macos" | "linux"; appVersion: string; lastSeenAt: number };
 /** An archived client or project leaves the pickers but keeps its history; neither is ever deleted. */
-export type Client = { id: string; orgId: string; name: string; code: string; aliases: string[]; domains: string[]; emailDomains: string[]; billable: boolean; private?: boolean; archivedAt?: number };
+export type Client = { id: string; orgId: string; name: string; code: string; aliases: string[]; domains: string[]; emailDomains: string[]; billable: boolean; private?: boolean; odooPartnerId?: number | null; archivedAt?: number };
 export type Project = { id: string; orgId: string; clientId: string; name: string; code: string; keywords: string[]; billable: boolean; odooId?: number; odooName?: string; archivedAt?: number };
 export type Assignment = { id: string; orgId: string; projectId: string; memberId?: string; teamId?: string; startsAt?: string; endsAt?: string };
 

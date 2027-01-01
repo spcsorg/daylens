@@ -28,6 +28,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       <Header title={me.member.scope ? "Team" : "Firm"} sub="" />
       <div className="scroll overview">
         <AutoRefresh seconds={30} />
+        <SetupLeft steps={start.own} />
         <FirstDays start={start} link={startLink()} firm={!me.member.scope} />
       </div>
     </>
@@ -58,7 +59,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       </Header>
       <div className="scroll overview">
         <AutoRefresh seconds={30} />
-        <SetupLeft steps={start.steps} />
+        <SetupLeft steps={[...start.steps, ...start.own]} />
         {(o.totalSeconds > 0 || waiting !== 0) && (
           <div className="lead">
             {o.totalSeconds > 0 && <p>{leadSentence(o, p.current)}</p>}

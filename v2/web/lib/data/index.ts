@@ -14,6 +14,7 @@ export { recordLeave, removeLeave, updateLeave } from "./leave";
 export { getFirmAi, setAccess, setFirmAi, setMemberActive, updateMember, updatePolicy } from "./settings";
 export { getStarted } from "./started";
 export { addClients, addPerson, addProject, finishStep, getSetup, saveFirm, setClientBillable, setFirstDay, setPersonRole, setPersonTeam, setWhoSees } from "./setup";
+export { addToTeam, findClients, finishTeamStep, getTeamSetup, takeBack } from "./team-setup";
 export { getTotals } from "./totals-only";
 export { getMyTeam, pickPerson, startTeam } from "./my-team";
 export { getLeaveSync, setLeaveSync, syncLeaveNow } from "./odoo-leave";
