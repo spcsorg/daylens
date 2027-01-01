@@ -303,6 +303,48 @@ function OpenSettings {
   }
   Start-Sleep 2
 }
+# What a field holds now, or null once the page has moved on and the field is gone.
+function FieldSays($field, $panes) {
+  foreach ($pane in @(& $panes)) {
+    try { $nodes = [System.Windows.Automation.AutomationElement]::FromHandle($pane.Handle).FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)) } catch { continue }
+    foreach ($node in $nodes) {
+      try { if ($node.Current.Name -match $field) { return [string]$node.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } } catch { continue }
+    }
+  }
+  return $null
+}
+# Types into a field the person clicked, and looks that the words landed there and not in Start.
+function Fill($field, $text, $panes = { DaylensWindow }) {
+  for ($i = 0; $i -lt 5; $i++) {
+    [void](CloseStart)
+    if (!(Press $field (& $panes))) { Start-Sleep 2; continue }
+    if (StartIsOpen) { continue }
+    Keys '^a'
+    EnterText $text
+    Start-Sleep 1
+    $says = FieldSays $field $panes
+    if (!(StartIsOpen) -and ($null -eq $says -or $says.Contains($text))) { return }
+    Note "the words did not land; the field has $($says.Length) letters; in front: $(Front)"
+  }
+  NoteWindows
+  NoteWords
+  throw "Could not type into $field"
+}
+# Windows draws its warning in a window with no title, so its words say which one it is.
+function Warning {
+  foreach ($p in @(Panes | Where-Object { $_.Process -eq 'smartscreen' -or $_.Class -in 'ApplicationFrameWindow', '#32770' })) {
+    if ($p.Title -match 'Open File - Security Warning' -or (FindRead 'Windows protected your PC|Microsoft Defender SmartScreen|Unknown publisher' $p)) { return $p }
+  }
+}
+function OpenSettings {
+  [void](CloseStart)
+  if (!(Press '^Settings$' (DaylensPanes))) {
+    MustPress '^Aline Hill'
+    Shot 'profile-menu'
+    MustPress '^Settings'
+  }
+  Start-Sleep 2
+}
 # Types into a field the person clicked, and looks that the words landed there and not in Start.
 function Fill($field, $text, $shows, $panes = { DaylensWindow }) {
   for ($i = 0; $i -lt 5; $i++) {

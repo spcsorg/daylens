@@ -9,10 +9,10 @@ $chrome = { Panes '^chrome$' | Where-Object { $_.Width -gt 250 } }
 $edge = { Panes '^msedge$' | Where-Object { $_.Width -gt 500 -and $_.Title -notmatch 'InPrivate' } }
 $reviewer = { Panes '^msedge$' | Where-Object { $_.Width -gt 500 -and $_.Title -match 'InPrivate' } }
 function SignInOnSite($who, $panes) {
-  Fill '^Work email$' $who 'hillgate' $panes
+  Fill '^Work email$' $who $panes
   MustPress '^Continue$' 30 $panes
   if (!(Until { FindRead 'Check your email' (& $panes | Select-Object -First 1) } 60)) { LooksLike 'no-code-step' $panes; throw 'The site did not ask for the code' }
-  Fill '^6-digit code$' '424242' '.' $panes
+  Fill '^6-digit code$' '424242' $panes
   Start-Sleep 6
 }
 function Skip($panes) {
@@ -87,7 +87,7 @@ try {
   MustPress '^My timesheet'
   Start-Sleep 20
   LooksLike 'week-filled' { DaylensWindow }
-  Fill '^What you did, entry 1' 'Matched the invoices to the ledger.' 'Matched the invoices'
+  Fill '^What you did, entry 1' 'Matched the invoices to the ledger.'
   Look 'week-edited'
   MustPress '^Send for approval$'
   if (!(Until { FindRead 'Waiting for approval' (DaylensWindow) } 40)) { LooksLike 'not-sent' { DaylensWindow }; throw 'The week was not sent' }
@@ -108,7 +108,7 @@ try {
   MustPress '^Send back$' 30 $reviewer
   Start-Sleep 2
   LooksLike 'reviewer-reason' $reviewer
-  Fill 'change|Comment|Reason|note' 'Please say which invoices.' 'which invoices' $reviewer
+  Fill 'change|Comment|Reason|note' 'Please say which invoices.' $reviewer
   $buttons = @(Controls (& $reviewer | Select-Object -First 1) | Where-Object { $_.Name -eq 'Send back' -and $_.Type -eq 'Button' })
   if (!$buttons.Count) { throw 'No Send back in the box' }
   $r = $buttons[-1].Rect
@@ -120,7 +120,7 @@ try {
   SwitchTo { DaylensWindow }
   if (!(Until { FindRead 'which invoices' (DaylensWindow) } 90)) { LooksLike 'note-not-shown' { DaylensWindow }; throw 'The note did not reach Daylens' }
   LooksLike 'week-returned' { DaylensWindow }
-  Fill '^What you did, entry 1' 'Matched the March invoices to the ledger.' 'March invoices'
+  Fill '^What you did, entry 1' 'Matched the March invoices to the ledger.'
   MustPress '^Send again$'
   if (!(Until { FindRead 'Waiting for approval' (DaylensWindow) } 40)) { LooksLike 'not-sent-again' { DaylensWindow }; throw 'The week was not sent again' }
   Look 'week-sent-again'
