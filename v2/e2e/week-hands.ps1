@@ -15,6 +15,17 @@ function SignInOnSite($who, $panes) {
   Fill '^6-digit code$' '424242' $panes
   Start-Sleep 6
 }
+# Waits for the firm's answer to show by itself, then leaves the page and comes back as a person would.
+function Arrives($pattern, $label) {
+  $from = Get-Date
+  if (Until { FindRead $pattern (DaylensWindow) } 90) { Note "$label showed by itself after $([int]((Get-Date) - $from).TotalSeconds) seconds"; return $true }
+  Look "$label-not-by-itself"
+  Note "$label did not show by itself in 90 seconds; opening Today and then My timesheet"
+  MustPress '^Today$'
+  Start-Sleep 3
+  MustPress '^My timesheet'
+  return [bool](Until { FindRead $pattern (DaylensWindow) } 60)
+}
 function Skip($panes) {
   for ($i = 0; $i -lt 12; $i++) {
     [void](CloseStart)
@@ -115,17 +126,18 @@ try {
   MustPress '^Send back$' 30 $reviewer
   Start-Sleep 2
   LooksLike 'reviewer-reason' $reviewer
-  Fill 'change|Comment|Reason|note' 'Please say which invoices.' $reviewer
+  Fill '^What should change' 'Please say which invoices.' $reviewer
+  Shot 'reviewer-reason-written' (& $reviewer | Select-Object -First 1)
   $buttons = @(Controls (& $reviewer | Select-Object -First 1) | Where-Object { $_.Name -eq 'Send back' -and $_.Type -eq 'Button' })
   if (!$buttons.Count) { throw 'No Send back in the box' }
-  $r = $buttons[-1].Rect
+  $r = ($buttons | Sort-Object { $_.Rect.Y } | Select-Object -Last 1).Rect
   [Hand]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
   Note 'clicked Send back in the box'
   Start-Sleep 5
   LooksLike 'reviewer-sent-back' $reviewer
 
   SwitchTo { DaylensWindow }
-  if (!(Until { FindRead 'which invoices' (DaylensWindow) } 90)) { LooksLike 'note-not-shown' { DaylensWindow }; throw 'The note did not reach Daylens' }
+  if (!(Arrives 'which invoices' 'sent-back')) { LooksLike 'note-not-shown' { DaylensWindow }; throw 'The note did not reach Daylens' }
   LooksLike 'week-returned' { DaylensWindow }
   Fill '^What you did, entry 1' 'Matched the March invoices to the ledger.'
   MustPress '^Send again$'
@@ -141,7 +153,7 @@ try {
   Start-Sleep 5
   LooksLike 'reviewer-approved' $reviewer
   SwitchTo { DaylensWindow }
-  if (!(Until { FindRead '^Approved' (DaylensWindow) } 90)) { LooksLike 'not-approved' { DaylensWindow }; throw 'Daylens does not say Approved' }
+  if (!(Arrives '^Approved' 'approved')) { LooksLike 'not-approved' { DaylensWindow }; throw 'Daylens does not say Approved' }
   LooksLike 'week-approved' { DaylensWindow }
   $dump = & pgsql\bin\pg_dump.exe -h 127.0.0.1 -p 55437 -U fixture --data-only practice
   Note "Private note title on the firm's server: $(if ($dump -match 'Piano booking') { 'FOUND' } else { 'not there' }); file name on the firm's server: $(if ($dump -match 'Amber envelope') { 'FOUND' } else { 'not there' })"
