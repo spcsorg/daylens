@@ -1,7 +1,7 @@
 // The person's own week: what Daylens recorded as entries they can change, then send for approval.
 import { useEffect, useState } from 'react'
 import { beyondRecorded, choose, clientFirst, weekTasks, withoutProject } from '../../../../shared/weekTasks.ts'
-import type { FirmDay, MyWeek, WeekLine } from '../../../../shared/firm.ts'
+import type { FirmDay, KeptWeek, MyWeek, WeekLine } from '../../../../shared/firm.ts'
 import { act, useQuery, useShell } from '../../lib/api.ts'
 import { change, useFirm } from '../../lib/firm.ts'
 import { addDays, firmWeek, plainDay, rangeTitle } from '../../lib/format.ts'
@@ -50,7 +50,7 @@ function OfflineWeek({ weekStart, retry }: { weekStart: string; retry: () => voi
     void act({ a: 'firm_draft', weekStart }).catch(() => null).then((reply) => {
       if (!active) return
       if (!reply?.ok) setMessage('Couldn’t load your timesheet or check for a draft on this computer.')
-      else if (reply.result) setMessage('Your draft is on this computer. Reconnect to check this week with your firm.')
+      else if ((reply.result as KeptWeek | null)?.lines) setMessage('Your draft is on this computer. Reconnect to check this week with your firm.')
     })
     return () => { active = false }
   }, [weekStart])
@@ -351,7 +351,7 @@ function ProjectPicker({ projects, project, client, label, open: first, onPick }
   const [open, setOpen] = useState(first)
   const [search, setSearch] = useState('')
   const typed = search.toLowerCase().split(/\s+/).filter(Boolean)
-  const clients = [...Map.groupBy(projects.filter((p) => typed.every((word) => `${p.clientName} ${p.name}`.toLowerCase().includes(word))), (p) => p.clientName)]
+  const clients = [...Map.groupBy(projects.filter((p) => typed.every((word) => `${p.clientName} ${p.name} ${p.otherName ?? ''}`.toLowerCase().includes(word))), (p) => p.clientName)]
   const toggle = (now: boolean) => {
     setSearch('')
     setOpen(now)

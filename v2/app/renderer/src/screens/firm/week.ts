@@ -1,6 +1,6 @@
 // Changes to the person's own weeks, encrypted in the member’s own folder until saved or discarded.
 import { useEffect, useSyncExternalStore } from 'react'
-import type { MyWeek, WeekDraft as Draft, WeekLine } from '../../../../shared/firm.ts'
+import type { KeptWeek, MyWeek, WeekDraft as Draft, WeekLine } from '../../../../shared/firm.ts'
 import { act } from '../../lib/api.ts'
 import { allSeen, bringIn, leftOut, quarters as share, sawEdit, sawLine, sawProjects, weekTasks, type Seen } from '../../../../shared/weekTasks.ts'
 import { change, confirmed, latestWeek } from '../../lib/firm.ts'
@@ -15,7 +15,7 @@ async function persist(weekStart: string) {
   if (!opened.has(weekStart) || unreadable.has(weekStart)) return
   const revision = ++serial
   writing.set(weekStart, revision)
-  const reply = await act({ a: 'firm_draft', weekStart, draft: drafts.has(weekStart) ? { ...drafts.get(weekStart)!, seen: seen.get(weekStart) } : null }).catch(() => null)
+  const reply = await act({ a: 'firm_draft', weekStart, draft: drafts.has(weekStart) || seen.has(weekStart) ? { ...drafts.get(weekStart), seen: seen.get(weekStart) } : null }).catch(() => null)
   if (writing.get(weekStart) !== revision) return
   writing.delete(weekStart)
   if (reply?.ok) trouble.delete(weekStart)
@@ -53,8 +53,8 @@ export function useDraft(week: MyWeek) {
         unreadable.add(weekStart)
       }
       else if (reply.result && !drafts.has(weekStart)) {
-        const { seen: before, ...draft } = reply.result as Draft
-        drafts.set(weekStart, draft)
+        const { seen: before, version, lines } = reply.result as KeptWeek
+        if (version !== undefined && lines) drafts.set(weekStart, { version, lines })
         if (before) seen.set(weekStart, before)
       }
       opened.add(weekStart)
@@ -64,7 +64,11 @@ export function useDraft(week: MyWeek) {
   }, [weekStart])
   const { draft, busy } = stateOf(weekStart)
   useEffect(() => {
-    if (!busy && draft && drafts.get(weekStart) === draft && confirmed(week, draft)) edit(week, null)
+    if (!busy && draft && drafts.get(weekStart) === draft && confirmed(week, draft)) {
+      drafts.delete(weekStart)
+      void persist(weekStart)
+      say()
+    }
   }, [draft, busy, week, weekStart])
   return { draft, busy, writing: writing.has(weekStart), ready: opened.has(weekStart), storageError: trouble.has(weekStart) }
 }
@@ -97,7 +101,9 @@ export function remove(week: MyWeek, lines: WeekLine[], line: WeekLine): void {
   seen.set(week.weekStart, off)
   edit(week, next.length || week.lines.length ? next : null)
   // Taking off the only entry leaves no draft, but what they took off still stays off.
-  if (!drafts.has(week.weekStart)) seen.set(week.weekStart, off)
+  if (drafts.has(week.weekStart)) return
+  seen.set(week.weekStart, off)
+  void persist(week.weekStart)
 }
 
 /** Puts recorded work the sheet doesn't hold onto it, once, and returns those entries: a week never goes without it unseen. */

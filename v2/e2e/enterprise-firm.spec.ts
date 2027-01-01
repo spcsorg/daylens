@@ -341,6 +341,39 @@ test('a week never goes without recorded work they haven’t seen', async () => 
   }
 })
 
+test('work after a saved week is still asked about when Daylens has been closed in between', async () => {
+  const first = await launch({}, returning({ sawFirm: true }))
+  let again: Daylens | undefined
+  try {
+    const week = structuredClone(answers['my-week'] as MyWeek)
+    const day = week.tracked[0]!.date
+    const recorded = (hours: number) => week.tracked.map(({ date }) => ({ date, seconds: date === day ? hours * 3600 : 0, unassignedSeconds: 0, projects: date === day ? [{ projectId: 'harbor-books', seconds: hours * 3600 }] : [] }))
+    week.lines = [{ date: day, projectId: 'harbor-books', hours: 1, description: 'Monthly books' }]
+    week.tracked = recorded(1)
+    const enter = async (d: Daylens) => {
+      const service = await fakeServices(d, false, { ...member, role: 'employee' })
+      await service.evaluate((s, firm) => void (s.firm = firm), { firm: firmOf('employee'), answers: { 'my-week': week } })
+      await signIn(d)
+      await place(d, 'My timesheet').click()
+      return main(d).getByRole('region', { name: 'Monday 3 March' })
+    }
+    const before = await enter(first)
+    await before.getByRole('textbox').fill('February close')
+    await main(first).getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(main(first).getByText('Not saved yet')).toHaveCount(0)
+    Object.assign(week, { version: 1, tracked: recorded(4), lines: [{ ...week.lines[0]!, description: 'February close' }] })
+    await first.app.close()
+    again = await open(first.world)
+    const monday = await enter(again)
+    await main(again).getByRole('button', { name: 'Send for approval' }).click()
+    await expect(again.window.getByText('There’s more work for this week. Check it, then send.')).toBeVisible()
+    await expect(monday.getByRole('spinbutton')).toHaveValue('4')
+    await expect(monday.getByRole('textbox')).toHaveValue('February close')
+  } finally {
+    await close(again ?? first)
+  }
+})
+
 test('a long list of projects is found by client or project, with its whole names', async () => {
   const d = await launch({}, returning({ sawFirm: true }))
   try {
@@ -349,7 +382,8 @@ test('a long list of projects is found by client or project, with its whole name
     const dates = week.projects[0]!.dates
     const long = (n: number) => `Value Added Tax compliance, Withholding tax compliance + ${n} more · S0033${n}`
     week.projects = [
-      ...Array.from({ length: 65 }, (_, i) => ({ id: 'c' + i, name: `Statutory audit, Company secretarial + 2 more · S001${i + 10}`, clientId: 'client' + i, clientName: `Example Trading ${i + 1}`, billable: true, dates })),
+      ...Array.from({ length: 65 }, (_, i) => ({ id: 'c' + i, name: `Statutory audit, Company secretarial + 2 more · S009${i + 10}`, clientId: 'client' + i, clientName: `Example Trading ${i + 1}`, billable: true, dates })),
+      { id: 'renamed', name: 'Accounting and Bookkeeping · S00119', otherName: 'S00119 - BSS Projects', clientId: 'old', clientName: 'Fernhill Dairy', billable: true, dates },
       ...[2, 3, 4].map((n) => ({ id: 'same' + n, name: long(n), clientId: 'same', clientName: 'Meadow Ridge Holdings', billable: true, dates })),
     ]
     week.lines = [{ date: dates[0]!, projectId: 'same3', hours: 2, description: 'Returns' }]
@@ -364,13 +398,17 @@ test('a long list of projects is found by client or project, with its whole name
     expect(await box.locator('.grow').evaluate(whole)).toBe(true)
     await box.click()
     const menu = d.window.getByRole('menu', { name: 'Projects' })
-    await expect(menu.getByRole('menuitem')).toHaveCount(67)
+    await expect(menu.getByRole('menuitem')).toHaveCount(68)
     await d.window.keyboard.type('mead 334')
     await expect(menu.getByRole('menuitem')).toHaveText([long(4)])
     expect(await menu.getByRole('menuitem').evaluate(whole)).toBe(true)
     await d.window.getByRole('searchbox').fill('withholding')
     await expect(menu.getByRole('menuitem')).toHaveCount(2)
     await attach(d, 'long-project-names')
+    for (const old of ['S00119', 'bss projects']) {
+      await d.window.getByRole('searchbox').fill(old)
+      await expect(menu.getByRole('menuitem')).toHaveText(['Accounting and Bookkeeping · S00119'])
+    }
     await d.window.getByRole('searchbox').fill('nobody')
     await expect(menu.getByText('No projects match your search.')).toBeVisible()
     await d.window.getByRole('searchbox').fill('334')
