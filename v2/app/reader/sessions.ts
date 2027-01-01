@@ -217,13 +217,14 @@ export function label(x: { title: string | null; site: string | null; app_name: 
 
 const unknownPage = (x: Pick<Span, 'app_id' | 'app_name' | 'site' | 'title'>) => x.site === null && isBrowser(x) && (!x.title || x.title === x.app_name)
 
-// What a title says only for now: unread and timer counts, a mark for unsaved changes, and whether the file is saved.
-const FOR_NOW = [/\s*[([]\d[\d,.:]*\+?[)\]](?!\.\w)/g, /\b\d[\d,]*\+? (new|unread)( (messages?|emails?|notifications?))?\b/gi, /\s+[-–—]\s+(auto)?(sav(ed|ing)|edited|unsaved|read-only|protected view|compatibility mode)\b[^-–—]*/gi, /^[^\p{L}\p{N}]+/u]
+// What a title says only for now: how much is unread, a mark for unsaved changes, and whether the file is saved.
+const UNREAD = /\s*[([]\d[\d,]*\+?[)\]]/g
+const FOR_NOW = [/(?<=\b(inbox|unread|messages|chats?|notifications|activity))\s*[([]\d[\d,]*\+?[)\]]/gi, /\b\d[\d,]*\+? (new|unread)( (messages?|emails?|notifications?))?\b/gi, /\s+[-–—]\s+(auto)?(sav(ed|ing)|edited|unsaved|read-only|protected view|compatibility mode)\b[^-–—]*/gi, /^[^\p{L}\p{N}]+/u]
 
 /** What a window or page is known by all day, so that one kept private stays so while its title counts messages or is saved. */
 export function itemKey(x: Pick<Span, 'app_id' | 'app_name' | 'site' | 'title' | 'url'>): string {
   const name = unknownPage(x) ? OTHER_PAGES : label(x)
-  return `${siteKey(x) ?? x.app_id}\u0000${FOR_NOW.reduce((t, words) => t.replace(words, ''), name).replace(/\s+/g, ' ').trim() || name}`
+  return `${siteKey(x) ?? x.app_id}\u0000${[...(kindOfWork(x) === 'messages' ? [UNREAD] : []), ...FOR_NOW].reduce((t, words) => t.replace(words, ''), name).replace(/\s+/g, ' ').trim() || name}`
 }
 
 // A page every site has, whose title says nothing without the site's name.
@@ -565,7 +566,7 @@ function detail(r: Reader, startMs: number, endMs: number): SessionDetail {
     by.delete(OTHER_PAGES)
     const shown = bySite(by.values())
     const rest = [...shown.splice(DETAIL_ITEMS).filter((x) => x.site !== null && x.ms > 0), ...(other ? [other] : [])]
-    return rest.length ? [...shown, { ...rest[0]!, label: OTHER_PAGES, where: null, pages: [], keys: rest.flatMap((x) => x.keys), ms: rest.reduce((n, x) => n + x.ms, 0) }] : shown
+    return rest.length ? [...shown, { ...rest[0]!, label: OTHER_PAGES, where: null, pages: [], keys: rest.flatMap((x) => x.keys.filter((key) => !key.endsWith('\u0000'))), ms: rest.reduce((n, x) => n + x.ms, 0) }] : shown
   }
   const paint = painter(projects)
   const named = (ids: string[]): ProjectName[] => ids.map((id) => ({ name: projectTitle(id), folders: projects.folders(id) }))

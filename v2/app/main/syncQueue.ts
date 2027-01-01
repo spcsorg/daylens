@@ -12,7 +12,6 @@ type Identity = Pick<DayBlock, 'id' | 'startMs' | 'endMs' | 'kind' | 'clientId' 
 /** A day as it is now: every stretch still here and not kept private, matched or not, and those matched only by words that stay here. */
 export type DayNow = { here: readonly Interval[]; hushed: readonly Interval[] }
 
-const EXCEPT = 'except\u0000'
 const wholeSite = (key: string) => key.slice(0, key.indexOf('\u0000') + 1)
 
 /** The spans outside the stretches the person kept private. */
@@ -121,9 +120,10 @@ export class SyncQueue {
       const add = this.db.prepare<Kept>('INSERT INTO kept (startMs, endMs, until) VALUES (@startMs, @endMs, @until) ON CONFLICT (startMs) DO UPDATE SET endMs = max(endMs, excluded.endMs), until = max(until, excluded.until)')
       if (on) add.run({ startMs: Math.min(startMs, ...overlaps.map((x) => x.startMs)), endMs: Math.max(endMs, ...overlaps.map((x) => x.endMs)), until: Math.max(endMs, ...overlaps.map((x) => x.until)) })
       else for (const x of overlaps) {
-        if (x.startMs < startMs) add.run({ startMs: x.startMs, endMs: Math.min(x.endMs, startMs), until: startMs })
-        if (x.endMs > endMs) add.run({ ...x, startMs: endMs })
-        else if (rest) add.run({ startMs: endMs, endMs, until: Math.max(x.until, endMs) })
+        // What comes before one thing in a session no longer goes on with it: 0 says so.
+        if (x.startMs < startMs) add.run({ startMs: x.startMs, endMs: rest ? 0 : Math.min(x.endMs, startMs), until: startMs })
+        if (x.endMs > endMs || (!x.endMs && x.until > endMs)) add.run({ ...x, startMs: endMs })
+        else if (rest && x.endMs) add.run({ startMs: endMs, endMs, until: Math.max(x.until, endMs) })
       }
     })()
   }
@@ -131,13 +131,16 @@ export class SyncQueue {
   // A title is never written down here, not even one kept private.
   private named = (key: string) => createHash('sha256').update(this.deviceId).update('\0').update(key).digest()
 
+  /** A page given back out of a site kept whole, found by its site. */
+  private exception = (key: string) => Buffer.concat([this.named(wholeSite(key)), this.named(key)])
+
   /** Whether the person kept a thing private that day, for as often as it comes back. Null when they kept none. */
   keptItems(day: string): ((key: string) => boolean) | null {
     const rows = this.db.prepare<[string], Buffer>('SELECT item FROM kept_items WHERE day = ?').pluck().all(day) as Buffer[]
     if (!rows.length) return null
     const items = new Set(rows.map((x) => x.toString('hex')))
     const has = (key: string) => items.has(this.named(key).toString('hex'))
-    return (key) => (has(key) || has(wholeSite(key))) && !has(`${EXCEPT}${key}`)
+    return (key) => (has(key) || has(wholeSite(key))) && !items.has(this.exception(key).toString('hex'))
   }
 
   /** A key with no page after its site is the whole site, and a page given back out of one is remembered as an exception. */
@@ -145,9 +148,13 @@ export class SyncQueue {
     const add = this.db.prepare('INSERT OR IGNORE INTO kept_items (day, item) VALUES (?, ?)')
     const drop = this.db.prepare('DELETE FROM kept_items WHERE day = ? AND item = ?')
     const has = this.db.prepare('SELECT 1 FROM kept_items WHERE day = ? AND item = ?')
+    const clear = this.db.prepare('DELETE FROM kept_items WHERE day = ? AND length(item) = 64 AND substr(item, 1, 32) = ?')
     this.db.transaction(() => {
       for (const key of keys) (on ? add : drop).run(day, this.named(key))
-      for (const key of keys) (!on && has.get(day, this.named(wholeSite(key))) ? add : drop).run(day, this.named(`${EXCEPT}${key}`))
+      for (const key of keys) {
+        if (key === wholeSite(key)) clear.run(day, this.named(key))
+        else (!on && has.get(day, this.named(wholeSite(key))) ? add : drop).run(day, this.exception(key))
+      }
     })()
   }
 

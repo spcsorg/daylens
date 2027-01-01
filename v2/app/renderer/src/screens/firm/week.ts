@@ -74,19 +74,35 @@ export function edit(week: Pick<MyWeek, 'weekStart' | 'version'>, lines: WeekLin
 
 const recorded = (week: MyWeek, date: string) => week.tracked.find((d) => d.date === date)?.projects ?? []
 
+/** A day's recorded work in quarter hours, shared out as the firm does: rounded once, the last quarters to the largest remainders. */
+function quarters(week: MyWeek, date: string): Map<string, number> {
+  const work = recorded(week, date).map((p) => ({ projectId: p.projectId, ms: Math.round(p.seconds * 1000) }))
+  const all = work.reduce((n, p) => n + p.ms, 0)
+  const unit = Math.max(900_000, all / 96)
+  const shares = work.map((p) => ({ ...p, whole: Math.floor(p.ms / unit) }))
+  let left = Math.min(96, Math.round(all / 900_000)) - shares.reduce((n, p) => n + p.whole, 0)
+  shares.sort((a, b) => b.ms - b.whole * unit - (a.ms - a.whole * unit) || a.projectId.localeCompare(b.projectId))
+  return new Map(shares.map((p) => [p.projectId, p.whole + (left-- > 0 ? 1 : 0)] as const).filter(([, n]) => n > 0))
+}
+
 /** A day's recorded work as the entries it makes. */
-const entries = (week: MyWeek, date: string) => recorded(week, date).flatMap(({ projectId, seconds }): WeekLine[] => {
+const entries = (week: MyWeek, date: string) => [...quarters(week, date)].flatMap(([projectId, n]): WeekLine[] => {
   const project = week.projects.find((p) => p.id === projectId && p.dates.includes(date))
-  const hours = Math.min(96, Math.round(seconds / 900)) / 4
-  return project && hours ? [{ date, projectId, taskId: weekTasks(project, []).auto, hours, description: project.name }] : []
+  return project ? [{ date, projectId, taskId: weekTasks(project, []).auto, hours: n / 4, description: project.name }] : []
 })
+
+// What the firm writes on an entry when the work has no better name.
+const GENERAL = ['Meeting', 'Email']
 
 /** Whether the person has left a day's entries exactly as they were recorded: any change of theirs is never written over. */
 function asRecorded(lines: WeekLine[], week: MyWeek, date: string): boolean {
-  const own = lines.filter((l) => l.date === date)
-  const was = entries(week, date)
-  const named = (l: WeekLine) => week.projects.find((p) => p.id === l.projectId)?.tasks?.find((t) => t.id === l.taskId)?.name
-  return own.length === was.length && was.every((w) => own.some((l) => l.projectId === w.projectId && l.hours === w.hours && (l.taskId ?? null) === (w.taskId ?? null) && [w.description, named(l)].includes(l.description.trim())))
+  const own = Map.groupBy(lines.filter((l) => l.date === date), (l) => l.projectId)
+  const was = quarters(week, date)
+  return own.size === was.size && [...own].every(([projectId, mine]) => {
+    const project = week.projects.find((p) => p.id === projectId)
+    return mine.reduce((n, l) => n + l.hours * 4, 0) === was.get(projectId)
+      && mine.every((l) => [...GENERAL, project?.name, project?.tasks?.find((t) => t.id === l.taskId)?.name].includes(l.description.trim()))
+  })
 }
 
 // Days the firm has been given that the week on screen hasn't taken in, with that week as it was: the answer never came.

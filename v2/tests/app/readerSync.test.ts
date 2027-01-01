@@ -475,6 +475,46 @@ test('one thing given back out of a session kept while it was going on leaves th
   assert.deepEqual(await send(), [[0, 20, false]])
 })
 
+test('each thing given back out of a session kept whole goes, whichever it is, and the others stay', async t => {
+  const { nine, sync, titled, keep, early, send } = workday(t)
+  const session = { startMs: nine, endMs: nine + 30 * MIN }
+  for (const [i, name] of ['one', 'two', 'three'].entries()) titled(i * 10, i * 10 + 10, 'Word', `Pine Works ${name}.docx`)
+  keep(0, 30)
+  sync.keepItem(session, ['app.word\0Pine Works two.docx'], false)
+  early()
+  assert.deepEqual(await send(), [[10, 20, false]])
+  sync.keepItem(session, ['app.word\0Pine Works three.docx'], false)
+  assert.deepEqual(await send(), [[10, 30, false]])
+  titled(30, 40, 'Word', 'Pine Works four.docx')
+  early()
+  assert.deepEqual(await send(), [])
+  keep(0, 40)
+  assert.deepEqual(await send(), [[10, 30, true]])
+})
+
+test('files that differ only by a number in brackets are different things', async t => {
+  const { nine, sync, titled, early, send } = workday(t)
+  titled(0, 10, 'Word', 'Pine Works salaries (2025).docx')
+  sync.keepItem({ startMs: nine, endMs: nine + 10 * MIN }, ['app.word\0Pine Works salaries (2025).docx'], true)
+  titled(10, 20, 'Word', 'Pine Works salaries (2026).docx')
+  titled(20, 30, 'Word', 'Pine Works scan (1)')
+  early()
+  assert.deepEqual((await send()).reduce((n, [a, b]) => n + Number(b) - Number(a), 0), 20)
+})
+
+test('a page given back out of a site is forgotten once the whole site is kept again', async t => {
+  const { nine, sync, chrome, early, send } = workday(t)
+  const session = { startMs: nine, endMs: nine + 10 * MIN }, page = 'bank.example\0Pine Works statements'
+  chrome(0, 10)
+  early()
+  sync.keepItem(session, [page, 'bank.example\0'], true)
+  sync.keepItem(session, [page], false)
+  assert.deepEqual(await send(), [[0, 10, false]])
+  sync.keepItem(session, ['bank.example\0'], false)
+  sync.keepItem(session, ['bank.example\0'], true)
+  assert.deepEqual(await send(), [[0, 10, true]])
+})
+
 test('a thing kept private stays so while its title counts messages or is saved, and a whole site covers its later pages', async t => {
   const { r, nine, sync, chrome, titled, early, send } = workday(t)
   const session = { startMs: nine, endMs: nine + HOUR }

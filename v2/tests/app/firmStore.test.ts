@@ -80,6 +80,16 @@ test('sending a week tops up a day only while its entries are as they were recor
   edit(worked([], {}), null)
 })
 
+test('entries the firm wrote and rounded itself count as they were recorded', async () => {
+  const two = (w: MyWeek, seconds: number) => ({ ...w, projects: [w.projects[0]!, { ...w.projects[0]!, id: 'q', name: 'Payroll' }], tracked: [{ date: FRIDAY, seconds: seconds * 2, unassignedSeconds: 0, projects: [{ projectId: 'p', seconds }, { projectId: 'q', seconds }] }] }) as MyWeek
+  const mine = [own(1.25, 'Email'), { ...own(1, 'Payroll'), projectId: 'q' }]
+  const before = two(worked(mine, {}), 4020)
+  const brought = bring(before, [FRIDAY])
+  await arrives(two(worked(mine, {}), 7200))
+  assert.deepEqual((await brought as { lines: WeekLine[] }).lines.map((l) => [l.projectId, l.hours]), [['p', 2], ['q', 2]])
+  edit(before, null)
+})
+
 test('a day the firm was given still joins the week when its answer was lost the first time', async () => {
   const before = worked([], { [FRIDAY]: 0 }), after = worked([], { [FRIDAY]: 3600 })
   const first = bring(before, [FRIDAY])
