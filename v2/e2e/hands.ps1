@@ -272,7 +272,7 @@ function OpenFromStart {
 }
 # The icon beside the clock, behind the arrow on a new Windows 11. Leaves its menu open.
 function OpenTray {
-  $bar = { Panes | Where-Object { $_.Class -in 'Shell_TrayWnd', 'TopLevelWindowForXamlOverflowWindow', 'NotifyIconOverflowWindow' } }
+  $bar = { Panes | Where-Object { $_.Class -in 'Shell_TrayWnd', 'TopLevelWindowForOverflowXamlIsland', 'TopLevelWindowForXamlOverflowWindow', 'NotifyIconOverflowWindow' } }
   $icon = FindTray $bar
   if (!$icon) {
     $arrow = foreach ($pane in @(& $bar)) { FindControl 'hidden icons' $pane }
