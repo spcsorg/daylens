@@ -341,6 +341,38 @@ test('a week never goes without recorded work they haven’t seen', async () => 
   }
 })
 
+test('a week with nothing but time without a project can still be sent', async () => {
+  const d = await launch({}, returning({ sawFirm: true }))
+  try {
+    const service = await fakeServices(d, false, { ...member, role: 'employee' })
+    const week = structuredClone(answers['my-week'] as MyWeek)
+    const larkspur = week.projects.find((p) => p.id === 'larkspur-audit')!
+    week.projects = week.projects.map((p) => ({ ...p, clientId: p.clientName }))
+    week.lines = []
+    week.tracked = week.tracked.map(({ date }, i) => ({ date, seconds: i ? 0 : 7200, unassignedSeconds: i ? 0 : 7200, projects: [] }))
+    week.clientTime = [{ date: week.tracked[0]!.date, clientId: larkspur.clientName, clientName: larkspur.clientName, seconds: 7200 }]
+    await service.evaluate((s, firm) => void (s.firm = firm), { firm: firmOf('employee'), answers: { 'my-week': week } })
+    await sized(d, { width: 1280, height: 680 })
+    await signIn(d)
+    await place(d, 'My timesheet').click()
+    const monday = main(d).getByRole('region', { name: 'Monday 3 March' })
+    const send = main(d).getByRole('button', { name: 'Send for approval' })
+    for (const again of [false, true]) {
+      await send.click()
+      await expect(monday.getByRole('spinbutton')).toHaveValue('2')
+      if (!again) await monday.getByRole('button', { name: /^Remove entry 1/ }).click()
+    }
+    await monday.getByRole('button', { name: /^Project for entry 1/ }).click()
+    await d.window.getByRole('menuitem', { name: larkspur.name }).first().click()
+    await send.click()
+    await expect(main(d).getByText('Waiting for approval')).toBeVisible()
+    expect((await service.evaluate((s) => s.changes)).map((c) => (c.body as { lines: unknown[] }).lines)).toEqual([[{ date: '2031-03-03', projectId: 'larkspur-audit', hours: 2, description: '' }]])
+    await done(d, service)
+  } finally {
+    await close(d)
+  }
+})
+
 test('someone with no projects can request one without sending their local work', async () => {
   const { d, service } = await start('employee')
   try {

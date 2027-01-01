@@ -1,6 +1,6 @@
 // The person's own week: what Daylens recorded as entries they can change, then send for approval.
 import { useEffect, useState } from 'react'
-import { beyondRecorded, choose, clientFirst, weekTasks, withoutProject } from '../../../../shared/weekTasks.ts'
+import { beyondRecorded, choose, clientFirst, leftOut, weekTasks, withoutProject } from '../../../../shared/weekTasks.ts'
 import type { FirmDay, MyWeek, WeekLine } from '../../../../shared/firm.ts'
 import { act, useQuery, useShell } from '../../lib/api.ts'
 import { change, useFirm } from '../../lib/firm.ts'
@@ -121,6 +121,8 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
   const conflict = editable && draft && draft.version !== week.version
   const lines = editable && draft ? draft.lines : week.lines
   const summary = weekSummary(week, week.weekStart === firmWeek(week.timeZone), lines)
+  // A week whose time has no project yet is still one to send: sending puts that time on the sheet.
+  const sendable = lines.length > 0 || leftOut(week, lines).length > 0
   const workingDay = (date: string) => week.workingDays.includes(new Date(`${date}T00:00:00Z`).getUTCDay() || 7)
   const blank = editable && !lines.length && !week.lines.length
   const request = editable ? week.projectRequest : undefined
@@ -144,6 +146,7 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
       const more = submit ? bringOut(week, lines) : []
       if (!more.length) return false
       setChecked(true)
+      requestAnimationFrame(() => document.querySelector(`.firm-day[aria-label="${plainDay(more[0]!.date)}"]`)?.scrollIntoView({ block: 'nearest' }))
       toast({ text: more.some((l) => !l.projectId) ? 'Every entry needs a project and its time, in quarter hours.' : 'There’s more work for this week. Check it, then send.', error: true })
       return true
     }
@@ -207,7 +210,7 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
           )}
         </div>
       </div>
-      {editable && (draft || lines.length > 0) && (
+      {editable && (draft || sendable) && (
         <div className="firm-foot">
           <span className="grow" role="status">
             {conflict && <Button kind="quiet" onClick={() => {
@@ -225,7 +228,7 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
               </Button>
             </>
           )}
-          {lines.length > 0 && (
+          {sendable && (
             <Button kind="primary" loading={busy === 'send'} disabled={!!busy || !!check || !!conflict} onClick={() => void send(true)}>
               {week.status === 'rejected' ? 'Send again' : 'Send for approval'}
             </Button>
@@ -346,16 +349,23 @@ function Here({ here, beyond, projects, choosing, onAdd }: { here: FirmDay; beyo
 /** The projects someone can still add that day, under their clients. */
 function ProjectPicker({ projects, project, client, label, open: first, onPick }: { projects: MyWeek['projects']; project: MyWeek['projects'][number] | undefined; client: string | undefined; label: string; open: boolean; onPick: (id: string) => void }) {
   const [open, setOpen] = useState(first)
+  const [search, setSearch] = useState('')
   const clients = [...Map.groupBy(projects, (p) => p.clientName)]
+  const shown = clients.filter(([name]) => name.toLowerCase().includes(search.trim().toLowerCase()))
+  const toggle = (now: boolean) => {
+    setSearch('')
+    setOpen(now)
+  }
   return (
     <div className="firm-picker">
-      <button type="button" className="field" title={project && `${project.clientName} · ${project.name}`} aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className="field" title={project && `${project.clientName} · ${project.name}`} aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => toggle(!open)}>
         <span className="grow">{project ? `${project.clientName} · ${project.name}` : client ? `${client} · Choose a project` : 'Choose a project'}</span>
         <Icon name="chevron-down" size={12} />
       </button>
-      <Popover open={open} onClose={() => setOpen(false)} align="left" className="firm-menu">
+      <Popover open={open} onClose={() => toggle(false)} align="left" className="firm-menu">
+        {clients.length > 5 && <input type="search" className="field" autoFocus placeholder="Find a client" aria-label="Find a client" value={search} onChange={(e) => setSearch(e.target.value)} />}
         <div role="menu" aria-label="Projects">
-          {clients.map(([client, own]) => (
+          {shown.map(([client, own]) => (
             <div key={client} role="group" aria-label={client}>
               <p>{client}</p>
               {own.map((p) => (
@@ -365,7 +375,7 @@ function ProjectPicker({ projects, project, client, label, open: first, onPick }
                   role="menuitem"
                   className="menu-item"
                   onClick={() => {
-                    setOpen(false)
+                    toggle(false)
                     if (project?.id !== p.id) onPick(p.id)
                   }}
                 >
@@ -375,6 +385,7 @@ function ProjectPicker({ projects, project, client, label, open: first, onPick }
             </div>
           ))}
           {!clients.length && <p>No other project that day.</p>}
+          {clients.length > 0 && !shown.length && <p role="status">No clients match your search.</p>}
         </div>
       </Popover>
     </div>

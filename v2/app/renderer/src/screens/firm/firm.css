@@ -403,7 +403,7 @@
   border-color: var(--text);
 }
 
-.firm-line[data-wrong] .field {
+.firm-line[data-wrong] :not(.firm-menu) > .field {
   border-color: var(--danger);
 }
 
@@ -446,6 +446,12 @@
   min-width: 260px;
   max-height: 300px;
   overflow-y: auto;
+}
+
+.firm-menu > .field {
+  position: sticky;
+  top: 0;
+  z-index: 1;
 }
 
 .firm-menu p {
