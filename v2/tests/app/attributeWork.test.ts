@@ -110,6 +110,18 @@ test('explicit client and project names must resolve uniquely within current ass
   assert.deepEqual(match('Client: Pine Works', { ...config, clients: config.clients.slice(0, 1) }), none)
 })
 
+test('a client named in a personal app or site stays here until the person says it was work', () => {
+  for (const app_name of ['WhatsApp', '\u200eWhatsApp', 'WhatsApp.exe', 'Messages', 'TV', 'Photos', 'Music', 'Spotify', 'Telegram']) assert.equal(block({ app_name, title: 'Reed Bay tasting tour' }).clientId, null, app_name)
+  for (const site of ['web.whatsapp.com', 'www.youtube.com', 'm.youtube.com', 'www.linkedin.com', 'www.indeed.com', 'rw.indeed.com', 'www.jobinrwanda.com', 'jobs.example']) assert.equal(block({ app_name: 'Google Chrome', title: 'Accountant at Reed Bay', site }).clientId, null, site)
+  for (const site of ['jobsheets.example', 'netbox.com', 'portal.example']) assert.equal(block({ app_name: 'Google Chrome', title: 'Accountant at Reed Bay', site }).clientId, 'reed', site)
+  for (const app_name of ['Slack', 'Microsoft Teams', 'Mail', 'Writer']) assert.equal(block({ app_name, title: 'Reed Bay' }).clientId, 'reed', app_name)
+  const chat = { ...span, app_name: 'WhatsApp', title: 'Reed Bay tasting tour' }
+  const said = (title: string, summary: string) => daySnapshot({ ...day, hours: [{ ...hour, edited: true, title, summary }] }, config, [], [chat])[0]!.clientId
+  assert.equal(said('Reed Bay year end', ''), 'reed')
+  assert.equal(said('Chat', 'Client: Reed Bay'), 'reed')
+  assert.equal(said('Saturday', 'With friends'), null)
+})
+
 test('a client written on an hour covers what matches by itself, never something else in it', () => {
   const at = (minute: number) => start + minute * 60_000
   const book = { ...span, s: at(0), e: at(20), title: 'Reed Bay stock.xlsx' }

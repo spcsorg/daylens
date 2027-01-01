@@ -1,6 +1,7 @@
 import type { Span } from '../reader/queries.ts'
 import { publicSpans } from './syncQueue.ts'
 import { appCuts } from '../shared/managedApps.ts'
+import { kindOfWork } from '../reader/work.ts'
 import type { DayBlock, SyncConfig } from '../shared/desktopSync.ts'
 import type { DayView, HourRow } from '../shared/types.ts'
 import { readAssignment } from '../shared/workEdit.ts'
@@ -135,6 +136,11 @@ function totals(hour: HourRow): Span[] {
   return [{ s: hour.start_ms, e: hour.start_ms + ms, app_id: app?.id ?? '', app_name: app?.name ?? '', title: null, site: null, url: null }]
 }
 
+// A client's name here is more likely a chat with friends, a film or a job advert, so it takes the person to say it was work.
+const PERSONAL_APPS = /^[\u200e\u200f\u202a-\u202e]*(whatsapp|messages|imessage|telegram|signal|messenger|wechat|viber|beeper|discord|facetime|instagram|facebook|tiktok|snapchat)\b/i
+const PERSONAL_SITES = /^(.+\.)?(whatsapp\.com|telegram\.org|messenger\.com|messages\.google\.com|discord\.com|instagram\.com|facebook\.com|tiktok\.com|snapchat\.com|x\.com|twitter\.com|reddit\.com|pinterest\.com|youtube\.com|youtu\.be|netflix\.com|primevideo\.com|spotify\.com|music\.apple\.com|tv\.apple\.com|photos\.google\.com|linkedin\.com|indeed\.com|glassdoor\.com|jobinrwanda\.com|brightermonday\.[a-z.]+|myjobmag\.[a-z.]+)$|^(.+\.)?(jobs|careers)\..+$/
+const personal = (span: Span, site: string) => site ? PERSONAL_SITES.test(site) || kindOfWork({ ...span, site }) === 'media' : PERSONAL_APPS.test(span.app_name ?? '') || kindOfWork({ ...span, app_name: span.app_name ?? '' }) === 'media'
+
 /** `quiet`: an hour whose words don't count, as they can be about what was kept private. */
 export function daySnapshot(day: DayView, config: SyncConfig, corrections: Corrections = [], spans?: readonly Span[], quiet: (hour: HourRow) => boolean = () => false): DayBlock[] {
   const attribute = matcher(config, corrections)
@@ -165,10 +171,11 @@ export function daySnapshot(day: DayView, config: SyncConfig, corrections: Corre
       const app = name === span.app_id || /[\\/:@]|\.(?!\d+\W*$)\w+\W*$/.test(name ?? '') ? null : display(name, 512)
       const site = host(span.site ?? '')
       const title = span.title ?? ''
-      const own = attribute(title, app ?? '', site, '', span.app_id, startMs)
+      const theirs = personal(span, site)
+      const own = theirs ? unassigned : attribute(title, app ?? '', site, '', span.app_id, startMs)
       // A client written on an hour can't speak for something else in it, like a doctor's email.
       const covered = single || !!own.clientId
-      const match = (covered && assignment) || (covered && typed ? attribute(title, app ?? '', site, typed, span.app_id, startMs) : own)
+      const match = (covered && assignment) || (covered && typed ? attribute(theirs ? '' : title, theirs ? '' : app ?? '', theirs ? '' : site, typed, span.app_id, startMs) : own)
       const attribution = covered && assignment ? 'corrected' : match.clientId ? 'auto' : null
       const description = activity(app ?? '', site, title)
       const prev = blocks.at(-1)
