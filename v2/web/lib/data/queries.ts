@@ -295,6 +295,7 @@ export function catalog(t: Tables, session: Session | null, range: Range, tasks:
         clientId: p.clientId,
         name: p.name,
         code: p.code,
+        ...(p.odooName && { odooName: p.odooName }),
         billable: p.billable,
         keywords: p.keywords,
         tasks: byProject.get(p.id)?.map((task) => task.name) ?? [],

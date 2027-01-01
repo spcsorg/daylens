@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { clientTones } from "@/lib/colors";
-import type { DraftClient, Problem } from "@/lib/domain/lists";
+import { findsClient, type DraftClient, type Problem } from "@/lib/domain/lists";
 import type { ClientEdits } from "./ClientsList";
 
 /** What's searched for, which rows need a look, and dragging a client from one team to another. */
@@ -11,7 +11,7 @@ export function useClientList(clients: DraftClient[], problems: Record<string, P
   const [over, setOver] = useState<string | null>(null);
 
   const needle = q.trim().toLowerCase();
-  const shown = clients.filter((c) => !needle || [c.name, c.code, ...c.projects.map((p) => p.name)].some((x) => x.toLowerCase().includes(needle)));
+  const shown = clients.filter((c) => !needle || findsClient(needle, c));
   const teamUnknown = clients.filter((c) => problems[c.id]?.field === "team");
   const wrong = clients.filter((c) => problems[c.id] && !teamUnknown.includes(c));
   const right = shown.filter((c) => !problems[c.id]);

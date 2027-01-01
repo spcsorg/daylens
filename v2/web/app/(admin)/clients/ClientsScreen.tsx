@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { clientTones } from "@/lib/colors";
 import type { Catalog, CatalogClient, CatalogProject } from "@/lib/data/queries";
+import { findsClient } from "@/lib/domain/lists";
 import { hoursText, shortDate } from "@/lib/format";
 import { Avatar } from "../../ui/Avatar";
 import { Dialog, Field, Toggle, ToastView, useToast, type Toast } from "../../ui/controls";
@@ -24,7 +25,6 @@ type Open =
 type Notify = (t: Toast) => void;
 
 const csv = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
-const matches = (q: string, ...xs: string[]) => xs.some((x) => x.toLowerCase().includes(q));
 
 function when(a: { startsAt: string | null; endsAt: string | null }) {
   if (a.startsAt && a.endsAt) return `${shortDate(a.startsAt)} to ${shortDate(a.endsAt)}`;
@@ -141,7 +141,7 @@ export function ClientsScreen({ data, selected, waiting = 0 }: { data: Catalog; 
   }
 
   const needle = q.trim().toLowerCase();
-  const found = (c: CatalogClient) => !needle || matches(needle, c.name, c.code, ...c.projects.flatMap((p) => [p.name, p.code]));
+  const found = (c: CatalogClient) => !needle || findsClient(needle, c);
   const shown = active.filter(found).sort((a, b) => a.name.localeCompare(b.name));
   const listed = new Set(data.teamLists.map((t) => t.id));
   const teamless = shown.filter((c) => !c.teamIds.some((id) => listed.has(id)));
@@ -287,7 +287,7 @@ function ProjectDetail({ canEdit, showsHours, project, client, notify, open, bac
             <div className="settings-row-text">
               <span className="settings-row-label">Odoo project</span>
             </div>
-            <span className="muted num">{project.code}</span>
+            <span className="muted num">{project.odooName ?? project.code}</span>
           </div>
           {showsHours && <div className="settings-row">
             <div className="settings-row-text">
