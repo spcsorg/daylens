@@ -73,7 +73,7 @@ export function WeekEditor({ week, current, summary, connector, request, project
     if (more.length) {
       change(next);
       requestAnimationFrame(() => document.querySelector(`.week-card[aria-label="${longDate(more[0]!.date)}"]`)?.scrollIntoView({ block: "nearest" }));
-      setSeen(allSeen(week));
+      setSeen(allSeen(week, lines));
       return setError(more.some((line) => !line.projectId) ? "Every entry needs a project and its time, in quarter hours." : "There’s more work for this week. Check it, then send.");
     }
     start(async () => {
