@@ -81,10 +81,12 @@ function firmAnswer(q: FirmQuery): FirmResults[FirmQuery['q']] {
   if (q.q === 'firm_days') return reader!.read(() => own.days(q.start))
   if (q.q === 'firm_shares') return reader!.read(() => own.shares(q.spans.map((x) => ({ startMs: x.start_ms, endMs: x.end_ms })))?.map((x, i) => ({ ...x, start_ms: q.spans[i]!.start_ms })) ?? null)
   if (q.q === 'firm_share') return reader!.read(() => own.share(q.start_ms, q.end_ms))
+  if (q.q === 'firm_items') return reader!.read(() => own.items({ startMs: q.start_ms, endMs: q.end_ms }, q.items))
   if (q.q === 'firm_keep') own.keep(q.start_ms, q.end_ms, q.on)
-  else own.release(q.date)
+  else if (q.q === 'firm_keep_item') own.keepItem({ startMs: q.start_ms, endMs: q.end_ms }, q.keys, q.on)
+  const before = q.q === 'firm_release' ? own.release(q.date, q.until) : null
   broadcast({ e: 'changed', kinds: ['firm'] })
-  return null
+  return before
 }
 
 function ready(): Promise<void> {

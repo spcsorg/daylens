@@ -189,6 +189,8 @@ export type FirmAction =
   | ({ a: 'firm_change' } & FirmChange)
   // Keeps a stretch private, taking back what the firm had of it; `on` false lets the firm have it.
   | { a: 'firm_keep'; start_ms: number; end_ms: number; on: boolean }
+  // The same for one thing in a session, for as long as it's in front that day.
+  | { a: 'firm_keep_item'; start_ms: number; end_ms: number; keys: string[]; on: boolean }
   // Sends a day's work before the day is over, and answers once the firm has it.
   | { a: 'firm_release'; date: string }
 
@@ -208,7 +210,7 @@ export interface FirmShare {
 }
 
 // Answered on this computer, from the clients the firm last sent. Null before it has sent any.
-export type FirmQuery = { q: 'firm_days'; start: string } | { q: 'firm_share'; start_ms: number; end_ms: number } | { q: 'firm_shares'; spans: { start_ms: number; end_ms: number }[] } | { q: 'firm_keep'; start_ms: number; end_ms: number; on: boolean } | { q: 'firm_release'; date: string }
+export type FirmQuery = { q: 'firm_days'; start: string } | { q: 'firm_share'; start_ms: number; end_ms: number } | { q: 'firm_shares'; spans: { start_ms: number; end_ms: number }[] } | { q: 'firm_keep'; start_ms: number; end_ms: number; on: boolean } | { q: 'firm_items'; start_ms: number; end_ms: number; items: string[][] } | { q: 'firm_keep_item'; start_ms: number; end_ms: number; keys: string[]; on: boolean } | { q: 'firm_release'; date: string; until?: number }
 
 export interface FirmResults {
   firm_days: FirmDay[] | null
@@ -216,5 +218,9 @@ export interface FirmResults {
   // One for each span asked about, all of one day.
   firm_shares: (FirmShare & { start_ms: number })[] | null
   firm_keep: null
-  firm_release: null
+  // One for each thing in a session: for these clients, or kept from them.
+  firm_items: FirmShare[] | null
+  firm_keep_item: null
+  // Up to when the day could go before.
+  firm_release: number
 }

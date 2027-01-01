@@ -276,6 +276,7 @@ function workday(t: TestContext, config = PINE, nine = T0 + 9 * HOUR) {
     excel: (from: number, to: number) => add(from, to, 'Excel', 'Pine Works schedules.xlsx', null),
     chrome: (from: number, to: number) => add(from, to, 'Chrome', 'Pine Works statements', 'bank.example'),
     notes: (from: number, to: number) => add(from, to, 'Notes', 'Plans', null),
+    titled: (from: number, to: number, app: string, title: string) => add(from, to, app, title, null),
     keep: (from: number, to: number, on = true) => sync.keep(nine + from * MIN, nine + to * MIN, on),
     offline: () => sync.batch({ type: 'sync', config: null }, () => {}),
     early: () => {
@@ -408,6 +409,79 @@ test('work an earlier version sent the same day stays with the firm, and the res
   const last = await send()
   assert.equal(last.some((b) => b[2]), false)
   assert.equal(last.at(-1)![1], 50)
+})
+
+test('one thing in a session can be kept private for its day, and the rest still goes', async t => {
+  const { r, nine, sync, excel, notes, titled, keep, send } = workday(t)
+  const dinner = 'Dinner with Pine Works'
+  excel(0, 30)
+  titled(30, 42, 'Notes', dinner)
+  notes(42, 50)
+  await send()
+  const session = { startMs: nine, endMs: nine + 50 * MIN }
+  const keys = ['app.excel\0Pine Works schedules.xlsx', `app.notes\0${dinner}`, 'app.notes\0Plans'].map((k) => [k])
+  const seen = () => sync.items(session, keys)!.map((x) => [x.state, x.clients.join(), x.waits])
+  assert.deepEqual(seen(), [['firm', 'Pine Works', true], ['firm', 'Pine Works', true], ['here', '', false]])
+  sync.keepItem(session, keys[1]!, true)
+  assert.deepEqual(seen(), [['firm', 'Pine Works', true], ['private', '', false], ['here', '', false]])
+  assert.deepEqual(sync.share(session.startMs, session.endMs), { state: 'firm', clients: ['Pine Works'], waits: true, partial_ms: 30 * MIN })
+  // It comes back in front later the same day, and stays private.
+  titled(60, 70, 'Notes', dinner)
+  keep(0, 50)
+  assert.deepEqual(seen().map((x) => x[0]), ['private', 'private', 'here'])
+  sync.keepItem(session, keys[0]!, false)
+  assert.deepEqual(seen().map((x) => x[0]), ['firm', 'private', 'here'])
+  // The next day it is a new thing to decide.
+  titled(24 * 60, 24 * 60 + 10, 'Notes', dinner)
+  r.clock.t = nine + 72 * HOUR
+  assert.deepEqual(await send(), [[0, 30, false], [24 * 60, 24 * 60 + 10, false]])
+})
+
+test('one thing already sent and then kept private is taken back, and Undo on the card gives all of it again', async t => {
+  const { nine, sync, excel, titled, keep, early, send } = workday(t)
+  excel(0, 30)
+  titled(30, 42, 'Notes', 'Dinner with Pine Works')
+  early()
+  assert.equal((await send()).length, 2)
+  sync.keepItem({ startMs: nine, endMs: nine + 42 * MIN }, ['app.notes\0Dinner with Pine Works'], true)
+  assert.deepEqual(await send(), [[30, 42, true]])
+  keep(0, 42, false)
+  assert.deepEqual(await send(), [[30, 42, false]])
+})
+
+test('a day stays until midnight at the firm too, when the computer is ahead of it', async t => {
+  const { r, excel, send } = workday(t, { ...PINE, timeZone: 'Etc/GMT+12' })
+  excel(0, 20)
+  r.clock.t = T0 + 25 * HOUR
+  assert.deepEqual(await send(), [])
+  r.clock.t = T0 + 32 * HOUR
+  assert.deepEqual(await send(), [[0, 20, false]])
+})
+
+test('a day that couldn’t be sent early waits again, and can still be kept private', async t => {
+  const { r, sync, excel, keep, early, send } = workday(t)
+  const day = new Date(T0).toLocaleDateString('en-CA')
+  excel(0, 20)
+  early()
+  const before = sync.release(day, 0)
+  assert.ok(before > 0)
+  assert.deepEqual(await send(), [])
+  assert.equal(sync.days(day)![0]!.waits_ms, 20 * MIN)
+  keep(0, 20)
+  r.clock.t = T0 + 48 * HOUR
+  assert.deepEqual(await send(), [])
+})
+
+test('a client written on an hour never lands on what is left once the rest is kept private', async t => {
+  const { r, nine, excel, notes, keep, early, send } = workday(t)
+  excel(0, 20)
+  notes(20, 40)
+  r.clock.t = nine + 2 * HOUR
+  const row = r.storage.writeHour({ start_wall_ms: nine, tz: 'Example/Town', status: 'facts' }, r.storage.hourBasis(nine))
+  r.storage.correct(row.id, 'summary', 'Client: Pine Works')
+  keep(0, 20)
+  early()
+  assert.deepEqual(await send(), [])
 })
 
 test('time queued while offline and then kept private is never mentioned to the firm', async t => {

@@ -72,37 +72,50 @@ export function edit(week: Pick<MyWeek, 'weekStart' | 'version'>, lines: WeekLin
   say()
 }
 
-/** A day's entries with what the firm has just been given of it. An entry already there stays as it is. */
-function withDay(lines: WeekLine[], week: MyWeek, date: string): WeekLine[] {
+const recorded = (week: MyWeek, date: string) => week.tracked.find((d) => d.date === date)?.projects ?? []
+
+/** Whether a day's entries are still only what was recorded on it. */
+function asRecorded(lines: WeekLine[], week: MyWeek, date: string): boolean {
   const own = lines.filter((l) => l.date === date)
-  const more = week.tracked.find((d) => d.date === date)?.projects?.flatMap(({ projectId, seconds }): WeekLine[] => {
-    const project = week.projects.find((p) => p.id === projectId && p.dates.includes(date))
-    const quarters = Math.min(96, Math.round(seconds / 900))
-    if (!project || !quarters || own.some((l) => l.projectId === projectId)) return []
-    return [{ date, projectId, taskId: weekTasks(project, own).auto, hours: quarters / 4, description: project.name }]
-  }) ?? []
-  return [...lines, ...more]
+  const was = recorded(week, date).filter((p) => p.seconds >= 450)
+  return own.length === was.length && was.every((p) => own.some((l) => l.projectId === p.projectId && Math.abs(l.hours - p.seconds / 3600) <= 0.25))
 }
 
-/** Says what went wrong, or null once the saved week is the one shown. `waits` is a day whose work the firm hasn't been given yet: it goes first. */
-export async function save(week: MyWeek, submit: boolean, waits?: string): Promise<string | null> {
+/** Gives the firm a day that is still waiting, and adds its work to the week about to be sent.
+ *  Says what stops it: the firm can't be reached, or the person changed that day and has to look at what is new. */
+export async function bring(week: MyWeek, date: string): Promise<{ week: MyWeek; lines: WeekLine[] } | string> {
+  const { weekStart } = week
+  saving.set(weekStart, 'send')
+  say()
+  const r = await act({ a: 'firm_release', date }).catch(() => null)
+  const fresh = r?.ok ? await latestWeek(weekStart) : null
+  saving.delete(weekStart)
+  say()
+  if (!fresh) return 'Daylens couldn’t reach your firm. Check your connection and try again.'
+  const draft = drafts.get(weekStart)
+  // A week never saved or changed is filled in by the firm.
+  if (!draft && !week.version) return { week: fresh, lines: fresh.lines }
+  const lines = draft?.lines ?? week.lines
+  const [before, now] = [week, fresh].map((w) => recorded(w, date).reduce((n, p) => n + p.seconds, 0)) as [number, number]
+  if (now - before < 450) return { week: fresh, lines }
+  if (!asRecorded(lines, week, date)) return 'There’s more work for today. Check it, then send.'
+  const day = week.version ? recorded(fresh, date).flatMap(({ projectId, seconds }): WeekLine[] => {
+    const project = fresh.projects.find((p) => p.id === projectId && p.dates.includes(date))
+    const hours = Math.min(96, Math.round(seconds / 900)) / 4
+    return project && hours ? [{ date, projectId, taskId: weekTasks(project, []).auto, hours, description: project.name }] : []
+  }) : fresh.lines.filter((l) => l.date === date)
+  const next = [...lines.filter((l) => l.date !== date), ...day]
+  edit(fresh, next)
+  return { week: fresh, lines: next }
+}
+
+/** Says what went wrong, or null once the saved week is the one shown. */
+export async function save(week: MyWeek, submit: boolean): Promise<string | null> {
   const { weekStart } = week
   if (saving.has(weekStart)) return null
   saving.set(weekStart, submit ? 'send' : 'save')
   say()
-  let { version, lines } = drafts.get(weekStart) ?? week
-  if (waits) {
-    const r = await act({ a: 'firm_release', date: waits }).catch(() => null)
-    const fresh = r?.ok ? await latestWeek(weekStart) : null
-    if (!fresh) {
-      saving.delete(weekStart)
-      say()
-      return 'Daylens couldn’t reach your firm. Check your connection and try again.'
-    }
-    // A week never saved is still filled in by the firm.
-    if (drafts.has(weekStart) || week.version) lines = withDay(lines, fresh, waits)
-    else ({ version, lines } = fresh)
-  }
+  const { version, lines } = drafts.get(weekStart) ?? week
   const failed = await change({ change: 'my-week', body: { weekStart, version, submit, lines } })
   saving.delete(weekStart)
   if (!failed) {

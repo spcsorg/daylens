@@ -22,8 +22,16 @@ export const firm: ActionHandlers<FirmAction> = {
     void ctx.sync()
     return { ok: true }
   },
+  async firm_keep_item(ctx, a) {
+    await ctx.query({ q: 'firm_keep_item', start_ms: a.start_ms, end_ms: a.end_ms, keys: a.keys, on: a.on })
+    void ctx.sync()
+    return { ok: true }
+  },
   async firm_release(ctx, a) {
-    await ctx.query({ q: 'firm_release', date: a.date })
-    return await ctx.sync() ? { ok: true } : { ok: false, error: 'network' }
+    const before = await ctx.query<number>({ q: 'firm_release', date: a.date })
+    if (await ctx.sync()) return { ok: true }
+    // It waits again, so it can still be kept private and sent once the firm can be reached.
+    await ctx.query({ q: 'firm_release', date: a.date, until: before })
+    return { ok: false, error: 'network' }
   },
 }

@@ -1,11 +1,11 @@
 // An open session: it grows out of its row or block over a dimmed page, and goes back into it when closed.
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { CalendarContext } from './SessionGesture.tsx'
 import { createPortal } from 'react-dom'
 import { OTHER_PAGES } from '../../../../shared/sites.ts'
 import type { FirmShare } from '../../../../shared/firm.ts'
 import type { TodayAction } from '../../../../shared/today.ts'
-import type { Place, ProjectName, SessionItem, SessionView, WorkDetail } from '../../../../shared/sessions.ts'
+import type { Interval, Place, ProjectName, SessionItem, SessionView, WorkDetail } from '../../../../shared/sessions.ts'
 import { act, useQuery, useShell } from '../../lib/api.ts'
 import { clock, dateKey, duration, longDay, span } from '../../lib/format.ts'
 import { Button, IconButton } from '../../ui/controls.tsx'
@@ -34,24 +34,50 @@ export function when(s: SessionView): string {
   return s.ms === null ? time : s.recorded ? `${time} · ${duration(s.ms)} recorded` : `${time} · ${duration(s.ms)}`
 }
 
+type ShareOf = (x: SessionItem) => { tag?: ReactNode; action?: ReactNode }
+
+/** Whose work the firm gets each thing in a session as, and a way to keep only that private. What stays anyway has neither. */
+function useShares(s: Interval, items: SessionItem[]): ShareOf {
+  const all = items.flatMap((x) => [x, ...x.pages])
+  const { data, current } = useQuery(ENTERPRISE && all.length ? { q: 'firm_items', ...s, items: all.map((x) => x.keys) } : null, { live: true })
+  const toast = useToast()
+  const shares = new Map((current ? data : null)?.map((share, i) => [all[i], share]))
+  return (x) => {
+    const share = shares.get(x)
+    if (!share || share.state === 'here') return {}
+    const kept = share.state === 'private'
+    const keep = async () => {
+      const r = await act({ a: 'firm_keep_item', ...s, keys: x.keys, on: !kept }).catch(() => null)
+      if (!r?.ok) toast({ text: 'Couldn’t change it. Try again.', error: true })
+    }
+    return {
+      tag: <span className="session-client"><Icon name={kept ? 'lock' : 'clients'} size={14} /><span>{kept ? 'Private' : share.clients.join(' and ')}</span></span>,
+      action: <Button kind="quiet" aria-label={kept ? `Undo keeping ${x.label} private` : `Keep ${x.label} private`} onClick={() => void keep()}>{kept ? 'Undo' : 'Keep private'}</Button>,
+    }
+  }
+}
+
 /** A window or page; a site with several pages opens to them. */
-function Item({ x, date }: { x: SessionItem; date: string }) {
+function Item({ x, date, share }: { x: SessionItem; date: string; share: ShareOf }) {
+  const { tag, action } = share(x)
   if (x.label === OTHER_PAGES)
     return (
       <div className="source-row plain">
         <div className="source-main">
           <OtherIcon />
           <span className="source-text">{OTHER_PAGES}</span>
+          {tag}
           <span className="source-ms">{duration(x.ms)}</span>
         </div>
+        {action && <div className="source-more">{action}</div>}
       </div>
     )
-  const row = { s: x, date, icon: <PlaceIcon place={x} size={20} />, title: x.label, where: x.where, line: true }
+  const row = { s: x, date, icon: <PlaceIcon place={x} size={20} />, title: x.label, where: x.where, line: true, tag, action }
   if (x.pages.length === 0) return <SourceRow {...row} />
   return (
     <OpensTo row={row}>
       {x.pages.map((p) => (
-        <SourceRow key={`${p.url ?? ''}|${p.title}`} s={p} date={date} icon={null} title={p.label} where={null} line />
+        <SourceRow key={`${p.url ?? ''}|${p.title}`} s={p} date={date} icon={null} title={p.label} where={null} line {...share(p)} />
       ))}
     </OpensTo>
   )
@@ -232,8 +258,9 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
     return () => window.removeEventListener('keydown', onKey)
   }, [editing, close])
 
-  if (!ready) return null
   const groups = (data?.groups ?? []).filter((g) => g.items.length > 0)
+  const share = useShares({ start_ms: recorded.start_ms, end_ms: recorded.end_ms }, groups.flatMap((g) => g.items))
+  if (!ready) return null
   const date = dateKey(new Date(recorded.start_ms))
   const ask = () => {
     onClose()
@@ -269,7 +296,7 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
               <section key={g.key} data-project={g.color}>
                 <WorkHeading g={g} />
                 {g.items.map((x) => (
-                  <Item key={`${x.app.id}|${x.url ?? ''}|${x.title}`} x={x} date={date} />
+                  <Item key={`${x.app.id}|${x.url ?? ''}|${x.title}`} x={x} date={date} share={share} />
                 ))}
               </section>
             ))}

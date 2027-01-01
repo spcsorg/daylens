@@ -190,8 +190,9 @@ export function OpensTo({ row, children }: { row: ComponentProps<typeof SourceRo
 }
 
 /** A window or page: opens the thing itself; its menu keeps it out or removes it from the day.
- *  `line` puts where it was beside the title instead of under it, as in an open session. With `expands` it opens in place. */
-export function SourceRow({ s, date, icon, title = s.title, where, line, range, expands }: { s: Source; date: string; icon?: ReactNode; title?: string; where?: string | null; line?: boolean; range?: { from: number; to: number; when: string }; expands?: { open: boolean; toggle: () => void } }) {
+ *  `line` puts where it was beside the title instead of under it, as in an open session. With `expands` it opens in place.
+ *  `tag` stands before its time, and `action` with its menu. */
+export function SourceRow({ s, date, icon, title = s.title, where, line, range, expands, tag, action }: { tag?: ReactNode; action?: ReactNode; s: Source; date: string; icon?: ReactNode; title?: string; where?: string | null; line?: boolean; range?: { from: number; to: number; when: string }; expands?: { open: boolean; toggle: () => void } }) {
   const [menu, setMenu] = useState(false)
   const [remove, setRemove] = useState<RemoveTarget | null>(null)
   const toast = useToast()
@@ -225,9 +226,11 @@ export function SourceRow({ s, date, icon, title = s.title, where, line, range, 
           <span className="source-title">{title}</span>
           {place && <span className="source-where">{place}</span>}
         </span>
+        {tag}
         {s.ms > 0 ? <span className="source-ms">{duration(s.ms)}</span> : line && s.kind === 'visit' && <span className="source-ms">{clock(s.first_ms)}</span>}
       </button>
       <div className="source-more">
+        {action}
         <IconButton icon="more" label="More" onClick={() => setMenu((m) => !m)} />
         <Popover open={menu} onClose={() => setMenu(false)}>
           <button

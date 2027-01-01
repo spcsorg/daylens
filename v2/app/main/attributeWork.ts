@@ -137,12 +137,12 @@ function totals(hour: HourRow): Span[] {
 }
 
 // A client's name here is more likely a chat with friends, a film or a job advert, so it takes the person to say it was work.
-const PERSONAL_APPS = /^[\u200e\u200f\u202a-\u202e]*(whatsapp|messages|imessage|telegram|signal|messenger|wechat|viber|beeper|discord|facetime|instagram|facebook|tiktok|snapchat)\b/i
+const PERSONAL_APPS = /^[\u200e\u200f\u202a-\u202e]*(vlc|(windows )?media player|(movies|films) & tv|whatsapp|messages|imessage|telegram|signal|messenger|wechat|viber|beeper|discord|facetime|instagram|facebook|tiktok|snapchat)\b/i
 const PERSONAL_SITES = /^(.+\.)?(whatsapp\.com|telegram\.org|messenger\.com|messages\.google\.com|discord\.com|instagram\.com|facebook\.com|tiktok\.com|snapchat\.com|x\.com|twitter\.com|reddit\.com|pinterest\.com|youtube\.com|youtu\.be|netflix\.com|primevideo\.com|spotify\.com|music\.apple\.com|tv\.apple\.com|photos\.google\.com|linkedin\.com|indeed\.com|glassdoor\.com|jobinrwanda\.com|brightermonday\.[a-z.]+|myjobmag\.[a-z.]+)$|^(.+\.)?(jobs|careers)\..+$/
 const personal = (span: Span, site: string) => site ? PERSONAL_SITES.test(site) || kindOfWork({ ...span, site }) === 'media' : PERSONAL_APPS.test(span.app_name ?? '') || kindOfWork({ ...span, app_name: span.app_name ?? '' }) === 'media'
 
-/** `quiet`: an hour whose words don't count, as they can be about what was kept private. */
-export function daySnapshot(day: DayView, config: SyncConfig, corrections: Corrections = [], spans?: readonly Span[], quiet: (hour: HourRow) => boolean = () => false): DayBlock[] {
+/** `quiet`: an hour whose words don't count, as they can be about what was kept private. `whole`: the day with what is private or waiting still in it. */
+export function daySnapshot(day: DayView, config: SyncConfig, corrections: Corrections = [], spans?: readonly Span[], quiet: (hour: HourRow) => boolean = () => false, whole: readonly Span[] = spans ?? []): DayBlock[] {
   const attribute = matcher(config, corrections)
   const muted: { startMs: number; until: number }[] = []
   const visible = (all: readonly Span[]) => config.appRules?.length ? all.flatMap((span) => {
@@ -160,7 +160,7 @@ export function daySnapshot(day: DayView, config: SyncConfig, corrections: Corre
     const typed = !hour.edited || quiet(hour) || muted.some((x) => x.startMs < hour.end_ms && x.until > hour.start_ms) ? '' : [display(hour.title, 2048), display(hour.summary, 8192)].join('\n')
     const assignment = hour.edited ? editedAssignment(config, hour.summary) : undefined
     const until = Math.min(hour.end_ms, hour.recorded_until_ms ?? hour.end_ms)
-    const items = new Set(entries.filter((x) => x.s < until && x.e > hour.start_ms).map((x) => x.title ? JSON.stringify([x.app_id, x.site, fold(x.title)]) : x))
+    const items = new Set((whole.length ? whole : entries).filter((x) => x.s < until && x.e > hour.start_ms).map((x) => x.title ? JSON.stringify([x.app_id, x.site, fold(x.title)]) : x))
     const single = items.size === 1 && typeof [...items][0] === 'string'
     for (const span of entries) {
       const startMs = Math.max(hour.start_ms, span.s, cursor)

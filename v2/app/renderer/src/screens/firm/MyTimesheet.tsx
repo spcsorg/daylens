@@ -11,7 +11,7 @@ import { EmptyState } from '../../ui/status.tsx'
 import { Dialog, Popover, useToast } from '../../ui/overlays.tsx'
 import { NotYet, time, WeekControls, weekQuery } from './parts.tsx'
 import { weekSummary } from './summary.ts'
-import { edit, save, useDraft } from './week.ts'
+import { bring, edit, save, useDraft } from './week.ts'
 import './firm.css'
 
 const QUARTER = 15 * 60_000
@@ -131,17 +131,25 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
     || d.seconds > 0 || lines.some((l) => l.date === d.date)
     || here?.some((h) => h.date === d.date && (h.here_ms >= QUARTER || h.waits_ms >= 60_000)))
 
-  const needsTask = (l: WeekLine) => {
+  const needsTask = (l: WeekLine, week: MyWeek) => {
     const tasks = weekTasks(week.projects.find((p) => p.id === l.projectId), [], l)
     return tasks.unavailable || (tasks.required && !l.taskId)
   }
-  const wrong = (l: WeekLine) => needsTask(l) || !l.projectId || !(l.hours > 0 && l.hours <= 24 && Number.isInteger(l.hours * 4)) || !week.projects.some((p) => p.id === l.projectId && p.dates.includes(l.date))
+  const wrongIn = (week: MyWeek) => (l: WeekLine) => needsTask(l, week) || !l.projectId || !(l.hours > 0 && l.hours <= 24 && Number.isInteger(l.hours * 4)) || !week.projects.some((p) => p.id === l.projectId && p.dates.includes(l.date))
+  const wrong = wrongIn(week)
   const send = async (submit: boolean) => {
-    if (lines.some(wrong)) {
-      setChecked(true)
-      return toast({ text: lines.some(needsTask) ? 'Choose a task for each highlighted entry.' : 'Every entry needs a project and its time, in quarter hours.', error: true })
+    let now = { week, lines }
+    const waits = submit && here?.find((h) => h.waits_ms >= 60_000)?.date
+    if (waits && !lines.some(wrong)) {
+      const brought = await bring(week, waits)
+      if (typeof brought === 'string') return toast({ text: brought, error: true })
+      now = brought
     }
-    const failed = await save(week, submit, submit ? here?.find((h) => h.waits_ms >= 60_000)?.date : undefined)
+    if (now.lines.some(wrongIn(now.week))) {
+      setChecked(true)
+      return toast({ text: now.lines.some((l) => needsTask(l, now.week)) ? 'Choose a task for each highlighted entry.' : 'Every entry needs a project and its time, in quarter hours.', error: true })
+    }
+    const failed = await save(now.week, submit)
     if (failed) return toast({ text: failed, error: true })
     setChecked(false)
     toast({ text: submit ? 'Sent for approval.' : 'Saved.' })

@@ -8,7 +8,7 @@ import type { DayBlock, HeldReceipt, SyncBlock, SyncConfig } from '../shared/des
 import type { FirmDay, FirmShare } from '../shared/firm.ts'
 import { appCuts } from '../shared/managedApps.ts'
 import { HOUR_MS, dateOf, startOf, type Reader, type Span } from './queries.ts'
-import { sessionEnd } from './sessions.ts'
+import { itemKey, sessionEnd } from './sessions.ts'
 
 export type SyncRequest = { type: 'sync'; config: SyncConfig | null } | { type: 'sync-reject'; blocks: SyncBlock[] } | { type: 'sync-ack'; blocks: SyncBlock[]; held?: HeldReceipt[] }
 
@@ -66,20 +66,22 @@ export class ReaderSync {
   }
 
   /** The private stretches that touch a day. One kept while its session was going on lasts to that session's end, or midnight. */
-  private kept(date: string): Kept[] {
+  private kept(date: string, spans?: readonly Span[]): Kept[] {
     const [from, to] = [startOf(date), startOf(date, 1)]
-    return this.queue.kept().filter((k) => k.startMs < to && k.until > from).map((k) => {
+    const item = this.queue.keptItems(date)
+    const items = item ? (spans ?? this.reader.spans(from, Math.min(this.reader.now(), to))).filter((x) => item(itemKey(x))).map((x) => ({ startMs: x.s, endMs: x.e, until: x.e })) : []
+    return [...items, ...this.queue.kept().filter((k) => k.startMs < to && k.until > from).map((k) => {
       const until = k.endMs > from ? Math.max(k.until, sessionEnd(this.reader, k.endMs)) : k.until
       if (until === k.until) return k
       this.queue.extend({ ...k, until })
       return { ...k, until }
-    })
+    })]
   }
 
   /** A computer day's blocks, excluding private stretches and any work still waiting. */
-  private blocks(date: string, config: SyncConfig, examples: Corrections, waiting: Stretch[] = [], options: { loud?: boolean; spans?: Span[] } = {}): DayBlock[] {
+  private blocks(date: string, config: SyncConfig, examples: Corrections, waiting: Stretch[] = [], options: { loud?: boolean; spans?: Span[]; kept?: Kept[] } = {}): DayBlock[] {
     const spans = options.spans ?? this.reader.spans(startOf(date), Math.min(this.reader.now(), startOf(date, 1)))
-    const kept = this.kept(date)
+    const kept = options.kept ?? this.kept(date, spans)
     const visible = publicSpans(spans, kept)
     const open = waiting.length ? publicSpans(visible, waiting) : visible
     // What someone wrote about an hour can be about the part they kept private.
@@ -87,19 +89,19 @@ export class ReaderSync {
     const muted = rules?.length ? spans.flatMap((s) => appCuts(rules, s.s, s.e, s.app_name, s.app_id)) : []
     const hidden = options.loud ? muted : [...kept, ...muted]
     const quiet = (h: { start_ms: number }) => hidden.some((k) => k.startMs < h.start_ms + HOUR_MS && k.until > h.start_ms)
-    return daySnapshot(this.reader.day(date, { spans }), config, examples, open, quiet)
+    return daySnapshot(this.reader.day(date, { spans }), config, examples, open, quiet, spans)
   }
 
-  /** Work waits until local midnight, so it can be kept private first. Send now and sending the week release only that firm date. */
+  /** Work waits until midnight, both here and at the firm, so it can be kept private first. Send now and sending the week release only that firm date. */
   private waiting(date: string, zone: string) {
-    if (date < dateOf(this.reader.now())) return []
+    const now = this.reader.now()
     const legacy = this.queue.released(date)
     const first = localDate(startOf(date), zone)
     const last = localDate(startOf(date, 1) - 1, zone)
     return datesBetween(first, last).map((day) => ({
       startMs: Math.max(dayStart(day, zone), legacy, this.queue.released(releaseKey(day, zone))),
       until: dayEnd(day, zone),
-    })).filter((w) => w.startMs < w.until)
+    })).filter((w) => w.startMs < w.until && (date >= dateOf(now) || w.until > now))
   }
 
   /** What stays here, and what waits, on each firm day of a week. */
@@ -178,18 +180,55 @@ export class ReaderSync {
     })
   }
 
+  /** What the firm gets of each thing in a session, known by its keys. One it wouldn't get anyway has nothing to say. */
+  items(session: Interval, items: readonly string[][]): FirmShare[] | null {
+    const config = this.queue.config()
+    if (!config) return null
+    const date = dateOf(session.startMs)
+    const spans = this.reader.spans(startOf(date), Math.min(this.reader.now(), startOf(date, 1)))
+    let read: AttributionCorrection[] | undefined
+    const examples = () => (read ??= this.examples(config))
+    const client = (blocks: DayBlock[]) => blocks.filter((b) => b.clientId)
+    const goes = client(this.blocks(date, config, examples, [], { spans }))
+    const open = client(this.blocks(date, config, examples, [], { spans, kept: [] }))
+    const now = client(this.blocks(date, config, examples, this.waiting(date, config.timeZone), { spans }))
+    const own = Map.groupBy(spans.filter((x) => x.s < session.endMs && x.e > session.startMs), itemKey)
+    return items.map((keys) => {
+      const mine = keys.flatMap((key) => own.get(key) ?? []).map((x) => ({ startMs: Math.max(x.s, session.startMs), endMs: Math.min(x.e, session.endMs) }))
+      const of = (blocks: DayBlock[]) => blocks.filter((b) => mine.some((x) => b.startMs < x.endMs && b.endMs > x.startMs))
+      const going = of(goes)
+      if (!going.length) return { state: of(open).length ? 'private' : 'here', clients: [], waits: false }
+      const ids = new Set(going.map((b) => b.clientId))
+      return { state: 'firm', clients: config.clients.filter((c) => ids.has(c.id)).map((c) => c.name), waits: !of(now).length }
+    })
+  }
+
+  /** Keeps one thing in a session private for the rest of its day, or lets the firm have it. */
+  keepItem(session: Interval, keys: string[], on: boolean): void {
+    const date = dateOf(session.startMs)
+    this.queue.keepItems(date, keys, on)
+    // Given back out of a session kept whole, and the rest of it stays.
+    if (!on) for (const x of this.reader.spans(session.startMs, session.endMs)) if (keys.includes(itemKey(x))) this.queue.keep({ startMs: Math.max(x.s, session.startMs), endMs: Math.min(x.e, session.endMs) }, false)
+    this.dirty.add(date)
+  }
+
   /** Keeps a stretch private, taking back what the firm already had of it, or lets the firm have it. */
   keep(startMs: number, endMs: number, on: boolean): void {
     this.queue.keep({ startMs, endMs }, on)
+    if (!on) this.queue.keepItems(dateOf(startMs), [...new Set(this.reader.spans(startMs, endMs).map(itemKey))], false)
     for (let day = dateOf(startMs); day <= dateOf(endMs); day = dateOf(startOf(day, 1))) this.dirty.add(day)
   }
 
-  release(date: string): void {
+  /** Lets a firm day go up to now, or only up to `until` again when it couldn't. Says up to when it could go before. */
+  release(date: string, until?: number): number {
     const config = this.queue.config()
     if (!config) throw new Error('sync_config_unavailable')
-    const now = this.reader.now()
-    this.queue.release(releaseKey(date, config.timeZone), now)
-    this.dirty.add(dateOf(now))
+    const key = releaseKey(date, config.timeZone)
+    const before = this.queue.released(key)
+    this.queue.release(key, until ?? this.reader.now())
+    this.dirty.add(dateOf(dayStart(date, config.timeZone)))
+    this.dirty.add(dateOf(this.reader.now()))
+    return before
   }
 
   private *backfill(dates: Set<string>) {

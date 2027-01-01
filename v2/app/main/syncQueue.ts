@@ -65,6 +65,7 @@ export class SyncQueue {
       CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, startMs INTEGER NOT NULL, endMs INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS kept (startMs INTEGER PRIMARY KEY, endMs INTEGER NOT NULL, until INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS released (day TEXT PRIMARY KEY, until INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS kept_items (day TEXT NOT NULL, item BLOB NOT NULL, PRIMARY KEY (day, item)) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS active_day ON blocks(day) WHERE digest IS NOT NULL;
       CREATE INDEX IF NOT EXISTS pending_order ON blocks(startMs, id) WHERE pending IS NOT NULL;
     `)
@@ -123,6 +124,22 @@ export class SyncQueue {
     })()
   }
 
+  // A title is never written down here, not even one kept private.
+  private named = (key: string) => createHash('sha256').update(this.deviceId).update('\0').update(key).digest()
+
+  /** Whether the person kept a thing private that day, for as often as it comes back. Null when they kept none. */
+  keptItems(day: string): ((key: string) => boolean) | null {
+    const rows = this.db.prepare<[string], Buffer>('SELECT item FROM kept_items WHERE day = ?').pluck().all(day) as Buffer[]
+    if (!rows.length) return null
+    const items = new Set(rows.map((x) => x.toString('hex')))
+    return (key) => items.has(this.named(key).toString('hex'))
+  }
+
+  keepItems(day: string, keys: readonly string[], on: boolean): void {
+    const change = this.db.prepare(on ? 'INSERT OR IGNORE INTO kept_items (day, item) VALUES (?, ?)' : 'DELETE FROM kept_items WHERE day = ? AND item = ?')
+    this.db.transaction(() => keys.forEach((key) => change.run(day, this.named(key))))()
+  }
+
   /** Remembers how far a private stretch has gone on. */
   extend({ startMs, until }: Kept): void {
     this.db.prepare('UPDATE kept SET until = ? WHERE startMs = ? AND until < ?').run(until, startMs, until)
@@ -134,7 +151,7 @@ export class SyncQueue {
   }
 
   release(day: string, until: number): void {
-    this.db.prepare('INSERT INTO released (day, until) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET until = max(until, excluded.until)').run(day, until)
+    this.db.prepare('INSERT INTO released (day, until) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET until = excluded.until').run(day, until)
   }
 
   dates(): string[] {

@@ -71,6 +71,8 @@ export interface SessionItem extends Source {
   label: string
   // The site of a page whose title and icon alone wouldn't say where it was.
   where: string | null
+  // What it is that day, however often it was in front: its app or site, and its name.
+  keys: string[]
   // The site's pages, when this stands for more than one.
   pages: SessionItem[]
 }

@@ -111,7 +111,7 @@ test('explicit client and project names must resolve uniquely within current ass
 })
 
 test('a client named in a personal app or site stays here until the person says it was work', () => {
-  for (const app_name of ['WhatsApp', '\u200eWhatsApp', 'WhatsApp.exe', 'Messages', 'TV', 'Photos', 'Music', 'Spotify', 'Telegram']) assert.equal(block({ app_name, title: 'Reed Bay tasting tour' }).clientId, null, app_name)
+  for (const app_name of ['WhatsApp', '\u200eWhatsApp', 'WhatsApp.exe', 'Messages', 'TV', 'Photos', 'Music', 'Spotify', 'Telegram', 'VLC media player', 'Windows Media Player', 'Media Player']) assert.equal(block({ app_name, title: 'Reed Bay tasting tour' }).clientId, null, app_name)
   for (const site of ['web.whatsapp.com', 'www.youtube.com', 'm.youtube.com', 'www.linkedin.com', 'www.indeed.com', 'rw.indeed.com', 'www.jobinrwanda.com', 'jobs.example']) assert.equal(block({ app_name: 'Google Chrome', title: 'Accountant at Reed Bay', site }).clientId, null, site)
   for (const site of ['jobsheets.example', 'netbox.com', 'portal.example']) assert.equal(block({ app_name: 'Google Chrome', title: 'Accountant at Reed Bay', site }).clientId, 'reed', site)
   for (const app_name of ['Slack', 'Microsoft Teams', 'Mail', 'Writer']) assert.equal(block({ app_name, title: 'Reed Bay' }).clientId, 'reed', app_name)

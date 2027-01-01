@@ -89,6 +89,7 @@ export function startWorkSync({ config, upload, read, status, appVersion, lastSy
         return
       }
       status({ state: 'offline', lastSyncMs })
+      answer(asked.splice(0), false)
       timer = setTimeout(run, retry)
       retry = Math.min(retry * 3, 120_000)
     } finally {
