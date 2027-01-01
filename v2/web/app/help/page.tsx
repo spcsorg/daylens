@@ -12,17 +12,18 @@ const QUESTIONS = [
   {
     id: "what", ask: "What is Daylens?",
     answer: <>
-      <p>Daylens fills in your timesheet while you work. It notes which app you’re using and for how long, and puts the time you spend on a client on your timesheet. At the end of the week you check it and send it for approval.</p>
+      <p>Daylens is the app your firm uses to fill in timesheets. While you work, it notes which app you’re using and for how long, and puts the time you spend on a client on your timesheet. At the end of the week you check it and send it for approval.</p>
+      <p>Your firm can see your client time from the next day, before you send your week. The rest stays on your computer.</p>
     </>,
   },
   {
     id: "install", ask: "How do I install it, and why does Windows warn me?",
     answer: <>
-      <p>Windows warns you because Daylens doesn’t have a publisher’s certificate yet, so Windows doesn’t recognise it. Go on only if the file came from the link your firm sent you.</p>
+      <p>Windows warns you because Daylens doesn’t have a publisher’s certificate yet, so Windows doesn’t recognise it. Go on only if the link came from your firm. If you’re not sure, ask them first.</p>
       <ol>
-        <li>On your work computer, open that link. Sign in with your work email and the 6-digit code we send you, then choose <b>Download for Windows</b>.</li>
+        <li>On your work computer, open the link. Sign in with your work email and the 6-digit code Daylens emails you, then choose <b>Download for Windows</b>.</li>
         <li>
-          Edge may hold the file back. Point to it in <b>Downloads</b> and follow the marks.
+          Edge may hold the file back. Point to it in <b>Downloads</b>, then press the outlined buttons in this order.
           <EdgeWarning />
         </li>
         <li>
@@ -31,54 +32,58 @@ const QUESTIONS = [
         </li>
         <li>Daylens opens. Sign in with the same email and go on to <b>Start Daylens</b>. It records nothing before that.</li>
       </ol>
-      <p>You need Windows 11, but not an administrator. If there’s no <b>Run anyway</b>, your firm’s IT has to allow Daylens first.</p>
+      <p>You need Windows 11. You don’t need to be an administrator. If there’s no <b>Run anyway</b>, your firm’s IT has to allow Daylens first.</p>
     </>,
   },
   {
     id: "records", ask: "What does Daylens record?",
     answer: <>
-      <p>The app in front of you, the title of its window, and for how long. A title can be the name of a file or the subject of an email. In Edge, Chrome and other browsers, it records only that the browser was open, not the page.</p>
+      <p>The app in front of you, the title of its window, and for how long. A title can be the name of a file or the subject of an email.</p>
+      <p>On Windows, it doesn’t record which pages you open in Edge, Chrome and other browsers, only that you were using the browser. On a Mac, it records their titles and addresses too.</p>
       <p>It never records what you type, what’s inside your files and emails, your screen, sound or camera, or anything on your phone.</p>
-      <p>Daylens records whenever it’s running, evenings and weekends too, until you pause it.</p>
-      <p>The record stays on your computer. Someone with administrator access to that computer, like your firm’s IT, could open it. Daylens itself is told only that it was used or that it crashed, with no names and nothing about your work.</p>
+      <p>It starts when you sign in to your computer and records evenings and weekends too, until you pause it. Time when the computer is locked, or you’re away from it, doesn’t count.</p>
+      <p>If you use Claude Code or Codex, it also records when, and in which folder.</p>
+      <p>The record stays on your computer. What your firm gets is kept on Daylens’s servers. Daylens also hears that the app was used or that it crashed, with no names and nothing about your work.</p>
     </>,
   },
   {
     id: "sees", ask: "Who sees what I do?",
     answer: <>
-      <p>Your firm sees only the time Daylens matched to a client, and what you put on your timesheet. It gets each day after midnight, or sooner if you send it.</p>
+      <p>Your firm sees the time Daylens matched to a client, and any week you save or send. It gets each day after midnight, or sooner if you send it.</p>
       <dl>
-        <div><dt>Your director, admins and the owner</dt><dd>Your client work, day by day: when it started and ended, the client, the project, the app, and the kind of work, like a document or a meeting.</dd></div>
+        <div><dt>Your director, admins and the owner</dt><dd>Your client work, day by day: when it started and ended, the client, the project, the app, and the kind of work, like a document or a meeting. Also each week you save or send, with its hours and notes.</dd></div>
         <div><dt>Your approver</dt><dd>Your week once you’ve sent it: your entries, your notes, and the time Daylens recorded for clients each day.</dd></div>
         <div><dt>HR</dt><dd>Your name and work email, whether you’ve joined, whether you’ve sent your week, and its total hours.</dd></div>
-        <div><dt>Everyone else at your firm</dt><dd>Nothing.</dd></div>
-        <div><dt>Daylens support</dt><dd>What the owner sees, when they open your firm’s dashboard to help. Your firm’s log shows each visit.</dd></div>
+        <div><dt>Your firm’s IT</dt><dd>Nothing on the dashboard. But anyone with administrator access to your computer can open the whole record on it, including window titles and what you keep private.</dd></div>
+        <div><dt>Everyone else at your firm</dt><dd>Nothing with your name on it. Some can see a team’s total hours.</dd></div>
+        <div><dt>Daylens support</dt><dd>The same as the owner, when they open your firm’s dashboard to help. Your firm’s log shows each visit.</dd></div>
       </dl>
-      <p>None of them see window titles, file names, email subjects, or time that matched no client.</p>
+      <p>Nobody sees window titles, file names, email subjects or time that matched no client on the dashboard.</p>
     </>,
   },
   {
     id: "private", ask: "How do I keep something private?",
     answer: <>
-      <p>In <b>Today</b>, open that part of your day and choose <b>Keep private</b>, for all of it or for one thing in it. Do it before midnight, and before you send your week, and your firm never gets it.</p>
-      <Picture name="private" alt="Part of a day in Daylens. Each thing matched to a client shows the client’s name, and Keep private is at the top." />
-      <p>Look for anything personal that names a client, like a dinner at a hotel you work for. Daylens takes it for work.</p>
-      <p>After midnight, <b>Keep private</b> takes the time back from your firm, but someone may have seen it. Entries on a week you’ve saved or sent stay there.</p>
+      <p>In <b>Today</b>, open that part of your day, point to the thing and choose <b>Keep private</b>. Do it before midnight, and before you choose <b>Send now</b> or <b>Send for approval</b>, and your firm never gets it.</p>
+      <Picture name="private" alt="Part of a day in Daylens. Pointing to one thing shows Keep private beside its client." />
+      <p>Look for anything personal that names a client, like dinner at a hotel that’s one of your clients. Daylens takes it for work.</p>
+      <p>After midnight, <b>Keep private</b> takes the time back, but your director may have seen it. It doesn’t change a week you’ve already saved or sent.</p>
+      <p>If you’re given a new client, earlier time that names it goes to your firm too.</p>
     </>,
   },
   {
     id: "clients", ask: "How does my time get to the right client?",
     answer: <>
-      <p>Daylens looks for the client’s name in the window’s title. Work on “Orchard Hotels payroll.xlsx” goes to Orchard Hotels, so put the client’s name in your file names.</p>
+      <p>Daylens looks for your clients’ names in window titles. Work on “Orchard Hotels payroll.xlsx” goes to Orchard Hotels, so put the client’s whole name in your file names.</p>
       <p>If you have one project for that client, the time goes on it. If you have more, you choose which.</p>
-      <p>Daylens can’t tell which client a website is for. Add that time yourself.</p>
+      <p>It doesn’t look for names of one word, because they turn up outside work too. On Windows, it can’t tell which client a website is for. Add that time yourself.</p>
     </>,
   },
   {
     id: "fix", ask: "Something in my week is wrong. How do I fix it?",
     answer: <>
-      <p>Open <b>My timesheet</b> and change the project, what you did or the hours. Use <b>+</b> to add something and <b>✕</b> to take it off.</p>
-      <p>Time that matched no client is under each day, and only you can see it. If it was work, choose <b>Add to timesheet</b>.</p>
+      <p>Open <b>My timesheet</b> and change the project, what you did or the hours. Use <b>+</b> to add an entry and <b>✕</b> to take one off.</p>
+      <p>Time that matched no client is under each day, and your firm doesn’t get it. If it was work, choose <b>Add to timesheet</b>, then choose the project and change the hours if only some of it was.</p>
       <p>If a project isn’t in the list, choose <b>Request a project</b>.</p>
     </>,
   },
@@ -86,16 +91,17 @@ const QUESTIONS = [
     id: "friday", ask: "What do I do on Friday?",
     answer: <>
       <p>When you’ve finished work, open <b>My timesheet</b>, read through each day and choose <b>Send for approval</b>.</p>
-      <Picture name="timesheet" alt="A week in My timesheet, with the client and project, what was done and the hours for each day, and Send for approval at the bottom." />
-      <p>If something you worked on isn’t there yet, Daylens adds it and asks you to check it. Every entry needs a project. Then send again.</p>
-      <p>You can’t change a week once it’s sent. If you forget to send it, Daylens reminds you on Monday, and you can still send it then.</p>
+      <Picture name="timesheet" alt="A day in My timesheet, with its client and project, what was done and the hours. Add to timesheet is under it, and Send for approval is at the bottom." />
+      <p>If Daylens recorded client time that isn’t there yet, it adds it and stops so you can check. Every entry needs a project. Then choose <b>Send for approval</b> again.</p>
+      <p>Not finished? <b>Save</b> keeps your changes. Your director and admins can see a saved week.</p>
+      <p>If you forget to send it, a notification reminds you on Monday, and you can still send it then. Once it’s sent, you can’t change it yourself.</p>
     </>,
   },
   {
     id: "sent-back", ask: "My week was sent back. What now?",
     answer: <>
       <p>Open <b>My timesheet</b> and go to that week. Your approver’s note is at the top. Fix what it says and choose <b>Send again</b>.</p>
-      <p>Daylens doesn’t email you when a week is sent back, so look again a day or two after you send it.</p>
+      <p>Daylens doesn’t email or notify you when a week is sent back. Look at the week until it says <b>Approved</b>.</p>
       <p>If you spot a mistake yourself after sending, choose <b>Request a change</b>. You can edit the week once it’s sent back.</p>
     </>,
   },
@@ -115,17 +121,22 @@ const QUESTIONS = [
   {
     id: "claude", ask: "What can Claude read?",
     answer: <>
-      <p>Nothing, unless you connect it. Then Claude can see what you can see on your firm’s dashboard: your weeks, with the clients, hours and notes. It can’t change, send or approve hours.</p>
-      <p>The same goes for your director. If they connect Claude, it can see the hours they can see, and that includes yours.</p>
-      <p>If your firm has turned on <b>Chat</b> in Daylens, asking it a question is different. Claude gets what it needs from the record on your computer, and that can include window titles. They stay off your firm’s dashboard.</p>
+      <p>Claude can read your firm’s dashboard only when someone connects it, and then only what that person can see. If you connect it, that’s your own weeks, with the clients, hours and notes. If your director does, it includes yours.</p>
+      <p>It can’t change, send or approve hours. If you say yes, it can ask for a week you’ve sent to be sent back.</p>
+      <p><b>Chat</b> in Daylens is different. If your firm has turned it on and you ask something, the AI your firm chose, Claude or ChatGPT, reads what it needs from the record on your computer. That can include window titles and time you kept private. None of it goes on your firm’s dashboard.</p>
     </>,
   },
   {
     id: "pause", ask: "How do I pause it or remove it?",
     answer: <>
       <p>To pause, click the Daylens icon near the clock and choose how long. Your firm isn’t told.</p>
-      <p>To remove it, open Windows <b>Settings</b>, then <b>Apps</b>, <b>Installed apps</b>, and uninstall Daylens Enterprise. The record stays on your computer, so delete it first in Daylens: <b>Settings</b>, <b>Recording &amp; privacy</b>, <b>Delete history</b>, <b>Everything</b>.</p>
-      <p>Deleting it also takes back the time your firm already has, the next time Daylens is online. Weeks you’ve saved or sent stay.</p>
+      <p>To remove it:</p>
+      <ol>
+        <li>While you’re online, open <b>Settings</b> in Daylens, then <b>Recording &amp; privacy</b>, <b>Delete history</b>, <b>Everything</b>. This also takes back the time your firm has, but not weeks you’ve saved or sent.</li>
+        <li>In <b>Settings</b>, <b>Account</b>, wait until <b>Sync</b> shows a time after that.</li>
+        <li>In Windows <b>Settings</b>, open <b>Apps</b>, then <b>Installed apps</b>, and uninstall Daylens Enterprise.</li>
+      </ol>
+      <p>If you only uninstall it, the record stays on your computer and your firm keeps what it has.</p>
     </>,
   },
 ];

@@ -11,7 +11,7 @@ export function Picture({ name, alt }: { name: keyof typeof PICTURES; alt: strin
   return (
     <picture>
       <source media="(prefers-color-scheme: dark)" srcSet={dark.src} />
-      <img src={light.src} width={light.width} height={light.height} alt={alt} loading="lazy" />
+      <img className={name} src={light.src} width={light.width} height={light.height} alt={alt} loading="lazy" />
     </picture>
   );
 }
