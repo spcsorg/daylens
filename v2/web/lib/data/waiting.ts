@@ -94,7 +94,7 @@ export function sendClients(session: Session, input: unknown, db: Db = appDb()) 
   const sent = readList(input);
   return asEditor(session, db, async (tx, t, access) => {
     const teams = new Map(teamsOf(t, access).map((x) => [key(x.name), x.id]));
-    // No team means every team, so a name that isn't one is sent back instead of read as none.
+    // A name that isn't a team is sent back instead of read as none.
     const unknown = sent.find((x) => x.team && !teams.has(key(x.team)));
     if (unknown) throw new ValidationError({ clients: `“${unknown.team}” isn’t a team this person can pick. Use a name from list_teams, or ask the person.` });
     const isHere = ({ name, project }: Sent) => {
@@ -185,7 +185,7 @@ export function approveWaiting(session: Session, seen: Seen[], db: Db = appDb())
       let client = findClient(t, access, row.name);
       if (!client) {
         const letters = row.name.normalize("NFKD").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3) || "C";
-        const code = free(clientsOf(t, access), (n) => (n === 1 ? letters : `${letters}${n}`));
+        const code = free(clientsOf(t, access), (n) => `${letters}${n}`);
         client = await addClient(tx, t, access, { name: row.name, code, billable: true, aliases: [], domains: [], emailDomains: [] }, from);
         added.clients++;
       }

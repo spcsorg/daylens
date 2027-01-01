@@ -64,13 +64,12 @@ const WAYS: [string, string, (name: string, code: string) => Promise<unknown>][]
     await putOnClient(as(owner), clientId, { teamId: team("Advisory") }, env.db);
   }],
   ["a checked list, for one team", "PB", (name, code) => addClients(as(owner), [{ ...row, name, code, teamIds: [team("Advisory")] }], env.db)],
-  ["a checked list, for every team", "PC", (name, code) => addClients(as(owner), [{ ...row, name, code }], env.db)],
+  ["a checked list, for two teams", "PC", (name, code) => addClients(as(owner), [{ ...row, name, code, teamIds: [team("Advisory"), team("Tax")] }], env.db)],
   ["setup's Continue", "PD", async (name, code) => {
-    await createClient(as(owner), { ...blank, name, code }, env.db);
+    await createClient(as(owner), { ...blank, name, code, teamIds: [team("Advisory")] }, env.db);
     await finishStep(as(owner), "clients", env.db);
   }],
   ["Claude's list, for one team", "PE", (name) => fromClaude([{ name, team: "Advisory" }])],
-  ["Claude's list, for every team", "PF", (name) => fromClaude([{ name }])],
 ];
 
 it.each(WAYS)("takes teams off a client added through %s once it's private, and only a choice puts someone back", async (_, code, add) => {
@@ -99,6 +98,22 @@ it.each(WAYS)("takes teams off a client added through %s once it's private, and 
   expect(await whereSeen(name)).toEqual([]);
   await putOnClient(as(owner), client, { memberId: adviser.memberId }, env.db);
   expect(await whereSeen(name)).toEqual(EVERYWHERE);
+});
+
+it.each<[string, string, (name: string, code: string) => Promise<unknown>]>([
+  ["a checked list", "NA", (name, code) => addClients(as(owner), [{ ...row, name, code }], env.db)],
+  ["setup's Continue", "NB", async (name, code) => {
+    await createClient(as(owner), { ...blank, name, code }, env.db);
+    await finishStep(as(owner), "clients", env.db);
+  }],
+  ["Claude's list", "NC", (name) => fromClaude([{ name }])],
+])("opens a client added through %s without a team to nobody", async (_, code, add) => {
+  const name = `Tansy ${code}`;
+  await add(name, code);
+  // A director sees every client's name that isn't private, on a team or not.
+  expect((await whereSeen(name)).filter((where) => !where.includes("director"))).toEqual([]);
+  await finishStep(as(owner), "clients", env.db);
+  expect((await env.pool.query("select 1 from assignments a join projects p on p.id = a.project_id where p.client_id = $1", [await idOf(name)])).rowCount).toBe(0);
 });
 
 it("keeps a client private when a stale checked list restores it and adds a project", async () => {
