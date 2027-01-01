@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { allSeen, choose, clientFirst, leftOut, sawLine, weekTasks, withoutProject, type Seen } from "../../../app/shared/weekTasks";
+import { allSeen, bringIn, choose, clientFirst, leftOut, sawEdit, sawLine, weekTasks, withoutProject, type Seen } from "../../../app/shared/weekTasks";
 import type { MyWeek, WeekLine } from "@/lib/data/my-week";
 import { addDays, isoWeekday } from "@/lib/domain/time";
 import { dayRange, hrs, longDate } from "@/lib/format";
@@ -20,12 +20,12 @@ export function WeekEditor({ week, current, summary, connector, request, project
   const [saved, setSaved] = useState(false);
   const [everyDay, setEveryDay] = useState(false);
   const [busy, start] = useTransition();
-  const seen = useRef<Seen>({});
+  const [seen, setSeen] = useState<Seen>({});
   const { weekStart, status, projects } = week;
   const lines = draft ?? week.lines;
   const editable = status === "draft" || status === "rejected";
   // A week whose time has no project yet is still one to send: sending puts that time on the sheet.
-  const sendable = lines.length > 0 || leftOut(week, lines).length > 0;
+  const sendable = lines.length > 0 || leftOut(week, lines, seen).length > 0;
   const end = addDays(weekStart, 6);
   const recorded = week.tracked.reduce((sum, day) => sum + day.seconds, 0);
   const unused = !projects.some((project) => project.dates.length);
@@ -61,6 +61,7 @@ export function WeekEditor({ week, current, summary, connector, request, project
   function change(next: WeekLine[]) {
     setError(null);
     setSaved(false);
+    setSeen((before) => sawEdit(week, lines, next, before));
     // Taking back the only entry of an unsaved week leaves nothing to save.
     setDraft(next.length || week.lines.length ? next : null);
   }
@@ -68,11 +69,11 @@ export function WeekEditor({ week, current, summary, connector, request, project
   function save(submit: boolean) {
     setError(null);
     // Anything recorded that the week would leave out goes on the sheet first, for them to fill in or take off.
-    const more = submit ? leftOut(week, lines, seen.current) : [];
-    if (submit) seen.current = allSeen(week);
+    const { lines: next, more } = submit ? bringIn(week, lines, seen) : { lines, more: [] };
     if (more.length) {
-      change([...lines, ...more]);
+      change(next);
       requestAnimationFrame(() => document.querySelector(`.week-card[aria-label="${longDate(more[0]!.date)}"]`)?.scrollIntoView({ block: "nearest" }));
+      setSeen(allSeen(week));
       return setError(more.some((line) => !line.projectId) ? "Every entry needs a project and its time, in quarter hours." : "There’s more work for this week. Check it, then send.");
     }
     start(async () => {
@@ -80,6 +81,8 @@ export function WeekEditor({ week, current, summary, connector, request, project
         .catch(() => "We couldn’t reach Daylens. Check your connection and try again.");
       if (failure) return setError(failure);
       setDraft(null);
+      // A week that comes back is looked at afresh.
+      if (submit) setSeen({});
       setSaved(!submit);
     });
   }
@@ -177,8 +180,8 @@ export function WeekEditor({ week, current, summary, connector, request, project
                           placeholder="What did you work on?" value={line.description} onChange={(e) => update({ description: e.target.value })} />
                         <button type="button" className="icon-btn" aria-label={`Remove entry ${i + 1} for ${day}`} title="Remove entry"
                           onClick={() => {
-                            seen.current = { ...seen.current, ...sawLine(week, line) };
                             change(lines.filter((r) => r !== line));
+                            setSeen((before) => ({ ...before, ...sawLine(week, line) }));
                           }}><Icon name="x" /></button>
                         {expired && <p className="field-error">This project is no longer assigned. Choose another project or remove this entry.</p>}
                       </div>
