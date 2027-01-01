@@ -1,0 +1,36 @@
+.help { min-height: 100%; padding: 0 32px 96px; color: var(--ent-ink); font: 400 16px/26px var(--sans); }
+.help header { max-width: 1040px; margin: 0 auto; padding: 24px 0; }
+.help header a { display: inline-flex; align-items: center; gap: 8px; font: var(--ent-headline); }
+.help main { display: grid; grid-template-columns: 280px minmax(0, 640px); gap: 0 88px; max-width: 1040px; margin: 0 auto; }
+.help h1 { grid-column: 1 / -1; padding: 40px 0 48px; font: 600 40px/46px var(--sans); letter-spacing: -0.02em; }
+.help nav { position: sticky; top: 24px; align-self: start; max-height: calc(100dvh - 48px); overflow-y: auto; }
+.help nav ul { margin: 0; padding: 0; list-style: none; }
+.help nav a { display: block; padding: 6px 0; font: 400 14px/20px var(--sans); color: var(--ent-secondary); }
+.help nav a:hover { color: var(--ent-action); }
+
+.help section { scroll-margin-top: 24px; padding-bottom: 56px; }
+.help h2 { margin-bottom: 12px; font: 600 22px/28px var(--sans); letter-spacing: -0.01em; text-wrap: balance; }
+.help section > * + p { margin-top: 12px; }
+.help section > p:first-of-type { margin-top: 0; }
+.help b { font-weight: 600; }
+.help ol { display: grid; gap: 16px; margin: 20px 0; padding-left: 22px; }
+.help ol :is(.start-edge, .start-warning) { margin-block: 12px 4px; }
+.help dl { margin: 20px 0; border-top: 1px solid var(--ent-line); }
+.help dl > div { display: grid; grid-template-columns: 184px 1fr; gap: 0 24px; padding: 12px 0; border-bottom: 1px solid var(--ent-line); }
+.help dt { font-weight: 600; }
+.help dd { margin: 0; }
+.help img { display: block; width: 100%; height: auto; margin: 20px 0; border: 1px solid var(--ent-line); border-radius: 12px; }
+.help footer { color: var(--ent-muted); }
+
+@media (max-width: 900px) {
+  .help { padding: 0 20px 64px; }
+  .help header { padding: 16px 0; }
+  .help main { display: block; max-width: 640px; }
+  .help h1 { padding: 24px 0 16px; font-size: 34px; line-height: 40px; }
+  .help nav { position: static; max-height: none; margin-bottom: 48px; border-top: 1px solid var(--ent-line); }
+  .help nav a { padding: 12px 0; border-bottom: 1px solid var(--ent-line); font-size: 16px; line-height: 22px; color: var(--ent-action); }
+  .help dl > div { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.help) { scroll-behavior: smooth; }
+}

@@ -1,6 +1,7 @@
 "use client";
 
 import { ClerkFailed, useClerk, useSignIn } from "@clerk/nextjs";
+import Link from "next/link";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { webEvent } from "@/lib/productEvents";
 import { expiredCode, sendCode, verifyCode, wrongCode } from "./code";
@@ -180,6 +181,7 @@ export function WorkEmail({ next }: { next?: string }) {
             Continue
           </button>
         </div>
+        {!checking && (!next || next === "/start") && <div className="wl-code-links"><Link href="/help">Help</Link></div>}
         {checking && (
           <div className="wl-code-links">
             <button type="button" disabled={!!busy || seconds > 0} onClick={() => void submit()}>

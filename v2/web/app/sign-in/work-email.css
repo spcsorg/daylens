@@ -9,6 +9,9 @@
 
 .painted .wl-content > form.wl-content { width: 100%; max-width: none; }
 
+.wl-code-links a { color: var(--action); }
+.wl-code-links a:hover { text-decoration: underline; }
+
 /* iPhones zoom into a field with smaller words. */
 @media (max-width: 850px), (pointer: coarse) {
   .welcome.painted :is(.wl-email, .wl-code) input { font-size: 16px; }

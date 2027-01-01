@@ -1,6 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { webIdentity } from "@/lib/auth";
 import { appDb } from "@/lib/db/client";
@@ -37,6 +38,7 @@ export default async function Start() {
             <p>Use a Mac or Windows PC.</p>
           </div>
           <CopyLink />
+          <div className="wl-code-links"><Link href="/help">Help</Link></div>
         </div>
       </SignInShell>
     );

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { FIRM_TRANSFER, FIRM_CHAT, FIRM_FOLDERS, OFF_DASHBOARD, PRIVATE_ITEMS, FIRM_SEES, FIRM_WEEK, FIRM_WHEN, FIRM_WHO, firmSees } from "../../../app/renderer/src/screens/onboarding/copy";
 import { Icon } from "../ui/Icon";
@@ -7,37 +8,50 @@ import { Dialog } from "../ui/controls";
 import type { WorkPlatform } from "../../../app/shared/workRelease";
 import { installerLink } from "./actions";
 
+/** Edge holding the file back, with the places to press outlined. */
+export function EdgeWarning() {
+  return (
+    <div className="start-edge" role="img" aria-label="Daylens Enterprise isn’t commonly downloaded. Choose More actions, Keep, then the arrow next to Delete and Keep anyway.">
+      <div>
+        <Icon name="alert" />
+        <span>Daylens-Enterprise-…exe isn’t commonly downloaded</span>
+        <span className="start-mark">⋯</span>
+        <Icon name="arrow-right" />
+        <span className="start-mark">Keep</span>
+      </div>
+      <div>
+        <span>Make sure you trust…</span>
+        <span className="start-delete">Delete <span className="start-mark"><Icon name="chevron-down" /></span></span>
+        <Icon name="arrow-right" />
+        <span className="start-mark">Keep anyway</span>
+      </div>
+    </div>
+  );
+}
+
+export function WindowsWarning() {
+  return (
+    <div className="start-warning" aria-hidden="true">
+      <b>Windows protected your PC</b>
+      <span className="start-mark">More info</span>
+      <span className="start-mark start-run">Run anyway</span>
+    </div>
+  );
+}
+
 export function WindowsSteps({ edge, email, ask }: { edge: boolean; email: string; ask: string | null }) {
   return (
     <ol className="start-steps">
       <li>
         {edge ? <>
           In Edge’s <b>Downloads</b>, point to the file if you see this warning.
-          <div className="start-edge" role="img" aria-label="Daylens Enterprise isn’t commonly downloaded. Choose More actions, Keep, then the arrow next to Delete and Keep anyway.">
-            <div>
-              <Icon name="alert" />
-              <span>Daylens-Enterprise-…exe isn’t commonly downloaded</span>
-              <span className="start-mark">⋯</span>
-              <Icon name="arrow-right" />
-              <span className="start-mark">Keep</span>
-            </div>
-            <div>
-              <span>Make sure you trust…</span>
-              <span className="start-delete">Delete <span className="start-mark"><Icon name="chevron-down" /></span></span>
-              <Icon name="arrow-right" />
-              <span className="start-mark">Keep anyway</span>
-            </div>
-          </div>
+          <EdgeWarning />
           Choose <b>Open file</b>.
         </> : <>In <b>Downloads</b>, open the Daylens Enterprise file.</>}
       </li>
       <li>
         If Windows doesn’t recognize Daylens, choose <b>More info</b>, then <b>Run anyway</b>.
-        <div className="start-warning" aria-hidden="true">
-          <b>Windows protected your PC</b>
-          <span className="start-mark">More info</span>
-          <span className="start-mark start-run">Run anyway</span>
-        </div>
+        <WindowsWarning />
         {!ask && <>Blocked? Ask whoever set up Daylens.</>}
       </li>
       <li>Daylens opens. Sign in with {email}.</li>
@@ -84,6 +98,7 @@ export function Download({ firm, email, ask, platform, edge = false }: { platfor
       </div>
       <div className="wl-code-links">
         <button type="button" onClick={() => setSees(true)}>{firmSees(firm)}</button>
+        <Link href="/help">Help</Link>
       </div>
       {(downloaded || state === "failed") && ask && <p className="start-note">Can’t install it? Ask {ask}.</p>}
       {sees && (
