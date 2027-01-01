@@ -170,6 +170,7 @@ export function addClients(session: Session, rows: NewClient[], db: Db = appDb()
         const hide = client.private || fields.private;
         await changeClient(tx, t, access, id, { ...fields, private: hide });
         client.private = hide;
+        client.billable = billable;
         t.clientTeams = t.clientTeams.filter((x) => x.clientId !== id);
       } else {
         const { id } = client;

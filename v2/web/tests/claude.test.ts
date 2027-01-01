@@ -294,7 +294,7 @@ it("keeps a sent list waiting, never adds it, and doesn't double it", async () =
   expect((await list(access_token, clients)).structuredContent).toEqual(first);
   await list(access_token, [{ name: "MARLOW BAKERY", project: "2026 Audit", team: "Tax" }]);
   expect((await getWaiting(as("Paul Mwangi"), env.db)).map(({ name, project, team, isNew }) => [name, project, team, isNew])).toEqual([
-    ["Hollin Estates", "Client work", "Everyone", true], ["MARLOW BAKERY", "2026 Audit", "Tax", true], ["sorrel insurance", "Client work", "Everyone", true],
+    ["Hollin Estates", "Client work", null, true], ["MARLOW BAKERY", "2026 Audit", "Tax", true], ["sorrel insurance", "Client work", null, true],
   ]);
   expect(await q("select id from clients")).toEqual(before);
   expect((await audited("client_list.sent")).map((r) => r.detail)).toEqual(["4 clients, 1 already in Daylens", "4 clients, 1 already in Daylens", "1 client"]);
@@ -326,7 +326,7 @@ it("adds only what the person picks, with codes, projects and teams, all or noth
   ]);
   const rows = await getWaiting(paul, env.db);
   expect(rows.find((r) => r.name === "Marsh & Co")).toMatchObject({ project: "Client work", team: "Tax" });
-  expect(rows.find((r) => r.name === "Sorrel Insurance")).toMatchObject({ project: "Client work", team: "Everyone" });
+  expect(rows.find((r) => r.name === "Sorrel Insurance")).toMatchObject({ project: "Client work", team: null });
   expect(rows.find((r) => r.name === "Lakeside")).toMatchObject({ isNew: false, team: "Accounting, Tax" });
   const picked = rows.filter((r) => r.name !== "Not this one");
 
@@ -341,15 +341,14 @@ it("adds only what the person picks, with codes, projects and teams, all or noth
   const both = await Promise.allSettled([approveWaiting(paul, picked, env.db), approveWaiting(paul, picked, env.db)]);
   expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
   expect(both.find((r) => r.status === "fulfilled")).toMatchObject({ value: { clients: 3, projects: 5 } });
-  const everyone = env.tables.teams.map((t) => t.name).sort();
   expect(await q(`select c.name, c.code, p.name as project, p.code as project_code, array_agg(t.name order by t.name) as teams from clients c
     left join projects p on p.client_id = c.id left join assignments a on a.project_id = p.id left join teams t on t.id = a.team_id
     where c.name in ('Marlow Bakery', 'Marsh & Co', 'Sorrel Insurance') or p.name = 'Stock count' group by c.name, c.code, p.name, p.code order by c.name, p.name`)).toEqual([
     { name: "Lakeside Breweries", code: "LKB", project: "Stock count", project_code: "LKB-1", teams: ["Accounting", "Tax"] },
-    { name: "Marlow Bakery", code: "MAR", project: "2026 audit", project_code: "MAR-1", teams: ["Accounting"] },
-    { name: "Marlow Bakery", code: "MAR", project: "Payroll", project_code: "MAR-2", teams: everyone },
+    { name: "Marlow Bakery", code: "MAR1", project: "2026 audit", project_code: "MAR1-1", teams: ["Accounting"] },
+    { name: "Marlow Bakery", code: "MAR1", project: "Payroll", project_code: "MAR1-2", teams: [null] },
     { name: "Marsh & Co", code: "MAR2", project: "Client work", project_code: "MAR2-1", teams: ["Tax"] },
-    { name: "Sorrel Insurance", code: "SOR", project: "Client work", project_code: "SOR-1", teams: everyone },
+    { name: "Sorrel Insurance", code: "SOR1", project: "Client work", project_code: "SOR1-1", teams: [null] },
   ]);
   expect(await q("select c.name, t.name as team from client_teams x join clients c on c.id = x.client_id join teams t on t.id = x.team_id where c.name in ('Marlow Bakery', 'Marsh & Co', 'Sorrel Insurance') order by c.name"))
     .toEqual([{ name: "Marlow Bakery", team: "Accounting" }, { name: "Marsh & Co", team: "Tax" }]);
@@ -369,16 +368,14 @@ it("adds only what the person picks, with codes, projects and teams, all or noth
 it("adds exactly what the list shows, whatever order its rows are in and whatever was added since", async () => {
   const paul = as("Paul Mwangi");
   const { access_token } = await connect(paul);
-  const everyone = env.tables.teams.map((t) => t.name).sort().join(", ");
   const made = async (client: string) => (await q<{ project: string; team: string | null }>(`select p.name as project, string_agg(t.name, ', ' order by t.name) as team from clients c join projects p on p.client_id = c.id
-    left join assignments a on a.project_id = p.id left join teams t on t.id = a.team_id where c.name = $1 group by p.name order by p.name`, [client]))
-    .map((r) => ({ ...r, team: r.team === everyone ? "Everyone" : r.team }));
+    left join assignments a on a.project_id = p.id left join teams t on t.id = a.team_id where c.name = $1 group by p.name order by p.name`, [client]));
   const shown = async () => (await getWaiting(paul, env.db)).map((r) => ({ project: r.project, team: r.team })).sort((a, b) => a.project!.localeCompare(b.project!));
   const orders = (name: string) => [[{ name, project: "Audit 2026" }, { name, team: "Tax" }], [{ name, team: "Tax" }, { name, project: "Audit 2026" }]];
   for (const [client, rows] of [["Pella Mills", orders("Pella Mills")[0]!], ["Quill Press", orders("Quill Press")[1]!]] as const) {
     await list(access_token, rows);
     const before = await shown();
-    expect(before).toEqual([{ project: "Audit 2026", team: "Everyone" }, { project: "Client work", team: "Tax" }]);
+    expect(before).toEqual([{ project: "Audit 2026", team: null }, { project: "Client work", team: "Tax" }]);
     await approveWaiting(paul, await getWaiting(paul, env.db), env.db);
     expect(await made(client), client).toEqual(before);
   }
@@ -430,15 +427,13 @@ it("adds nothing when a row would no longer make what the person saw", async () 
   const [payroll] = await q<{ id: string }>("insert into teams (org_id, name) values ($1, 'Payroll') returning id", [org]);
   await list(access_token, [{ name: "Alder Clinic", team: "Payroll" }, { name: "Briar Motors" }]);
   const seen = await getWaiting(paul, env.db);
-  expect(seen.map((r) => r.team)).toEqual(["Payroll", "Everyone"]);
-  // Without its team, the first client would go to everyone.
+  expect(seen.map((r) => r.team)).toEqual(["Payroll", null]);
+  // Without its team, the first client would go to nobody.
   await q("delete from teams where id = $1", [payroll!.id]);
   await expect(approveWaiting(paul, [seen[0]!], env.db)).rejects.toThrow("That list has changed");
-  // The second no longer goes to the team that's gone.
-  await expect(approveWaiting(paul, [seen[1]!], env.db)).rejects.toThrow("That list has changed");
   expect(await q("select 1 from clients where name in ('Alder Clinic', 'Briar Motors')")).toEqual([]);
   const now = await getWaiting(paul, env.db);
-  expect(now.map((r) => [r.name, r.team])).toEqual([["Alder Clinic", "Everyone"], ["Briar Motors", "Everyone"]]);
+  expect(now.map((r) => [r.name, r.team])).toEqual([["Alder Clinic", null], ["Briar Motors", null]]);
   await expect(approveWaiting(paul, now.map((r) => ({ ...r, project: "Something else" })), env.db)).rejects.toThrow("That list has changed");
   expect(await approveWaiting(paul, now, env.db)).toEqual({ clients: 2, projects: 2 });
 });
@@ -450,21 +445,21 @@ it("gives a team admin's Claude their own teams, and refuses a team they have lo
   expect((await list(access_token, [{ name: "Tamsin Foods", team: "Advisory" }, { name: "Fern Books", team: "Tax" }])).content[0].text).toMatch(/^“Advisory” isn’t a team this person can pick/);
   await list(access_token, [{ name: "Tamsin Foods" }, { name: "Fern Books", team: "Tax" }]);
   const before = await getWaiting(diane, env.db);
-  expect(before.map((r) => [r.name, r.team])).toEqual([["Fern Books", "Tax"], ["Tamsin Foods", "Accounting, Tax"]]);
+  expect(before.map((r) => [r.name, r.team])).toEqual([["Fern Books", "Tax"], ["Tamsin Foods", null]]);
   const tax = env.tables.teams.find((t) => t.name === "Tax")!.id;
   await q("delete from access_grants where member_id = $1 and team_id = $2", [diane.memberId, tax]);
   const fewer = await getWaiting(diane, env.db);
-  expect(fewer.map((r) => [r.name, r.team])).toEqual([["Fern Books", null], ["Tamsin Foods", "Accounting"]]);
+  expect(fewer.map((r) => [r.name, r.team])).toEqual([["Fern Books", null], ["Tamsin Foods", null]]);
   for (const rows of [before, fewer, [fewer[0]!]]) await expect(approveWaiting(diane, rows, env.db)).rejects.toThrow(AccessError);
-  await expect(approveWaiting(diane, [before[1]!], env.db)).rejects.toThrow("That list has changed");
   expect(await q("select 1 from clients where name in ('Tamsin Foods', 'Fern Books')")).toEqual([]);
   await q("insert into access_grants (org_id, member_id, team_id, level) values ($1, $2, $3, 'everything')", [env.tables.orgs[0]!.id, diane.memberId, tax]);
-  // Getting the team back widens what Add would do, so neither row can be added as it was shown without it.
-  for (const row of fewer) await expect(approveWaiting(diane, [row], env.db)).rejects.toThrow("That list has changed");
+  // Getting the team back widens what Add would do, so that row can't be added as it was shown without it.
+  await expect(approveWaiting(diane, [fewer[0]!], env.db)).rejects.toThrow("That list has changed");
   expect(await q("select 1 from clients where name in ('Tamsin Foods', 'Fern Books')")).toEqual([]);
   expect(await approveWaiting(diane, await getWaiting(diane, env.db), env.db)).toEqual({ clients: 2, projects: 2 });
-  expect(await q("select t.name from assignments a join projects p on p.id = a.project_id join clients c on c.id = p.client_id join teams t on t.id = a.team_id where c.name = 'Tamsin Foods' order by t.name"))
-    .toEqual([{ name: "Accounting" }, { name: "Tax" }]);
+  expect(await q("select t.name from assignments a join projects p on p.id = a.project_id join clients c on c.id = p.client_id join teams t on t.id = a.team_id where c.name = 'Fern Books' order by t.name"))
+    .toEqual([{ name: "Tax" }]);
+  expect(await q("select 1 from assignments a join projects p on p.id = a.project_id join clients c on c.id = p.client_id where c.name = 'Tamsin Foods'")).toEqual([]);
 });
 
 it("speaks the July 2026 version of MCP and the ones that open with initialize", async () => {

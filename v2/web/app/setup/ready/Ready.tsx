@@ -24,7 +24,7 @@ export function Ready({ data }: { data: Setup }) {
               key={team.id}
               name={team.name}
               tone={(i % 4) + 1}
-              clients={clients.filter((c) => c.teamIds.includes(team.id) || (!c.teamIds.length && !c.private)).map((c) => c.name)}
+              clients={clients.filter((c) => c.teamIds.includes(team.id)).map((c) => c.name)}
               people={data.seen.filter((p) => p.teamIds.includes(team.id))}
             />
           ))}

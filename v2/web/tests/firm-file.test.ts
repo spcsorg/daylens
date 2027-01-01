@@ -184,6 +184,8 @@ it("gives everyone somewhere to put hours, in a department or not, and refuses t
   };
   const nowhere = ["Alice Keza", "Eric Mugabo", "Divine Ishimwe", "Sonia Uwase"];
   expect((await setUpFirm(nyungwe, env.db)).withoutProject).toEqual(nowhere);
+  // A billed client under no department reaches nobody, so it helps none of them.
+  expect((await setUpFirm({ ...nyungwe, clients: [...nyungwe.clients!, { name: "Hollin Estates" }] }, env.db)).withoutProject).toEqual(nowhere);
   const run = await setUpFirm(nyungwe, env.db, { apply: true });
   expect(run.withoutProject.sort()).toEqual([...nowhere].sort());
   const { rows: [owner] } = await env.pool.query("select id from members where email = 'alice@nyungwe.example'");

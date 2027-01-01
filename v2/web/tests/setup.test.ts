@@ -104,17 +104,18 @@ it("gives a client without a project one, and the firm's own work a place, once"
   expect(on.length).toBeGreaterThanOrEqual(after.teams.length);
 });
 
-it("puts teams on clients loaded without anyone, so staff get them on their computer and in My week", async () => {
+it("puts a client's teams on it, and never opens one without a team to anybody", async () => {
   const loaded = (name: string, code: string, extra = {}) => createClient(as(owner), { ...newClient, name, code, ...extra }, env.db);
-  const [open, taxOnly, hidden] = [await loaded("Oakmere Hotels", "OAK"), await loaded("Birchway Motors", "BIR", { teamIds: [team("Tax")] }), await loaded("Sorrel Insurance", "SOR", { private: true })];
+  const [open, loose, taxOnly, hidden] = [await loaded("Oakmere Hotels", "OAK", { teamIds: [team("Advisory"), team("Accounting"), team("Tax")] }), await loaded("Lowfield Dairy", "LOW"), await loaded("Birchway Motors", "BIR", { teamIds: [team("Tax")] }), await loaded("Sorrel Insurance", "SOR", { private: true })];
   await finishStep(as(owner), "clients", env.db);
   const teamsOn = async (client: string) => (await env.pool.query("select a.team_id from assignments a join projects p on p.id = a.project_id where p.client_id = $1", [client])).rows.map((r) => r.team_id).sort();
-  expect(await teamsOn(open)).toEqual((await read()).teams.map((x) => x.id).sort());
+  expect(await teamsOn(open)).toEqual([team("Advisory"), team("Accounting"), team("Tax")].sort());
+  expect(await teamsOn(loose)).toEqual([]);
   expect(await teamsOn(taxOnly)).toEqual([team("Tax")]);
   expect(await teamsOn(hidden)).toEqual([]);
 
   const { rows: [adviser] } = await env.pool.query("select m.id, m.org_id from members m join team_members tm on tm.member_id = m.id where m.role = 'employee' and m.status = 'active' group by m.id having array_agg(tm.team_id) = array[$1::uuid] order by m.id limit 1", [team("Advisory")]);
-  const mine = (clients: string[]) => clients.filter((c) => [open, taxOnly, hidden].includes(c));
+  const mine = (clients: string[]) => clients.filter((c) => [open, loose, taxOnly, hidden].includes(c));
   expect(mine((await getMyWeek({ memberId: adviser.id }, undefined, env.db)).projects.map((x) => x.clientId))).toEqual([open]);
   expect(mine((await desktopSync({ orgId: adviser.org_id, memberId: adviser.id }) as { clients: { id: string }[] }).clients.map((x) => x.id))).toEqual([open]);
 
@@ -330,7 +331,8 @@ it("thanks the owner with what the firm really has", async () => {
   expect(screen).toContain(`Thank you, ${data.you.split(" ")[0]}. ${data.firm} has ${clients.length} clients, ${clients.flatMap((c) => c.projects).length} projects and ${data.people.length + 1} people.`);
   for (const t of data.teams) expect(screen).toContain(t.name);
 
-  const loaded = clients.map((c, i) => ({ ...c, teamIds: [], private: i > 0 }));
+  const first = data.teams[0]!;
+  const loaded = clients.map((c, i) => ({ ...c, teamIds: i ? [] : [first.id], private: false }));
   const folders = text(Ready, { data: { ...data, clients: loaded } });
-  for (const t of data.teams) expect(folders).toContain(`${t.name} 1 client `);
+  for (const t of data.teams) expect(folders).toContain(`${t.name} ${t.id === first.id ? "1 client" : "0 clients"} `);
 });
