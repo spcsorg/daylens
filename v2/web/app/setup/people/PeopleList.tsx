@@ -16,9 +16,11 @@ const FIXED = { owner: "Owner", custom: "Set in Settings" };
 const fixed = (p: SetupPerson) => p.role === "owner" || p.role === "custom";
 const ordinary = (p: SetupPerson) => p.role === "staff" || p.role === "approver";
 
-/** Whoever approves someone's weeks when no approver is named: the directors of their team, or the owner. */
-export function defaultApprover(person: Pick<SetupPerson, "id" | "teamId">, people: SetupPerson[], owner: string) {
+/** Whoever approves someone's weeks when no approver is named: the person they report to if that one may, the directors of their team, or the owner. */
+export function defaultApprover(person: Pick<SetupPerson, "id" | "teamId"> & { managerId?: string | null }, people: SetupPerson[], owner: string) {
   const leads = people.filter((p) => p.id !== person.id && person.teamId && p.leads.includes(person.teamId));
+  const manager = people.find((p) => p.id === person.managerId && p.id !== person.id);
+  if (manager && (manager.role === "owner" || manager.approvesAll || leads.includes(manager))) return manager.name;
   return leads.map((p) => p.name).join(", ") || owner;
 }
 
