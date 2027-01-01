@@ -10,6 +10,6 @@
 .painted .wl-content > form.wl-content { width: 100%; max-width: none; }
 
 /* iPhones zoom into a field with smaller words. */
-@media (max-width: 850px) {
+@media (max-width: 850px), (pointer: coarse) {
   .welcome.painted :is(.wl-email, .wl-code) input { font-size: 16px; }
 }
