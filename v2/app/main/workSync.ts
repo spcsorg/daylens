@@ -22,10 +22,14 @@ export function startWorkSync({ config, upload, read, status, appVersion, lastSy
   let retry = 5_000
   let running = false
   let again = false
+  let asked: ((arrived: boolean) => void)[] = []
+
+  const answer = (to: typeof asked, arrived: boolean) => to.forEach((done) => done(arrived))
 
   function stop() {
     clearTimeout(timer)
     controller.abort()
+    answer(asked.splice(0), false)
   }
 
   async function drain(): Promise<boolean> {
@@ -64,6 +68,8 @@ export function startWorkSync({ config, upload, read, status, appVersion, lastSy
     }
     clearTimeout(timer)
     running = true
+    // Whoever asks from here on may have changed something this run has already read.
+    const now = asked.splice(0)
     const started = performance.now()
     status({ state: 'syncing', lastSyncMs })
     try {
@@ -72,6 +78,7 @@ export function startWorkSync({ config, upload, read, status, appVersion, lastSy
       if (signal.aborted) return
       lastSyncMs = Date.now()
       status({ state: 'synced', lastSyncMs })
+      answer(now.splice(0), true)
       retry = 5_000
       timer = setTimeout(run, again ? 0 : Math.max(0, 15 * 60_000 - (performance.now() - started)))
     } catch (err) {
@@ -85,10 +92,19 @@ export function startWorkSync({ config, upload, read, status, appVersion, lastSy
       timer = setTimeout(run, retry)
       retry = Math.min(retry * 3, 120_000)
     } finally {
+      answer(now, false)
       running = again = false
     }
   }
 
   void run()
-  return { refresh: () => void run(), stop }
+  return {
+    /** Sends what changed. True once all of it has arrived. */
+    refresh: () => new Promise<boolean>((done) => {
+      if (signal.aborted) return done(false)
+      asked.push(done)
+      void run()
+    }),
+    stop,
+  }
 }

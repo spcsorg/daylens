@@ -1,17 +1,9 @@
 // The firm's pages, read and changed on its server. Only the person’s own unsaved edits are kept locally.
 import type { FirmAction } from '../../shared/firm.ts'
-import type { ActionResult, Query } from '../../shared/types.ts'
-import type { ActionHandlers, Ctx } from './context.ts'
+import type { ActionHandlers } from './context.ts'
 
 let writing = 0
 export const savingWeek = () => writing > 0
-
-/** Changes what this computer sends, and sends that now. */
-async function here(ctx: Ctx, q: Query): Promise<ActionResult> {
-  await ctx.query(q)
-  ctx.sync()
-  return { ok: true }
-}
 
 export const firm: ActionHandlers<FirmAction> = {
   firm_draft: async (ctx, a) => ctx.weekDraft(a.weekStart, a.draft),
@@ -25,6 +17,13 @@ export const firm: ActionHandlers<FirmAction> = {
       writing--
     }
   },
-  firm_keep: (ctx, a) => here(ctx, { q: 'firm_keep', start_ms: a.start_ms, end_ms: a.end_ms, on: a.on }),
-  firm_release: (ctx, a) => here(ctx, { q: 'firm_release', date: a.date }),
+  async firm_keep(ctx, a) {
+    await ctx.query({ q: 'firm_keep', start_ms: a.start_ms, end_ms: a.end_ms, on: a.on })
+    void ctx.sync()
+    return { ok: true }
+  },
+  async firm_release(ctx, a) {
+    await ctx.query({ q: 'firm_release', date: a.date })
+    return await ctx.sync() ? { ok: true } : { ok: false, error: 'network' }
+  },
 }

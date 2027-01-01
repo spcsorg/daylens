@@ -20,8 +20,8 @@ export interface Ctx {
   // Absent in Enterprise.
   share?(on: boolean): void
   pushShell(): void
-  // Sends the firm what changed, rather than at the next quarter of an hour.
-  sync(): void
+  // Sends the firm what changed, rather than at the next quarter of an hour. Says whether it arrived.
+  sync(): Promise<boolean>
   quit(): void
   switchApp(place: Place, review?: boolean): Promise<ActionResult>
   transferHistory(action: Extract<Action, { a: 'transfer_history' }>): Promise<ActionResult>

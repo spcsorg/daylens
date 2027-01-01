@@ -128,7 +128,7 @@ export class SyncQueue {
     this.db.prepare('UPDATE kept SET until = ? WHERE startMs = ? AND until < ?').run(until, startMs, until)
   }
 
-  /** Up to when the person sent a day's web work before the day was over. */
+  /** Up to when the person sent a day's work before the day was over. */
   released(day: string): number {
     return (this.db.prepare('SELECT until FROM released WHERE day = ?').pluck().get(day) as number | undefined) ?? 0
   }

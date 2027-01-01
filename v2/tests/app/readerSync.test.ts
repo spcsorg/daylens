@@ -111,7 +111,7 @@ test('reader sync submits only corrected fields and reconciles older work before
   assert.ok(reads.mock.callCount() <= 4, 'empty years are skipped')
   const row = first.blocks[0]!
   assert.equal(row.startMs, start + 5 * MIN)
-  assert.equal(row.label, 'Route planning')
+  assert.equal(row.label, 'App activity')
   assert.equal(row.summary, null)
   assert.equal(row.clientId, 'bakery')
   assert.doesNotMatch(JSON.stringify(first), /Generated|private route/)
@@ -121,21 +121,19 @@ test('reader sync submits only corrected fields and reconciles older work before
   r.storage.undoCorrection(title)
   r.storage.correct(hour.id, 'summary', 'Checked delivery times.')
   const ack = await sync.batch({ type: 'sync-ack', blocks: first.blocks }, catchUp)
-  assert.equal(ack.blocks[0]?.revision, 2)
-  assert.equal(ack.blocks[0]?.summary, 'Checked delivery times.')
-  assert.doesNotMatch(JSON.stringify(ack), /Generated|Route planning/)
+  assert.deepEqual(ack.blocks, [], 'changing what they wrote sends nothing')
   const removed = await run({ ...config, clients: [] })
-  assert.deepEqual([removed.blocks[0]?.deleted, removed.blocks[0]?.revision, removed.blocks[0]?.clientId, removed.blocks[0]?.label], [false, 3, null, null], 'time of a client no longer theirs is still here, and says nothing else')
+  assert.deepEqual([removed.blocks[0]?.deleted, removed.blocks[0]?.revision, removed.blocks[0]?.clientId, removed.blocks[0]?.label], [false, 2, null, null], 'time of a client no longer theirs is still here, and says nothing else')
   assert.deepEqual((await sync.batch({ type: 'sync-ack', blocks: removed.blocks }, catchUp)).blocks, [])
 
   const again = await run(config)
-  assert.deepEqual([again.blocks[0]?.clientId, again.blocks[0]?.revision], ['bakery', 4])
+  assert.deepEqual([again.blocks[0]?.clientId, again.blocks[0]?.revision], ['bakery', 3])
   await sync.batch({ type: 'sync-ack', blocks: again.blocks }, catchUp)
   r.storage.deleteRange(start, start + HOUR)
   const deletion = await run(null)
   assert.equal(deletion.blocks[0]?.deleted, true)
   assert.equal(deletion.blocks[0]?.summary, null)
-  assert.equal(deletion.blocks[0]?.revision, 5)
+  assert.equal(deletion.blocks[0]?.revision, 4)
 })
 
 test('the timesheet and session read only the requested days after a year of corrections', t => {
@@ -209,7 +207,7 @@ test('two explicit corrections teach only future repeats in the same app, and un
   assert.equal((await run()).blocks.find(b => b.startMs === times[5]! + 5 * MIN)?.projectId, null)
 })
 
-test('only time matched to a client leaves, web work waits a day, and a private stretch is taken back with its words', async t => {
+test('only time matched to a client leaves, work waits a day, and a private stretch is taken back', async t => {
   resetSeq()
   const r = rig()
   const queue = new SyncQueue(':memory:')
@@ -234,23 +232,22 @@ test('only time matched to a client leaves, web work waits a day, and a private 
     return blocks.map(b => [(b.startMs - nine) / MIN, (b.endMs - nine) / MIN, b.deleted ? 'taken back' : b.app, b.summary])
   }
 
-  assert.deepEqual(await send(), [[0, 20, 'Excel', null], [105, 115, 'Excel', 'Moved my own savings.']])
-  assert.deepEqual(sync.days(day), [{ date: day, here_ms: 30 * MIN, waits_ms: 15 * MIN }])
-  assert.deepEqual(sync.share(nine, nine + 50 * MIN), { state: 'firm', clients: ['Pine Works'], waits: false, partial_ms: 20 * MIN })
-  assert.deepEqual(sync.share(nine + 15 * MIN, nine + 35 * MIN), { state: 'firm', clients: ['Pine Works'], waits: false, partial_ms: 5 * MIN })
+  assert.deepEqual(await send(), [])
+  assert.deepEqual(sync.days(day), [{ date: day, here_ms: 30 * MIN, waits_ms: 45 * MIN }])
+  assert.deepEqual(sync.share(nine, nine + 50 * MIN), { state: 'firm', clients: ['Pine Works'], waits: true, partial_ms: 20 * MIN })
+  assert.deepEqual(sync.share(nine + 15 * MIN, nine + 35 * MIN), { state: 'firm', clients: ['Pine Works'], waits: true, partial_ms: 5 * MIN })
   assert.deepEqual(sync.share(nine + 30 * MIN, nine + 85 * MIN), { state: 'firm', clients: ['Pine Works'], waits: true, partial_ms: 15 * MIN })
   assert.deepEqual(sync.share(nine + 20 * MIN, nine + 50 * MIN), { state: 'here', clients: [], waits: false })
   assert.deepEqual(sync.share(nine + 70 * MIN, nine + 85 * MIN), { state: 'firm', clients: ['Pine Works'], waits: true })
   assert.deepEqual(sync.shares([[0, 20], [20, 50], [70, 85]].map(([a, b]) => ({ startMs: nine + a! * MIN, endMs: nine + b! * MIN })))!.map((x) => [x.state, x.clients, x.waits]),
-    [['firm', ['Pine Works'], false], ['here', [], false], ['firm', ['Pine Works'], true]], 'a day’s sessions, each with its own client')
+    [['firm', ['Pine Works'], true], ['here', [], false], ['firm', ['Pine Works'], true]], 'a day’s sessions, each with its own client')
 
   sync.release(day)
-  assert.deepEqual(await send(), [[70, 85, 'Chrome', 'Moved my own savings.']])
+  assert.deepEqual(await send(), [[0, 20, 'Excel', null], [70, 85, 'Chrome', null], [105, 115, 'Excel', null]])
   assert.equal(sync.days(day)![0]!.waits_ms, 0)
 
-  // Kept private: the page goes, and so do the words written about that hour.
   sync.keep(nine + 70 * MIN, nine + 85 * MIN, true)
-  assert.deepEqual(await send(), [[70, 85, 'taken back', null], [105, 115, 'Excel', null]])
+  assert.deepEqual(await send(), [[70, 85, 'taken back', null]])
   assert.equal(sync.share(nine + 70 * MIN, nine + 85 * MIN)!.state, 'private')
   assert.equal(sync.days(day)![0]!.here_ms, 30 * MIN, 'private time isn’t offered for the timesheet')
   sync.changed()
@@ -258,7 +255,7 @@ test('only time matched to a client leaves, web work waits a day, and a private 
   assert.deepEqual(await send(), [], 'and never goes later')
 
   sync.keep(nine + 70 * MIN, nine + 85 * MIN, false)
-  assert.deepEqual((await send()).map(b => b[2]), ['Chrome', 'Excel'])
+  assert.deepEqual((await send()).map(b => b[2]), ['Chrome'])
 })
 
 const PINE: SyncConfig = { clients: [{ id: 'pine', name: 'Pine Works', code: 'PW', aliases: [], domains: [], emailDomains: [] }], projects: [], timeZone: 'Etc/GMT+5' }
@@ -281,6 +278,10 @@ function workday(t: TestContext, config = PINE, nine = T0 + 9 * HOUR) {
     notes: (from: number, to: number) => add(from, to, 'Notes', 'Plans', null),
     keep: (from: number, to: number, on = true) => sync.keep(nine + from * MIN, nine + to * MIN, on),
     offline: () => sync.batch({ type: 'sync', config: null }, () => {}),
+    early: () => {
+      queue.setConfig(config)
+      sync.release(new Date(r.clock.t).toLocaleDateString('en-CA'))
+    },
     async send() {
       const { blocks } = await sync.batch({ type: 'sync', config }, () => {})
       queue.ack(blocks)
@@ -290,17 +291,19 @@ function workday(t: TestContext, config = PINE, nine = T0 + 9 * HOUR) {
 }
 
 test('a pause between two stretches of client work is not private time', async t => {
-  const { nine, sync, excel, send } = workday(t)
+  const { nine, sync, excel, early, send } = workday(t)
   excel(0, 20)
   excel(30, 60)
+  early()
   await send()
   assert.deepEqual(sync.share(nine, nine + HOUR), { state: 'firm', clients: ['Pine Works'], waits: false })
 })
 
 test('a mixed session counts held work once without naming it as a different client', async t => {
-  const { nine, sync, excel, notes, send } = workday(t)
+  const { nine, sync, excel, notes, early, send } = workday(t)
   excel(0, 20)
   notes(20, 35)
+  early()
   await send()
   const client = { id: 'other', name: 'Plans', code: 'PL', aliases: [], domains: [], emailDomains: [] }
   const { blocks } = await sync.batch({ type: 'sync', config: { ...PINE, clients: [client] } }, () => {})
@@ -339,25 +342,28 @@ test('a firm day behind the computer includes both local dates without releasing
 })
 
 test('a session kept private while it is going on stays private as it grows, and the next one goes', async t => {
-  const { nine, sync, excel, keep, send } = workday(t)
+  const { nine, sync, excel, keep, early, send } = workday(t)
   excel(0, 20)
+  early()
   assert.deepEqual(await send(), [[0, 20, false]])
   keep(0, 20)
   excel(20, 50)
   assert.deepEqual(await send(), [[0, 20, true]])
   assert.equal(sync.share(nine, nine + 50 * MIN)!.state, 'private')
   excel(90, 100)
+  early()
   assert.deepEqual(await send(), [[90, 100, false]])
   keep(0, 50, false)
   assert.deepEqual(await send(), [[0, 50, false]])
 })
 
 test('a session kept private stays private when it is too short for the day to show', async t => {
-  const { excel, keep, send } = workday(t)
+  const { excel, keep, early, send } = workday(t)
   excel(0, 0.5)
   keep(0, 0.5)
   excel(0.5, 1.5)
   excel(60, 70)
+  early()
   assert.deepEqual(await send(), [[60, 70, false]])
 })
 
@@ -377,6 +383,33 @@ test('sending web work early sends what there is, and the pages after it wait th
   assert.deepEqual(await send(), [[0, 15, false], [40, 50, false]])
 })
 
+test('a day kept private in the evening never reaches the firm, however long the laptop stays closed or offline', async t => {
+  const { r, nine, sync, excel, keep, offline, send } = workday(t)
+  excel(0, 20)
+  excel(60, 90)
+  assert.deepEqual(await send(), [])
+  assert.deepEqual(sync.share(nine, nine + 20 * MIN), { state: 'firm', clients: ['Pine Works'], waits: true })
+  keep(0, 20)
+  r.clock.t += 5 * 24 * HOUR
+  await offline()
+  assert.deepEqual(await send(), [[60, 90, false]])
+})
+
+test('work an earlier version sent the same day stays with the firm, and the rest waits', async t => {
+  const { r, sync, excel, early, send } = workday(t)
+  excel(0, 20)
+  early()
+  assert.deepEqual(await send(), [[0, 20, false]])
+  ;(sync as unknown as { queue: { db: { exec(sql: string): void } } }).queue.db.exec('DELETE FROM released')
+  excel(20, 50)
+  sync.changed()
+  assert.equal((await send()).some((b) => b[2]), false)
+  r.clock.t = T0 + 24 * HOUR
+  const last = await send()
+  assert.equal(last.some((b) => b[2]), false)
+  assert.equal(last.at(-1)![1], 50)
+})
+
 test('time queued while offline and then kept private is never mentioned to the firm', async t => {
   const { excel, keep, offline, send } = workday(t)
   assert.deepEqual(await send(), [])
@@ -387,15 +420,16 @@ test('time queued while offline and then kept private is never mentioned to the 
 })
 
 test('words about an hour with a private stretch give none of its other time to a client', async t => {
-  const { r, nine, excel, notes, keep, send } = workday(t)
+  const { r, nine, excel, notes, keep, early, send } = workday(t)
   excel(0, 10)
   notes(30, 40)
   r.clock.t = nine + 2 * HOUR
   const row = r.storage.writeHour({ start_wall_ms: nine, tz: 'Example/Town', status: 'facts' }, r.storage.hourBasis(nine))
   r.storage.correct(row.id, 'summary', 'Helped Pine Works.')
-  assert.deepEqual(await send(), [[0, 10, false], [30, 40, false]])
+  early()
+  assert.deepEqual(await send(), [[0, 10, false]])
   keep(0, 10)
-  assert.deepEqual(await send(), [[0, 10, true], [30, 40, true]])
+  assert.deepEqual(await send(), [[0, 10, true]])
 })
 
 test('a change of the firm’s clients is told as soon as it is saved, so an open session can say anew what the firm gets', async t => {
@@ -422,8 +456,9 @@ test('web work not sent early goes once its day is over', async t => {
 })
 
 test('a second client that fits takes back nothing the first one had', async t => {
-  const { sync, excel } = workday(t)
+  const { sync, excel, early } = workday(t)
   excel(0, 20)
+  early()
   const run = async (config: SyncConfig) => {
     const { blocks } = await sync.batch({ type: 'sync', config }, () => {})
     await sync.batch({ type: 'sync-ack', blocks }, () => {})
@@ -435,8 +470,9 @@ test('a second client that fits takes back nothing the first one had', async t =
 })
 
 test('time the firm holds for a lost client says so, can be kept private, and isn’t offered again', async t => {
-  const { nine, sync, excel, keep } = workday(t)
+  const { nine, sync, excel, keep, early } = workday(t)
   excel(0, 20)
+  early()
   const day = new Date(T0).toLocaleDateString('en-CA')
   const run = async (config: SyncConfig) => {
     const { blocks } = await sync.batch({ type: 'sync', config }, () => {})
@@ -541,12 +577,13 @@ test('the next batch rematches an older day when the first upload never reached 
 
 test('an excluded browser still silences mixed notes before the rest of today’s web work is sent', async t => {
   const config = { ...PINE, appRules: [{ name: 'Chrome', from: T0 }] }
-  const { r, nine, sync, chrome, excel } = workday(t, config)
+  const { r, nine, sync, chrome, excel, early } = workday(t, config)
   chrome(2, 8)
   excel(10, 24)
   r.clock.t = nine + HOUR
   const row = r.storage.writeHour({ start_wall_ms: nine, tz: 'Example/Town', status: 'facts' }, r.storage.hourBasis(nine))
   r.storage.correct(row.id, 'summary', 'Hidden browser detail.')
+  early()
   const { blocks } = await sync.batch({ type: 'sync', config }, () => {})
   assert.deepEqual(blocks.map(b => [b.app, b.summary]), [['Excel', null]])
 })

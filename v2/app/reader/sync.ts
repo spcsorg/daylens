@@ -9,11 +9,8 @@ import type { FirmDay, FirmShare } from '../shared/firm.ts'
 import { appCuts } from '../shared/managedApps.ts'
 import { HOUR_MS, dateOf, startOf, type Reader, type Span } from './queries.ts'
 import { sessionEnd } from './sessions.ts'
-import { isBrowser } from './work.ts'
 
 export type SyncRequest = { type: 'sync'; config: SyncConfig | null } | { type: 'sync-reject'; blocks: SyncBlock[] } | { type: 'sync-ack'; blocks: SyncBlock[]; held?: HeldReceipt[] }
-
-const web = (x: Span) => x.site !== null || isBrowser(x)
 
 type Stretch = Pick<Kept, 'startMs' | 'until'>
 
@@ -79,12 +76,12 @@ export class ReaderSync {
     })
   }
 
-  /** A computer day's blocks, excluding private stretches and any web work still waiting. */
+  /** A computer day's blocks, excluding private stretches and any work still waiting. */
   private blocks(date: string, config: SyncConfig, examples: Corrections, waiting: Stretch[] = [], options: { loud?: boolean; spans?: Span[] } = {}): DayBlock[] {
     const spans = options.spans ?? this.reader.spans(startOf(date), Math.min(this.reader.now(), startOf(date, 1)))
     const kept = this.kept(date)
     const visible = publicSpans(spans, kept)
-    const open = waiting.length ? visible.flatMap((x) => (web(x) ? publicSpans([x], waiting) : [x])) : visible
+    const open = waiting.length ? publicSpans(visible, waiting) : visible
     // What someone wrote about an hour can be about the part they kept private.
     const rules = config.appRules
     const muted = rules?.length ? spans.flatMap((s) => appCuts(rules, s.s, s.e, s.app_name, s.app_id)) : []
@@ -93,7 +90,7 @@ export class ReaderSync {
     return daySnapshot(this.reader.day(date, { spans }), config, examples, open, quiet)
   }
 
-  /** Web work waits until local midnight. Send now releases only the selected firm date. */
+  /** Work waits until local midnight, so it can be kept private first. Send now and sending the week release only that firm date. */
   private waiting(date: string, zone: string) {
     if (date < dateOf(this.reader.now())) return []
     const legacy = this.queue.released(date)

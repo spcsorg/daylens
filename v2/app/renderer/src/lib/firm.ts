@@ -113,6 +113,16 @@ function load(page: FirmRead | '', query?: Query): Promise<void> {
 /** What the server last said of a page, if anything. */
 export const known = <P extends FirmRead>(page: P, query?: Query) => (answers.get(keyOf(page, query))?.data ?? null) as FirmAnswers[P] | null
 
+/** A week as the firm has it now, or null when it can't be reached. */
+export async function latestWeek(weekStart: string): Promise<MyWeek | null> {
+  const query = { date: weekStart }
+  // One already on its way may have been asked for too early.
+  await asking.get(keyOf('my-week', query))
+  await load('my-week', query)
+  const answer = answers.get(keyOf('my-week', query))
+  return answer && !answer.error && validWeek(answer.data) ? answer.data : null
+}
+
 /** Gets a page ready before it is opened, unless it already is. */
 export function prepare(page: FirmRead, query?: Query): void {
   if (!answers.has(keyOf(page, query))) void load(page, query)

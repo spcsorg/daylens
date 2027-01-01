@@ -135,7 +135,7 @@ function totals(hour: HourRow): Span[] {
   return [{ s: hour.start_ms, e: hour.start_ms + ms, app_id: app?.id ?? '', app_name: app?.name ?? '', title: null, site: null, url: null }]
 }
 
-/** `quiet`: an hour whose words, though the person's own, stay on this computer. */
+/** `quiet`: an hour whose words don't count, as they can be about what was kept private. */
 export function daySnapshot(day: DayView, config: SyncConfig, corrections: Corrections = [], spans?: readonly Span[], quiet: (hour: HourRow) => boolean = () => false): DayBlock[] {
   const attribute = matcher(config, corrections)
   const muted: { startMs: number; until: number }[] = []
@@ -150,10 +150,12 @@ export function daySnapshot(day: DayView, config: SyncConfig, corrections: Corre
   for (const hour of day.hours) {
     if (hour.gap || hour.from_history) continue
     const entries = ordered ?? visible(totals(hour))
-    const words: [string | null, string | null] = hour.edited ? [display(hour.title, 2048), display(hour.summary, 8192)] : [null, null]
-    const [label, summary] = quiet(hour) || muted.some((x) => x.startMs < hour.end_ms && x.until > hour.start_ms) ? [null, null] : words
+    // What someone wrote helps to match the hour here. It never leaves this computer.
+    const typed = !hour.edited || quiet(hour) || muted.some((x) => x.startMs < hour.end_ms && x.until > hour.start_ms) ? '' : [display(hour.title, 2048), display(hour.summary, 8192)].join('\n')
     const assignment = hour.edited ? editedAssignment(config, hour.summary) : undefined
     const until = Math.min(hour.end_ms, hour.recorded_until_ms ?? hour.end_ms)
+    const items = new Set(entries.filter((x) => x.s < until && x.e > hour.start_ms).map((x) => x.title ? JSON.stringify([x.app_id, x.site, fold(x.title)]) : x))
+    const single = items.size === 1 && typeof [...items][0] === 'string'
     for (const span of entries) {
       const startMs = Math.max(hour.start_ms, span.s, cursor)
       const endMs = Math.min(until, span.e)
@@ -163,16 +165,19 @@ export function daySnapshot(day: DayView, config: SyncConfig, corrections: Corre
       const app = name === span.app_id || /[\\/:@]|\.(?!\d+\W*$)\w+\W*$/.test(name ?? '') ? null : display(name, 512)
       const site = host(span.site ?? '')
       const title = span.title ?? ''
-      const match = assignment ?? attribute(title, app ?? '', site, [label, summary].join('\n'), span.app_id, startMs)
-      const attribution = assignment ? 'corrected' : match.clientId ? 'auto' : null
-      const description = label || activity(app ?? '', site, title)
+      const own = attribute(title, app ?? '', site, '', span.app_id, startMs)
+      // A client written on an hour can't speak for something else in it, like a doctor's email.
+      const covered = single || !!own.clientId
+      const match = (covered && assignment) || (covered && typed ? attribute(title, app ?? '', site, typed, span.app_id, startMs) : own)
+      const attribution = covered && assignment ? 'corrected' : match.clientId ? 'auto' : null
+      const description = activity(app ?? '', site, title)
       const prev = blocks.at(-1)
       if (prev && prev.startMs >= hour.start_ms && prev.endMs === startMs && prev.app === app && prev.label === description &&
           prev.clientId === match.clientId && prev.projectId === match.projectId && prev.confidence === match.confidence &&
           prev.attribution === attribution) {
         prev.endMs = endMs
       } else {
-        blocks.push({ id: String(startMs), startMs, endMs, kind: 'work', app, label: description, summary, ...match, attribution })
+        blocks.push({ id: String(startMs), startMs, endMs, kind: 'work', app, label: description, summary: null, ...match, attribution })
       }
     }
   }

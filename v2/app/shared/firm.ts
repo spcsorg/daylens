@@ -189,10 +189,10 @@ export type FirmAction =
   | ({ a: 'firm_change' } & FirmChange)
   // Keeps a stretch private, taking back what the firm had of it; `on` false lets the firm have it.
   | { a: 'firm_keep'; start_ms: number; end_ms: number; on: boolean }
-  // Sends a day's web work before the day is over.
+  // Sends a day's work before the day is over, and answers once the firm has it.
   | { a: 'firm_release'; date: string }
 
-/** Time on this computer by firm date. `here_ms`: matched to no client, so it never leaves. `waits_ms`: web work for a client, sent at local midnight. */
+/** Time on this computer by firm date. `here_ms`: matched to no client, so it never leaves. `waits_ms`: today's work for a client, sent at local midnight. */
 export interface FirmDay {
   date: string
   here_ms: number

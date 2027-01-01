@@ -110,6 +110,18 @@ test('explicit client and project names must resolve uniquely within current ass
   assert.deepEqual(match('Client: Pine Works', { ...config, clients: config.clients.slice(0, 1) }), none)
 })
 
+test('a client written on an hour covers what matches by itself, never something else in it', () => {
+  const at = (minute: number) => start + minute * 60_000
+  const book = { ...span, s: at(0), e: at(20), title: 'Reed Bay stock.xlsx' }
+  const clinic = { ...span, s: at(20), e: at(30), app_id: 'mail', app_name: 'Mail', title: 'Clinic results' }
+  const seen = (title: string, summary: string, spans: Span[]) => daySnapshot({ ...day, hours: [{ ...hour, edited: true, title, summary }] }, config, [], spans).map((b) => [b.app, b.label, b.summary, b.clientId, b.attribution])
+  for (const [title, summary, how] of [['Reed Bay stock count', 'Then the clinic', 'auto'], ['Notes', 'Client: Reed Bay', 'corrected']] as const) {
+    assert.deepEqual(seen(title, summary, [book, clinic]), [['Writer', 'App activity', null, 'reed', how], ['Mail', 'Email', null, null, null]])
+    assert.deepEqual(seen(title, summary, [clinic]), [['Mail', 'Email', null, 'reed', how]], 'they named the one thing in it')
+  }
+  assert.equal(seen('Reed Bay stock count', '', [{ ...book, title: 'Book1.xlsx' }, clinic]).some((b) => b[3]), false)
+})
+
 test('keeps real foreground boundaries across gaps and counts overlapping spans only once', () => {
   const pieces = [{ ...span, s: start + 80_000 }, { ...span, e: start + 20_000 }, { ...span, s: start + 15_000, e: start + 31_000 }]
   const rows = daySnapshot(day, config, [], pieces)
@@ -117,9 +129,9 @@ test('keeps real foreground boundaries across gaps and counts overlapping spans 
   const changed = { ...hour, edited: true, title: 'Annual plan', summary: 'Reviewed the draft.' }
   const edited = daySnapshot({ ...day, hours: [changed] }, config, [], pieces)
   assert.deepEqual(edited.map((b) => b.id), rows.map((b) => b.id))
-  assert.equal(edited[0]!.label, changed.title)
-  assert.equal(edited[0]!.summary, changed.summary)
-  assert.equal(edited[0]!.projectId, 'plan')
+  assert.deepEqual([edited[0]!.label, edited[0]!.summary], ['App activity', null], 'what they wrote stays here')
+  const titled = pieces.map((x) => ({ ...x, title: 'Draft.docx' }))
+  assert.equal(daySnapshot({ ...day, hours: [changed] }, config, [], titled)[0]!.projectId, 'plan')
   assert.deepEqual(daySnapshot(day, config, [], []), [])
 })
 

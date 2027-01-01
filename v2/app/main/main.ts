@@ -810,7 +810,7 @@ const ctx: Ctx = {
   savePrefs,
   share: usage?.share,
   pushShell,
-  sync: () => sync?.refresh(),
+  sync: async () => await sync?.refresh() ?? false,
   quit: () => void quit(),
   switchApp,
   transferHistory,

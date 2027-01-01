@@ -141,7 +141,7 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
       setChecked(true)
       return toast({ text: lines.some(needsTask) ? 'Choose a task for each highlighted entry.' : 'Every entry needs a project and its time, in quarter hours.', error: true })
     }
-    const failed = await save(week, submit)
+    const failed = await save(week, submit, submit ? here?.find((h) => h.waits_ms >= 60_000)?.date : undefined)
     if (failed) return toast({ text: failed, error: true })
     setChecked(false)
     toast({ text: submit ? 'Sent for approval.' : 'Saved.' })
@@ -289,7 +289,7 @@ function Day({ week, date, recorded, unassigned, recordedFor, here, lines, edita
   )
 }
 
-/** The day's time the firm doesn't have: matched to no client, so it stays unless they add it, or today's web work.
+/** The day's time the firm doesn't have: matched to no client, so it stays unless they add it, or today's work.
  * `beyond`: the seconds they entered past what the firm has recorded on their projects, which came out of what stayed. */
 function Here({ here, beyond, projects, choosing, onAdd }: { here: FirmDay; beyond: number; projects: MyWeek['projects']; choosing: boolean; onAdd: (projectId: string, hours: number) => void }) {
   const [busy, setBusy] = useState(false)
@@ -317,8 +317,8 @@ function Here({ here, beyond, projects, choosing, onAdd }: { here: FirmDay; beyo
       )}
       {here.waits_ms >= 60_000 && (
         <div className="firm-here">
-          <Icon name="globe" size={14} />
-          <span className="grow">{time(here.waits_ms / 1000)} of web work goes to {firm} tomorrow</span>
+          <Icon name="today" size={14} />
+          <span className="grow">{time(here.waits_ms / 1000)} goes to {firm} tomorrow</span>
           <Button kind="quiet" loading={busy} onClick={() => void send()}>Send now</Button>
         </div>
       )}
