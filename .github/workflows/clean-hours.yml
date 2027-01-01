@@ -1,0 +1,35 @@
+name: Clean hours
+on:
+  push:
+    branches: [clean-hours]
+permissions:
+  contents: read
+jobs:
+  hours:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: daylens
+          POSTGRES_DB: daylens
+          POSTGRES_PASSWORD: daylens
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U daylens" --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://daylens:daylens@localhost:5432/daylens
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - run: CLEAN_EXAMPLE=1 node --test v2/tests/app/clean*.test.ts
+      - run: cd v2 && npm ci --ignore-scripts && npm run typecheck && npm run app:typecheck
+      - run: cd v2/web && npm ci && npm run typecheck
+        if: always()
+      - run: cd v2/web && npm test -- tests/clean-ask.test.ts tests/clean-ask-data.test.ts
+        if: always()
