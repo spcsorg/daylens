@@ -48,33 +48,43 @@ function teamsOf(t: Tables, access: Access, clientId: string) {
   return new Set(t.teams.filter((x) => ids.has(x.id)).map((x) => (x.leadId ? x.departmentId! : x.id)));
 }
 
-/** Whether a client this director made is still as they made it: only their team is on it, with its one project, and nobody has time on it. */
+/** What a client and its projects are now, to tell later whether anyone changed them. */
+const asMade = (t: Tables, c: Client) =>
+  JSON.stringify([c.name, c.code, c.billable, !!c.private, c.aliases, c.domains, c.emailDomains, t.projects.filter((p) => p.clientId === c.id).map((p) => [p.id, p.name, p.code, p.billable, p.keywords, !!p.archivedAt])]);
+
+/** Whether a client this director made is still as they made it: nobody changed it, only their team is on it, and nobody has time on it. */
 async function untouched(tx: Tx, t: Tables, access: Access, team: Team, client: Client, how: AddedClient) {
   const projects = t.projects.filter((p) => p.clientId === client.id);
   const on = t.assignments.filter((a) => projects.some((p) => p.id === a.projectId));
-  if (projects.length !== 1 || on.some((a) => !how.on.includes(a.id)) || [...teamsOf(t, access, client.id)].some((id) => id !== team.id)) return false;
+  if (how.made !== asMade(t, client) || on.some((a) => !how.on.includes(a.id)) || [...teamsOf(t, access, client.id)].some((id) => id !== team.id)) return false;
   const { rows } = await tx.execute<{ used: boolean }>(sql`select app_client_used(${client.id}) as used`);
   return !rows[0]!.used;
 }
 
-/** What's left for a director to do, or null for anyone without a team of their own to set up. */
-export async function teamSetupOf(tx: Tx, t: Tables, access: Access) {
+const left = ({ done }: Saved) => TEAM_STEPS.filter((x) => !done.includes(x));
+
+/** The steps a director still has to do. None for anyone without a team of their own to set up. */
+export const teamStepsLeft = async (tx: Tx, t: Tables, access: Access) => (ownTeam(t, access) ? left(await saved(tx, access)) : []);
+
+/** A director's own team, or null for anyone without one to set up. */
+async function teamSetupOf(tx: Tx, t: Tables, access: Access) {
   const team = ownTeam(t, access);
   if (!team) return null;
-  const { done, added } = await saved(tx, access);
+  const now = await saved(tx, access);
+  const { added } = now;
   await loadAssignments(tx, t, access.org.id);
   const theirs = t.clients.filter((c) => c.orgId === access.org.id && !c.private && !c.archivedAt && !isFirms(t, access, c) && teamsOf(t, access, c.id).has(team.id));
   const removable = new Set<string>();
   for (const c of theirs) {
     const how = added[c.id];
-    if (how && !how.removed && (!how.new || (await untouched(tx, t, access, team, c, how)))) removable.add(c.id);
+    if (how && (!how.made || (await untouched(tx, t, access, team, c, how)))) removable.add(c.id);
   }
   const tone = clientTones(t.clients.filter((c) => !c.archivedAt));
   const inTeam = (id: string) => t.teamMembers.some((r) => r.memberId === id && r.teamId === team.id);
   return {
     team: team.name,
     firm: access.org.shortName,
-    left: TEAM_STEPS.filter((x) => !done.includes(x)),
+    left: left(now),
     clients: theirs
       .map((c) => ({ id: c.id, name: c.name, projects: projectNames(t, c.id), added: !!added[c.id], removable: removable.has(c.id), tone: tone(c.id) }))
       .sort((a, b) => Number(b.added) - Number(a.added) || a.name.localeCompare(b.name)),
@@ -113,7 +123,7 @@ const nearly = (a: string, b: string) => alike(a, b) >= CLOSE || within(a, b) ||
  * Every client this director may be told about: the firm's, then the companies in Odoo it doesn't have yet. A private client isn't here, and
  * neither is a company in Odoo that could be one, so looking for it ends the same way as looking for a name nobody has heard of.
  */
-function known(t: Tables, access: Access, team: Team, { added }: Saved, rows: OdooClient[]) {
+function known(t: Tables, access: Access, rows: OdooClient[]) {
   const { org } = access;
   const firm = t.clients.filter((c) => c.orgId === org.id);
   const secret = firm.filter((c) => c.private);
@@ -139,12 +149,10 @@ function known(t: Tables, access: Access, team: Team, { added }: Saved, rows: Od
   for (const c of firm) {
     if (c.private) continue;
     const ids = teamsOf(t, access, c.id);
-    // One this director added and then removed can be added again, while nobody has touched it since.
-    const back = !!c.archivedAt && c.archivedAt === added[c.id]?.removed && ids.size === 1 && ids.has(team.id);
     out.push({
       key: c.id, name: c.name, project: projectNames(t, c.id).join(", ") || undefined,
-      teams: back ? [] : t.teams.filter((x) => ids.has(x.id)).map((x) => x.name).sort((a, b) => a.localeCompare(b)),
-      ...(isFirms(t, access, c) && { everyone: true }), ...(c.archivedAt && !back && { removed: true }),
+      teams: t.teams.filter((x) => ids.has(x.id)).map((x) => x.name).sort((a, b) => a.localeCompare(b)),
+      ...(isFirms(t, access, c) && { everyone: true }), ...(c.archivedAt && { removed: true }),
       names: [c.name, ...c.aliases, ...(alsoCalled.get(c.id) ?? [])], code: c.code,
     });
   }
@@ -189,7 +197,7 @@ async function open(tx: Tx, t: Tables, access: Access) {
   const now = await saved(tx, access);
   await loadAssignments(tx, t, access.org.id);
   const rows = await tx.select().from(s.odooClients).where(eq(s.odooClients.orgId, access.org.id));
-  return { team, now, clients: known(t, access, team, now, rows) };
+  return { team, now, clients: known(t, access, rows) };
 }
 
 const typed = (q: string) => q.normalize("NFC").replace(/\s+/g, " ").trim().slice(0, 120);
@@ -239,13 +247,6 @@ export function addToTeam(session: Session, what: ({ key: string } | { name: str
       if (was && (was.same || !what.sure)) return { near: shownOf(was.client) };
     }
     const had = pick && !pick.odoo ? t.clients.find((c) => c.id === pick.key)! : undefined;
-    if (had?.archivedAt) {
-      await tx.update(s.clients).set({ archivedAt: null }).where(and(eq(s.clients.id, had.id), eq(s.clients.orgId, access.org.id)));
-      await audit(tx, access, "client.restored", `client:${had.id}`);
-      const { new: made, on } = now.added[had.id]!;
-      await save(tx, access, { ...now, added: { ...now.added, [had.id]: { new: made, on } } });
-      return { id: had.id };
-    }
     const client = had ?? await addClient(tx, t, access, { name, code: madeCode(name, t.clients.map((c) => c.code)), billable: true, aliases: [], domains: [], emailDomains: [], teamIds: [team.id] });
     const row = { orgId: access.org.id, clientId: client.id, teamId: team.id };
     if (had) {
@@ -263,31 +264,32 @@ export function addToTeam(session: Session, what: ({ key: string } | { name: str
     const before = new Set(t.assignments.map((a) => a.id));
     await putTeamsOn(tx, t, access, client, [team.id]);
     const on = t.assignments.filter((a) => !before.has(a.id)).map((a) => a.id);
-    await save(tx, access, { ...now, added: { ...now.added, [client.id]: { ...(!had && { new: true }), on } } });
+    await save(tx, access, { ...now, added: { ...now.added, [client.id]: { on, ...(!had && { made: asMade(t, client) }) } } });
     return { id: client.id };
   }, "clients");
 }
 
-/** Takes back a client the director added here. One that was new leaves the firm's lists, unless it's in use by now. One the firm had goes back to how it was. */
+/** Takes back a client the director added here. One they made is gone, unless someone has used or changed it by now. One the firm had leaves their team. */
 export function takeBack(session: Session, clientId: string, db: Db = appDb()) {
   return asEditor(session, db, async (tx, t, access) => {
     const { team, now } = await open(tx, t, access);
     const client = t.clients.find((c) => c.id === clientId && !c.private);
     const how = now.added[clientId];
-    if (!client || !how || how.removed) throw new ValidationError({ form: "You can only remove clients you added." });
+    if (!client || !how) throw new ValidationError({ form: "You can only remove clients you added." });
     const orgId = access.org.id;
-    if (how.new) {
-      if (!(await untouched(tx, t, access, team, client, how))) throw new ValidationError({ form: `${client.name} is in use, so it can’t be removed here.` });
-      const at = new Date();
-      await tx.update(s.clients).set({ archivedAt: at }).where(and(eq(s.clients.id, clientId), eq(s.clients.orgId, orgId)));
-      await save(tx, access, { ...now, added: { ...now.added, [clientId]: { ...how, removed: at.getTime() } } });
-      return audit(tx, access, "client.archived", `client:${clientId}`);
+    const without = { ...now, added: Object.fromEntries(Object.entries(now.added).filter(([id]) => id !== clientId)) };
+    if (how.made) {
+      const gone = (await untouched(tx, t, access, team, client, how)) && (await tx.execute<{ gone: boolean }>(sql`select app_undo_client(${clientId}) as gone`)).rows[0]!.gone;
+      if (!gone) throw new ValidationError({ form: `${client.name} is in use, so it can’t be removed here.` });
+      await audit(tx, access, "client.removed", `client:${clientId}`, client.name);
+      await save(tx, access, without);
+      return;
     }
     await tx.delete(s.clientTeams).where(and(eq(s.clientTeams.orgId, orgId), eq(s.clientTeams.clientId, clientId), eq(s.clientTeams.teamId, team.id)));
     const off = how.on.length ? await tx.delete(s.assignments).where(and(eq(s.assignments.orgId, orgId), eq(s.assignments.teamId, team.id), inArray(s.assignments.id, how.on))).returning({ projectId: s.assignments.projectId }) : [];
     for (const { projectId } of off) await audit(tx, access, "assignment.removed", `project:${projectId}/team:${team.id}`);
     await audit(tx, access, "client.updated", `client:${clientId}`);
-    await save(tx, access, { ...now, added: Object.fromEntries(Object.entries(now.added).filter(([id]) => id !== clientId)) });
+    await save(tx, access, without);
   }, "clients");
 }
 

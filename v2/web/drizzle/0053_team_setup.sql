@@ -39,22 +39,33 @@ CREATE POLICY own ON team_setups FOR ALL TO daylens_app
   USING (org_id = app_org_id() AND member_id = app_admin_id())
   WITH CHECK (org_id = app_org_id() AND member_id = app_admin_id());
 --> statement-breakpoint
--- Whether anyone has time or a task on a client, even someone this director can't see. It says yes or no, and nothing about whose.
+-- Whether anyone is on a client by name or has time or a task on it, even someone this director can't see. It says yes or no, and nothing about whose.
 CREATE FUNCTION app_client_used(client uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT app_can('add') AND (
-    EXISTS (SELECT 1 FROM blocks b WHERE b.org_id = app_org_id() AND b.client_id = client AND NOT b.deleted)
+    EXISTS (SELECT 1 FROM client_assignments a WHERE a.org_id = app_org_id() AND a.client_id = client)
     OR EXISTS (
       SELECT 1 FROM projects p WHERE p.org_id = app_org_id() AND p.client_id = client AND (
-        EXISTS (SELECT 1 FROM blocks b WHERE b.project_id = p.id AND NOT b.deleted)
-        OR EXISTS (SELECT 1 FROM daily_rollups r WHERE r.project_id = p.id)
+        EXISTS (SELECT 1 FROM project_tasks k WHERE k.project_id = p.id)
         OR EXISTS (SELECT 1 FROM timesheet_lines l WHERE l.project_id = p.id)
-        OR EXISTS (SELECT 1 FROM project_tasks k WHERE k.project_id = p.id)
+        OR EXISTS (SELECT 1 FROM daily_rollups r WHERE r.project_id = p.id)
       )
     )
+    OR EXISTS (SELECT 1 FROM blocks b WHERE b.org_id = app_org_id() AND (b.client_id = client OR b.project_id IN (SELECT id FROM projects WHERE client_id = client)))
   )
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION app_client_used(uuid) FROM PUBLIC;
+-- Undoes a client this director made in their own setup, while it's unused. Nobody else can delete one.
+CREATE FUNCTION app_undo_client(client uuid) RETURNS boolean
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  WITH gone AS (
+    DELETE FROM clients c WHERE c.id = client AND c.org_id = app_org_id() AND app_can('add') AND NOT app_client_used(client)
+      AND EXISTS (SELECT 1 FROM team_setups x WHERE x.member_id = app_admin_id() AND x.org_id = c.org_id AND x.added -> c.id::text ? 'made')
+    RETURNING 1
+  )
+  SELECT EXISTS (SELECT 1 FROM gone)
+$$;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION app_client_used(uuid) TO daylens_app;
+REVOKE ALL ON FUNCTION app_client_used(uuid), app_undo_client(uuid) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION app_client_used(uuid), app_undo_client(uuid) TO daylens_app;

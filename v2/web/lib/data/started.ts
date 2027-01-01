@@ -4,7 +4,7 @@ import { loadDevices, loadOrg } from "../db/store";
 import { SETUP_STEPS, type Tables } from "../domain/model";
 import { leadsOf } from "../domain/roles";
 import { membersInScope, requireAdmin, type Session } from "./access";
-import { teamSetupOf } from "./team-setup";
+import { teamStepsLeft } from "./team-setup";
 
 /**
  * Who has started Daylens, for the first days. Someone has started once a computer of theirs has checked in. Those who haven't are
@@ -48,6 +48,6 @@ export function getStarted(session: Session, db: Db = appDb()) {
     await loadDevices(tx, t, access.org.id, 0, membersInScope(t, access).map((m) => m.id));
     const { rows } = await tx.execute<{ hours: boolean }>(sql`select exists (select 1 from daily_rollups where org_id = ${access.org.id} and seconds > 0) as hours`);
     /** `own`: what a director still has to check in their own team. */
-    return { ...started(t, session, !!rows[0]?.hours), own: (await teamSetupOf(tx, t, access))?.left ?? [] };
+    return { ...started(t, session, !!rows[0]?.hours), own: await teamStepsLeft(tx, t, access) };
   });
 }

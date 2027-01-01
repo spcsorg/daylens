@@ -109,10 +109,10 @@ it("adds a client from Odoo with its project, so the team can put hours on it at
   expect((await search("Bolton Estates")).found[0]).toMatchObject({ key: client, teams: ["Tax"] });
 
   await takeBack(as(director), client, env.db);
-  expect(await seen()).toBe(false);
-  expect((await search("Bolton Estates")).found[0]).toMatchObject({ key: client, teams: [] });
-  expect(added(await addToTeam(as(director), { key: client }, env.db))).toBe(client);
-  expect(await seen()).toBe(true);
+  expect(await q("select 1 from clients where id = $1", [client])).toEqual([]);
+  expect((await mine()).clients.map((c) => c.id)).not.toContain(client);
+  expect((await search("Bolton Estates")).found[0]).toMatchObject({ key: "odoo:2", teams: [] });
+  added(await addToTeam(as(director), { key: "odoo:2" }, env.db));
 });
 
 it("takes a client that has no team, and gives it back with none", async () => {
@@ -154,6 +154,18 @@ it("keeps a client it made once anyone uses it, and never brings back one the ow
   expect(await removable(worked)).toBe(false);
   await expect(takeBack(as(director), worked, env.db)).rejects.toThrow("Pennant Glass is in use");
 
+  for (const [name, change] of [
+    ["Larkspur Inns", "update clients set billable = false where id = $1"],
+    ["Merrow Boats", "update projects set name = 'Audit 2027' where client_id = $1"],
+    ["Fennel Kitchens", "insert into projects (org_id, client_id, name, code, billable, keywords) select org_id, id, 'Second', 'FENX', true, '{}' from clients where id = $1"],
+    ["Osier Baskets", "insert into client_assignments (org_id, client_id, member_id) select c.org_id, c.id, m.id from clients c join members m on m.org_id = c.org_id and m.role = 'employee' where c.id = $1 limit 1"],
+  ] as const) {
+    const changed = await fresh(name);
+    await q(change, [changed]);
+    expect(await removable(changed), name).toBe(false);
+    await expect(takeBack(as(director), changed, env.db), name).rejects.toThrow("is in use");
+  }
+
   const shared = await fresh("Cobbler Lane");
   await q("insert into assignments (org_id, project_id, team_id) select org_id, id, $1 from projects where client_id = $2", [team("Advisory"), shared]);
   await expect(takeBack(as(director), shared, env.db)).rejects.toThrow("Cobbler Lane is in use");
@@ -164,8 +176,7 @@ it("keeps a client it made once anyone uses it, and never brings back one the ow
   const twice = await fresh("Thistle Bindery");
   await takeBack(as(director), twice, env.db);
   await expect(takeBack(as(director), twice, env.db)).rejects.toThrow("You can only remove clients you added.");
-  await addToTeam(as(director), { key: twice }, env.db);
-  await setClientArchived(as(owner), twice, true, env.db);
+  await setClientArchived(as(owner), await fresh("Thistle Bindery"), true, env.db);
   expect((await search("Thistle Bindery")).found[0]).toMatchObject({ removed: true });
 });
 
