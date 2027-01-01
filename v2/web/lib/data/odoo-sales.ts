@@ -97,7 +97,7 @@ export function importSales(session: Session, db: Db = appDb()) {
           const code = `ODOO-P${project.id}`;
           if (t.projects.some((p) => p.code.toUpperCase() === code)) conflict();
           const [created] = await tx.insert(s.projects).values({
-            orgId, clientId: client!.id, odooId: project.id, name: text(project.name), code, billable: true, keywords: [],
+            orgId, clientId: client!.id, odooId: project.id, name: text(project.name), odooName: String(project.name), code, billable: true, keywords: [],
           }).returning();
           destination = created!.id;
           projects++;

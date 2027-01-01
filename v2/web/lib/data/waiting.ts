@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import { loadAssignments, loadOrg } from "../db/store";
+import { goesBy } from "../domain/lists";
 import type { Tables } from "../domain/model";
 import { dashboardAccess, requireAssignee, requirePower, type Access, type Session } from "./access";
 import { addClient, addProject, asEditor, audit, teamsFor, ValidationError } from "./catalog";
@@ -29,7 +30,7 @@ const teamsOf = (t: Tables, access: Access) => t.teams.filter((x) => x.orgId ===
 const clientsOf = (t: Tables, access: Access) => t.clients.filter((c) => c.orgId === access.org.id);
 
 const findClient = (t: Tables, access: Access, name: string) => clientsOf(t, access).find((c) => [c.name, ...c.aliases].some((x) => key(x) === key(name)));
-const findProject = (t: Tables, clientId: string, name: string) => t.projects.find((p) => p.clientId === clientId && key(p.name) === key(name));
+const findProject = (t: Tables, clientId: string, name: string) => t.projects.find((p) => p.clientId === clientId && (key(p.name) === key(name) || goesBy(p, name)));
 
 /**
  * What adding a waiting row makes: its project, and the teams that go on it. Without a team the client is for the same teams as one added in setup,

@@ -22,7 +22,7 @@ export class ValidationError extends Error {
 }
 
 export type ClientInput = { name: string; code: string; billable: boolean; aliases: string[]; domains: string[]; emailDomains: string[]; private?: boolean; teamIds?: string[] };
-export type ProjectInput = { clientId: string; name: string; code: string; billable: boolean; keywords: string[] };
+export type ProjectInput = { clientId: string; name: string; code: string; billable: boolean; keywords: string[]; odooName?: string };
 export type AssignmentInput = { projectId: string; memberId?: string; teamId?: string; startsAt?: string; endsAt?: string };
 
 export const DOMAIN = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/;
@@ -86,6 +86,7 @@ function checkProject(t: Tables, access: Access, input: ProjectInput, self?: str
     code: code(input.code, t.projects.filter((p) => p.orgId === access.org.id), self, "project", errors),
     billable: input.billable,
     keywords: list(input.keywords),
+    ...(input.odooName && { odooName: input.odooName }),
   };
   if (Object.keys(errors).length) throw new ValidationError(errors);
   return row;

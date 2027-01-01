@@ -149,6 +149,13 @@ export function madeCode(name: string, taken: string[]) {
 }
 
 export type FirmClients = Pick<Setup, "clients"> & { archived: { name: string; code: string; private?: boolean; billable?: boolean }[]; teams: Team[] };
+/** Whether this is the project's name here or in Odoo, whose spacing nobody types the same way. */
+export const goesBy = (p: { name: string; odooName?: string | null }, name: string) => same(p.name, name) || (!!p.odooName && same(p.odooName.replace(/\s+/g, " ").trim(), name.replace(/\s+/g, " ").trim()));
+
+/** Whether a search finds this client: by its name or code, or a project's name, code or name in Odoo. */
+export const findsClient = (q: string, c: { name: string; code: string; projects: { name: string; code?: string; odooName?: string }[] }) =>
+  [c.name, c.code, ...c.projects.flatMap((p) => [p.name, p.code ?? "", p.odooName ?? ""])].some((x) => x.toLowerCase().includes(q));
+
 /** Codes nothing new can take. A client that was removed and is on the list again takes its own back. */
 export const codesTaken = ({ clients, archived }: FirmClients, rows: DraftClient[], name = "") =>
   [...clients, ...archived.filter((x) => !same(x.name, name)), ...rows].map((x) => x.code).filter(Boolean);
@@ -176,7 +183,7 @@ export function clientsFrom(sheets: Sheet[], firm: FirmClients, have: DraftClien
     found++;
     const known = firm.clients.find((c) => same(c.name, name) && !clashes(c));
     let row = rows.find((c) => name && same(c.name, name) && !clashes(c));
-    const isNew = (project: string) => ![...(known?.projects ?? []), ...(row?.projects ?? [])].some((x) => same(x.name, project));
+    const isNew = (project: string) => ![...(known?.projects ?? []), ...(row?.projects ?? [])].some((x) => goesBy(x, project));
     if (!row) {
       if (known && !unknownTeam && (!team || known.teamIds.includes(team)) && !projects.some(isNew)) {
         here.add(known.id);

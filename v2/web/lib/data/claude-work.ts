@@ -9,7 +9,7 @@ import { pages } from "../pages";
 import { getMe, getReviewer, getTimesheetReview, getTimesheets } from ".";
 import { AccessError, membersInScope, requireAdmin, type Session } from "./access";
 import { audit, validDate, ValidationError } from "./catalog";
-import { getMyRole, getMyWeek, type MyWeek } from "./my-week";
+import { getMyRole, getMyWeek, odooNames, type MyWeek } from "./my-week";
 import { getRoster } from "./roster";
 
 /**
@@ -57,7 +57,8 @@ function named<T extends { name: string; archivedAt?: unknown }>(all: T[], asked
 }
 
 type Day = { date: string; seconds: number; entered: number; stuck: number; notes: Set<string> };
-type Work = { client: string | null; project: string | null; days: Map<string, Day> };
+type Work = { client: string | null; project: string | null; odooName?: string; days: Map<string, Day> };
+const inOdoo = (name?: string) => (name ? { odoo_name: name } : {});
 
 /**
  * The person's own time between two days, all of it: what the timesheet can take, and also time on a project they aren't
@@ -104,13 +105,14 @@ async function ownTime(session: WorkSession, from: string, to: string, weeks: My
   }
   // What was entered before they came off a project is on the timesheet already.
   for (const w of out.values()) for (const d of w.days.values()) d.stuck = Math.max(0, d.stuck - d.entered * 3600);
-  return [...out.values()];
+  const odoo = await odooNames(db, [...out.keys()].filter((id) => names.has(id)));
+  return [...out].map(([id, w]) => ({ ...w, odooName: odoo.get(id) }));
 }
 const seconds = (work: Work[]) => work.reduce((n, w) => n + [...w.days.values()].reduce((m, d) => m + d.seconds, 0), 0);
 const entered = (work: Work[]) => work.reduce((n, w) => n + [...w.days.values()].reduce((m, d) => m + d.entered, 0), 0);
 const stuck = (work: Work[]) => work.reduce((n, w) => n + [...w.days.values()].reduce((m, d) => m + d.stuck, 0), 0);
 const told = (work: Work[]) => work.map((w) => ({
-  client: w.client ?? "No client", project: w.project ?? "No project", recorded_hours: hours(seconds([w])), entered_hours: entered([w]),
+  client: w.client ?? "No client", project: w.project ?? "No project", ...inOdoo(w.odooName), recorded_hours: hours(seconds([w])), entered_hours: entered([w]),
   ...(stuck([w]) > 0 && { hours_they_cant_enter: hours(stuck([w])) }),
   days: [...w.days.values()].sort((a, b) => a.date.localeCompare(b.date)).map((d) => ({ date: d.date, recorded_hours: hours(d.seconds), entered_hours: d.entered, notes: [...d.notes] })),
 })).sort((a, b) => b.recorded_hours - a.recorded_hours);
@@ -185,9 +187,10 @@ const REVIEW: WorkTool[] = [
       const who = named(people, args.person, "person");
       if (!who.sheet || who.status === "draft" || who.status === "missing") return { name: who.name, week_start: week, status: STATUS.draft };
       const r = await getTimesheetReview(session, who.sheet.id, db);
+      const odoo = await odooNames(db, r.rows.map((x) => x.projectId));
       return {
         name: who.name, week_start: week, status: STATUS[r.status],
-        work: r.rows.map((x) => ({ client: x.project.clientName, project: x.project.name, entered_hours: x.total, days: r.days.flatMap((date, i) => x.hours[i] ? [{ date, entered_hours: x.hours[i] }] : []), notes: x.descriptions })),
+        work: r.rows.map((x) => ({ client: x.project.clientName, project: x.project.name, ...inOdoo(odoo.get(x.projectId)), entered_hours: x.total, days: r.days.flatMap((date, i) => x.hours[i] ? [{ date, entered_hours: x.hours[i] }] : []), notes: x.descriptions })),
         recorded_hours: hours(r.trackedSeconds.reduce((n, s) => n + s, 0)),
       };
     },
@@ -208,7 +211,7 @@ function seen(session: Session, { from, to }: { from: string; to: string }, db: 
       clients: t.clients.filter((c) => c.orgId === access.org.id),
       rows: t.dailyRollups.filter((r) => people.has(r.memberId) && r.seconds > 0).map((r) => {
         const project = r.projectId ? projects.get(r.projectId) : undefined;
-        return { person: people.get(r.memberId)!, clientId: project?.clientId ?? r.clientId, project: project?.name ?? "No project", seconds: r.seconds };
+        return { person: people.get(r.memberId)!, clientId: project?.clientId ?? r.clientId, project: project?.name ?? "No project", odooName: project?.odooName, seconds: r.seconds };
       }),
       teamsOf: (id: string) => t.teamMembers.flatMap((r) => (r.memberId === id ? teams.get(r.teamId) ?? [] : [])),
     };
@@ -229,7 +232,7 @@ const PEOPLE: WorkTool[] = [
         ...r, ...(client && { client: client.name }),
         people: by(client ? rows.filter((x) => x.clientId === client.id) : rows, (x) => x.person).map(([p, own]) => ({
           name: p.name, teams: teamsOf(p.id), ...(p.status !== "active" && { has_left: true }), recorded_hours: hours(total(own)),
-          ...(client && { projects: by(own, (x) => x.project).map(([project, some]) => ({ project, recorded_hours: hours(total(some)) })) }),
+          ...(client && { projects: by(own, (x) => JSON.stringify([x.project, x.odooName])).map(([, some]) => ({ project: some[0]!.project, ...inOdoo(some[0]!.odooName), recorded_hours: hours(total(some)) })) }),
         })),
       };
     },
@@ -247,7 +250,7 @@ const PEOPLE: WorkTool[] = [
         ...r, ...(one && !some.length && { client: one.name, recorded_hours: 0 }),
         clients: by(some, (x) => x.clientId).map(([id, own]) => ({
           client: (id && names.get(id)) ?? "No client", recorded_hours: hours(total(own)),
-          projects: by(own, (x) => x.project).map(([project, part]) => ({ project, recorded_hours: hours(total(part)), people: new Set(part.map((x) => x.person.id)).size })),
+          projects: by(own, (x) => JSON.stringify([x.project, x.odooName])).map(([, part]) => ({ project: part[0]!.project, ...inOdoo(part[0]!.odooName), recorded_hours: hours(total(part)), people: new Set(part.map((x) => x.person.id)).size })),
         })),
       };
     },

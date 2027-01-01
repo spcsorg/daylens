@@ -83,7 +83,7 @@ export async function loadOrg(tx: Tx, adminId: string): Promise<Tables> {
   t.accessGrants = data.grants;
   t.clients = clients.map((c) => ({ ...c, archivedAt: ms(c.archivedAt) }));
   t.clientTeams = data.clientTeams;
-  t.projects = projects.map((p) => ({ ...p, odooId: opt(p.odooId), archivedAt: ms(p.archivedAt) }));
+  t.projects = projects.map((p) => ({ ...p, odooId: opt(p.odooId), odooName: opt(p.odooName), archivedAt: ms(p.archivedAt) }));
   return t;
 }
 

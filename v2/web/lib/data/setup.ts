@@ -2,7 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import { loadAssignments, loadOrg } from "../db/store";
-import { same, teamInUse } from "../domain/lists";
+import { goesBy, same, teamInUse } from "../domain/lists";
 import { SETUP_STEPS, type AccessLevel, type Client, type Org, type SetupStep, type Tables } from "../domain/model";
 import { roleNameOf, roleOf, type GivenRole } from "../domain/roles";
 import { dashboardAccess, type Access, type Session } from "./access";
@@ -56,7 +56,7 @@ export function setup(t: Tables, session: Session) {
     /** Archived ones count, so taking it off the list doesn't bring it back. */
     hasOwnWork: t.clients.some((c) => isOwnWork(t, c)),
     clients: t.clients.filter((c) => c.orgId === org.id && !c.archivedAt).map((c) => {
-      const projects = t.projects.filter((p) => p.clientId === c.id && !p.archivedAt).map(({ id, name, billable }) => ({ id, name, billable })).sort(byName);
+      const projects = t.projects.filter((p) => p.clientId === c.id && !p.archivedAt).map(({ id, name, billable, odooName }) => ({ id, name, billable, odooName })).sort(byName);
       const teamIds = t.clientTeams.filter((x) => x.clientId === c.id && listed.has(x.teamId)).map((x) => x.teamId);
       return {
         id: c.id,
@@ -67,7 +67,7 @@ export function setup(t: Tables, session: Session) {
         private: !!c.private,
         own: isOwnWork(t, c),
         teamIds,
-        projects: projects.map(({ id, name }) => ({ id, name })),
+        projects: projects.map(({ id, name, odooName }) => ({ id, name, ...(odooName && { odooName }) })),
       };
     }).sort(byName),
     /** Removed clients keep their codes, and one that comes back on a list comes back as it was. */
@@ -186,7 +186,7 @@ export function addClients(session: Session, rows: NewClient[], db: Db = appDb()
       const open = t.projects.some((p) => p.clientId === clientId && !p.archivedAt);
       const made = new Set<string>();
       for (const title of projects.length || open ? projects : [DEFAULT_PROJECT]) {
-        const had = t.projects.find((p) => p.clientId === clientId && same(p.name, title.trim()));
+        const had = t.projects.find((p) => p.clientId === clientId && goesBy(p, title.trim()));
         if (!had) made.add((await insertProject(tx, t, access, { clientId, name: title, code: freeCode(`${code} ${title}`, taken), billable, keywords: [] })).id);
         else if (had.archivedAt) {
           await tx.update(s.projects).set({ archivedAt: null, billable }).where(and(eq(s.projects.id, had.id), eq(s.projects.orgId, orgId)));
