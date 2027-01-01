@@ -214,7 +214,25 @@ it("says whose hands someone's weeks go to when no approver is named", async () 
   const director = { ...people[0]!, id: "d", name: "Clara Nshuti", leads: ["audit"] };
   expect(defaultApprover({ id: "p", teamId: "audit" }, [...people, director], you)).toBe("Clara Nshuti");
   expect(defaultApprover({ id: "d", teamId: "audit" }, [...people, director], you)).toBe(owner);
+  const wholeFirm = { ...director, id: "w", name: "James Example", leads: [], approvesAll: true as const };
+  expect(defaultApprover({ id: "p", teamId: "audit", managerId: "w" }, [...people, director, wholeFirm], you)).toBe("James Example");
+  expect(defaultApprover({ id: "p", teamId: "tax", managerId: "d" }, [...people, director, wholeFirm], you)).toBe(owner);
   expect(people.find((p) => p.name === approver)!.role).toBe("approver");
+});
+
+it("shows the owner in their own team, counted and marked, with nothing to change or pick", async () => {
+  const data = await read();
+  const me = data.people.find((p) => p.name === owner)!;
+  expect(me).toMatchObject({ you: true, role: "owner" });
+  expect(data.people.filter((p) => p.you)).toHaveLength(1);
+  const html = renderToStaticMarkup(createElement(PeopleStep, { data }));
+  expect(text(PeopleStep, { data })).toContain(`Your ${data.people.length} people are here`);
+  const row = html.slice(html.lastIndexOf('<div class="sheet-item"', html.indexOf(me.email)), html.indexOf("</div>", html.indexOf(me.email)));
+  expect(row).toContain(">You</span>");
+  expect(row).not.toMatch(/<details|<select|<button|Role/);
+  expect(text(PeopleStep, { data: { ...data, people: [me] } })).toContain("Add your people");
+  const folder = text(Ready, { data: { ...data, clients: [], seen: [], teams: data.teams.filter((t) => t.id === me.teamId) } });
+  expect(folder).toContain("0 clients PM ");
 });
 
 it("marks one named firm as set up, and leaves a firm with hours to its owner until then", async () => {
@@ -328,7 +346,7 @@ it("thanks the owner with what the firm really has", async () => {
   const data = await read();
   const screen = text(Ready, { data });
   const clients = data.clients.filter((c) => !c.own);
-  expect(screen).toContain(`Thank you, ${data.you.split(" ")[0]}. ${data.firm} has ${clients.length} clients, ${clients.flatMap((c) => c.projects).length} projects and ${data.people.length + 1} people.`);
+  expect(screen).toContain(`Thank you, ${data.you.split(" ")[0]}. ${data.firm} has ${clients.length} clients, ${clients.flatMap((c) => c.projects).length} projects and ${data.people.length} people.`);
   for (const t of data.teams) expect(screen).toContain(t.name);
 
   const first = data.teams[0]!;

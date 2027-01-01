@@ -25,7 +25,7 @@ export function Ready({ data }: { data: Setup }) {
               name={team.name}
               tone={(i % 4) + 1}
               clients={clients.filter((c) => c.teamIds.includes(team.id)).map((c) => c.name)}
-              people={data.seen.filter((p) => p.teamIds.includes(team.id))}
+              people={[...data.people.filter((p) => p.you && p.teamId === team.id), ...data.seen.filter((p) => p.teamIds.includes(team.id))]}
             />
           ))}
         </div>

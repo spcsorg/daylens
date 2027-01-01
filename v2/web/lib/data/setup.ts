@@ -4,7 +4,7 @@ import * as s from "../db/schema";
 import { loadAssignments, loadOrg } from "../db/store";
 import { projectsCalled, same, teamInUse } from "../domain/lists";
 import { SETUP_STEPS, type AccessLevel, type Client, type Org, type SetupStep, type Tables } from "../domain/model";
-import { roleNameOf, roleOf, type GivenRole } from "../domain/roles";
+import { approvesAll, roleNameOf, roleOf, type GivenRole } from "../domain/roles";
 import { dashboardAccess, type Access, type Session } from "./access";
 import { addDays, isoWeekday, localDate } from "../domain/time";
 import { addClient, addProject as insertProject, asEditor, asWriter, audit, changeClient, createProject, putTeamsOn, validDate, ValidationError } from "./catalog";
@@ -75,13 +75,17 @@ export function setup(t: Tables, session: Session) {
     domains: org.domains.map((d) => d.trim().toLowerCase()),
     emails: active.map((m) => m.email.trim().toLowerCase()),
     deactivatedEmails: t.members.filter((m) => m.orgId === org.id && m.status === "deactivated").map((m) => m.email.trim().toLowerCase()),
-    people: active.filter((m) => m.id !== member.id).map((m) => ({
+    people: active.map((m) => ({
       id: m.id,
+      /** Whoever is looking, whose own place nobody changes here. */
+      ...(m.id === member.id && { you: true as const }),
       name: m.name,
       email: m.email,
       role: roleOf(t, m),
       teamId: t.teamMembers.find((r) => r.memberId === m.id && listed.has(r.teamId))?.teamId ?? null,
       approverId: m.approverId && approvers.has(m.approverId) ? m.approverId : null,
+      managerId: m.managerId ?? null,
+      ...(approvesAll(t, m) && { approvesAll: true as boolean }),
       /** The teams whose weeks they approve because they see everything there. */
       leads: m.role === "admin" && m.canApprove ? t.accessGrants.flatMap((g) => (g.memberId === m.id && g.level === "everything" && g.teamId ? [g.teamId] : [])) : [],
     })).sort(byName),
