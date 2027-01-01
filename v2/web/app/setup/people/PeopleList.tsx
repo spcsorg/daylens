@@ -121,7 +121,7 @@ export function PeopleList({ data, people, others = [], title, line, note, error
       <b>{chosen.length}<span> picked</span></b>
       <Pick quiet label="Team" options={teamOptions} onPick={(id) => each((p) => edits.team(p, id || null))} />
       <Pick quiet label="Role" options={ROLES} onPick={(role) => each((p) => setRole(p, role))} />
-      {chosen.every(ordinary) && <Pick quiet label="Weeks go to" options={[{ value: "", label: "Whoever leads their team" }, ...approvers.filter((a) => !picked.includes(a.id)).map((a) => ({ value: a.id, label: a.name }))]} onPick={(id) => each((p) => edits.approver(p, id || null))} />}
+      {chosen.every(ordinary) && <Pick quiet label="Weeks go to" options={[{ value: "", label: "Their manager or team lead" }, ...approvers.filter((a) => !picked.includes(a.id)).map((a) => ({ value: a.id, label: a.name }))]} onPick={(id) => each((p) => edits.approver(p, id || null))} />}
       {edits.remove && <button type="button" className="btn quiet small" onClick={() => { edits.remove!(picked); done(); }}>Remove</button>}
       <button type="button" className="icon-btn" aria-label="Stop picking" title="Stop picking" onClick={done}><Icon name="x" /></button>
     </div>

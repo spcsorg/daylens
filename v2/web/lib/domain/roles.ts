@@ -45,6 +45,6 @@ export const approvesAll = (t: Tables, m: Member) =>
 export function weeksGoTo(t: Tables, m: Member, departmentId: string | undefined, owner: Member | undefined) {
   const leads = departmentId ? leadsOf(t, departmentId).filter((x) => x.id !== m.id) : [];
   const manager = t.members.find((x) => x.id === m.managerId && x.orgId === m.orgId && x.id !== m.id);
-  if (manager && (manager.id === owner?.id || approvesAll(t, manager) || leads.some((x) => x.id === manager.id))) return manager;
+  if (manager && ((manager.role === "owner" && manager.status === "active") || approvesAll(t, manager) || leads.some((x) => x.id === manager.id))) return manager;
   return leads[0] ?? owner;
 }

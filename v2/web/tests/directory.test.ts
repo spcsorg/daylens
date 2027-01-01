@@ -134,6 +134,7 @@ it("names the person someone reports to when they may approve the week, and chan
     expect(await seenBy()).toEqual(seen);
     // Someone who may not approve the week is never named for it.
     for (const other of [patrick.id, member("Mercy Atieno").id]) expect((await reportsTo(other)).weeksTo).toBe("Paul Mwangi");
+    expect((await reportsTo(paul.memberId)).weeksTo).toBe("Paul Mwangi");
     expect(await seenBy()).toEqual(seen);
   } finally {
     await env.pool.query("update members set approver_id = $1, manager_id = null where id = $2", [grace.approverId, grace.id]);

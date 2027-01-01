@@ -171,7 +171,7 @@ function SavedPeople({ data, onAddMore }: { data: Setup; onAddMore: () => void }
       errors={errors}
       edits={{
         team: (p, teamId) => save(p, { teamId }, () => personTeam(p.id, teamId)),
-        role: (p, role) => save(p, { role, leads: leadsFor(role, p.teamId) }, () => personRole(p.id, role, p.teamId)),
+        role: (p, role) => save(p, { role, leads: leadsFor(role, p.teamId), approvesAll: role === "admin" }, () => personRole(p.id, role, p.teamId)),
         approver: (p, approverId) => save(p, { approverId }, () => personApprover(p.id, approverId)),
       }}
       onAddMore={onAddMore}

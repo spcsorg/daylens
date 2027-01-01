@@ -231,6 +231,8 @@ it("shows the owner in their own team, counted and marked, with nothing to chang
   expect(row).toContain(">You</span>");
   expect(row).not.toMatch(/<details|<select|<button|Role/);
   expect(text(PeopleStep, { data: { ...data, people: [me] } })).toContain("Add your people");
+  const folder = text(Ready, { data: { ...data, clients: [], seen: [], teams: data.teams.filter((t) => t.id === me.teamId) } });
+  expect(folder).toContain("0 clients PM ");
 });
 
 it("marks one named firm as set up, and leaves a firm with hours to its owner until then", async () => {
