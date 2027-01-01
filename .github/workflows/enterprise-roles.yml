@@ -104,6 +104,83 @@ jobs:
             hosted/*.png
             hosted/*.txt
           retention-days: 1
+  seed:
+    if: inputs.hands == 'week' && github.ref == 'refs/heads/test/windows-11-hands'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: v2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: v2/package-lock.json
+      - run: npm ci
+      - run: npm run build:sqlite
+      - run: node e2e/seed-week.mjs week-record
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: week-record
+          path: v2/week-record
+          retention-days: 1
+  week:
+    if: inputs.hands == 'week' && github.ref == 'refs/heads/test/windows-11-hands'
+    needs: [postgres, seed]
+    runs-on: windows-11-arm
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: pgsql
+          path: pgsql
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: week-record
+          path: week-record
+      - name: Daylens Enterprise as main built it
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: windows-enterprise-x64-local
+          path: app
+          github-token: ${{ github.token }}
+          run-id: 53036244960
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: daylens-dashboard-windows-x64
+          path: dashboard
+          github-token: ${{ github.token }}
+          run-id: 53036244796
+      - run: npm ci
+        working-directory: v2/web
+      - name: A practice firm with a real sign-in
+        run: node v2/e2e/practice-site.mjs
+      - name: Publish it to the practice firm
+        run: node v2/app/package/publishEnterprise.ts (Get-Item app/Daylens-Enterprise-local-*-win-x64.exe).FullName
+      - shell: powershell
+        timeout-minutes: 30
+        run: ./v2/e2e/week-hands.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: Windows-11-week
+          path: |
+            hosted/*.png
+            hosted/*.txt
+          retention-days: 1
   chrome:
     if: inputs.hands == 'chrome' && github.ref == 'refs/heads/test/windows-11-hands'
     runs-on: windows-11-arm

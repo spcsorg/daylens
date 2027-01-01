@@ -4,7 +4,7 @@ import { Storage } from '../storage/index.ts'
 import { app } from '../app/tools/worlds.ts'
 import pkg from '../package.json' with { type: 'json' }
 
-export async function record(dir, days) {
+export async function record(dir, days, titles = ['Lakeside stock count — Amber envelope.xlsx', 'Piano booking', 'Lakeside revenue testing']) {
   const store = new Store(dir)
   const storage = new Storage(store, dir, { deletionStallMs: Infinity, now: () => Date.parse(days.at(-1) + 'T17:30:00+02:00') })
   const normalizer = new Normalizer(store, new Privacy(store.exclusions()))
@@ -26,9 +26,9 @@ export async function record(dir, days) {
     }, at(0)))
     normalizer.handle(line('power', { state: 'resume_user' }, at(0)))
     for (const [from, to, app, title] of [
-      [0, 240, excel, 'Lakeside stock count — Amber envelope.xlsx'],
-      [240, 300, notes, 'Piano booking'],
-      [300, 540, word, 'Lakeside revenue testing'],
+      [0, 240, excel, titles[0]],
+      [240, 300, notes, titles[1]],
+      [300, 540, word, titles[2]],
     ]) {
       for (let m = from; m < to; m++) normalizer.handle(line('focus', {
         trigger: m === from ? 'app_changed' : 'reconcile', app, window: { window: `w${from}`, title, title_state: 'ok' },

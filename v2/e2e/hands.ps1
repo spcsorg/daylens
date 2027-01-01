@@ -28,6 +28,9 @@ public static class Hand {
     Move(x, y); System.Threading.Thread.Sleep(350);
     mouse_event(2, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(80); mouse_event(4, 0, 0, 0, UIntPtr.Zero);
   }
+  [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  public static void Front(IntPtr h) { keybd_event(18, 0, 0, UIntPtr.Zero); SetForegroundWindow(h); keybd_event(18, 0, 2, UIntPtr.Zero); }
   public static void RightClick(int x, int y) {
     Move(x, y); System.Threading.Thread.Sleep(350);
     mouse_event(8, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(80); mouse_event(16, 0, 0, 0, UIntPtr.Zero);
@@ -154,7 +157,7 @@ function Controls($pane) {
     } catch { continue }
   }
 }
-$pressable = 'Button|MenuItem|Hyperlink|SplitButton|ListItem|TabItem|CheckBox|Edit|RadioButton'
+$pressable = 'Spinner|Button|MenuItem|Hyperlink|SplitButton|ListItem|TabItem|CheckBox|Edit|RadioButton'
 function FindControl($pattern, $pane) {
   foreach ($c in @(Controls $pane)) {
     if (($c.Name -replace '&', '') -match $pattern -and $c.Type -match "^($pressable)$" -and $c.Enabled) {
@@ -285,6 +288,12 @@ function OpenTray {
   Start-Sleep 2
 }
 function FindTray($bar) { foreach ($pane in @(& $bar)) { foreach ($c in @(Controls $pane)) { if ($c.Name -match '^Daylens' -and $c.Rect.Width -lt 60) { return [PSCustomObject]@{ Name = $c.Name; X = [int]($c.Rect.X + $c.Rect.Width / 2); Y = [int]($c.Rect.Y + $c.Rect.Height / 2) } } } } }
+# Windows draws its warning in a window with no title, so its words say which one it is.
+function Warning {
+  foreach ($p in @(Panes | Where-Object { $_.Process -eq 'smartscreen' -or $_.Class -in 'ApplicationFrameWindow', '#32770' })) {
+    if ($p.Title -match 'Open File - Security Warning' -or (FindRead 'Windows protected your PC|Microsoft Defender SmartScreen|Unknown publisher' $p)) { return $p }
+  }
+}
 function OpenSettings {
   [void](CloseStart)
   if (!(Press '^Settings$' (DaylensPanes))) {
@@ -295,17 +304,27 @@ function OpenSettings {
   Start-Sleep 2
 }
 # Types into a field the person clicked, and looks that the words landed there and not in Start.
-function Fill($field, $text, $shows) {
+function Fill($field, $text, $shows, $panes = { DaylensWindow }) {
   for ($i = 0; $i -lt 5; $i++) {
     [void](CloseStart)
-    if (!(Press $field (DaylensPanes))) { Start-Sleep 2; continue }
+    if (!(Press $field (& $panes))) { Start-Sleep 2; continue }
     if (StartIsOpen) { continue }
     Keys '^a'
     EnterText $text
-    if (!(StartIsOpen) -and (FindRead $shows (DaylensWindow))) { return }
-    Note "the words did not land in Daylens; in front: $(Front)"
+    if (!(StartIsOpen) -and (Until { FindRead $shows (& $panes | Select-Object -First 1) } 8)) { return }
+    Note "the words did not land; in front: $(Front)"
   }
   NoteWindows
   NoteWords
   throw "Could not type into $field"
 }
+# Brings a window the person already has open to the front, as the taskbar does.
+function SwitchTo($panes) {
+  $pane = Until { & $panes | Where-Object { $_.Width -gt 500 } | Select-Object -First 1 } 30
+  if (!$pane) { NoteWindows; throw 'That window is not open' }
+  [Hand]::Front($pane.Handle)
+  Start-Sleep 1
+  Note "in front: $(Front)"
+}
+function LooksLike($label, $panes) { $p = & $panes | Where-Object { $_.Width -gt 500 } | Select-Object -First 1; Shot $label $p; NoteWords $p }
+function Look($label) { $w = DaylensWindow; if ($w) { Shot $label $w } else { Shot $label } }

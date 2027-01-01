@@ -6,7 +6,6 @@ $exe = Join-Path $folder 'Daylens Enterprise.exe'
 $older = (Get-ChildItem 'earlier\Daylens-Enterprise-local-*-win-x64.exe').FullName
 $newer = (Get-ChildItem 'later\Daylens-Enterprise-local-*-win-x64.exe').FullName
 function Version { (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -like 'Daylens Enterprise*' } | Select-Object -First 1).DisplayVersion }
-function Look($label) { $w = DaylensWindow; if ($w) { Shot $label $w } else { Shot $label } }
 NoteWindowsVersion
 if (Test-Path $folder) { throw 'Expected a fresh Windows' }
 SettleDesktop

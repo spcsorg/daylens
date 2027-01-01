@@ -12,12 +12,6 @@ Note "Chrome $((Get-Item $exe).VersionInfo.ProductVersion)"
 SettleDesktop
 Shot 'desktop'
 $server = Start-Process (Get-Command node.exe).Source -ArgumentList "`"$PSScriptRoot\serve-pilot.mjs`" `"$file`"" -PassThru -WindowStyle Hidden
-# Windows draws its warning in a window with no title, so its words say which one it is.
-function Warning {
-  foreach ($p in @(Panes | Where-Object { $_.Process -eq 'smartscreen' -or $_.Class -in 'ApplicationFrameWindow', '#32770' })) {
-    if ($p.Title -match 'Open File - Security Warning' -or (FindRead 'Windows protected your PC|Microsoft Defender SmartScreen|Unknown publisher' $p)) { return $p }
-  }
-}
 function Daylens { Panes '^Daylens Enterprise$' | Where-Object { $_.Width -gt 300 } | Select-Object -First 1 }
 try {
   Start-Process $exe '--force-renderer-accessibility http://127.0.0.1:3259/' -WindowStyle Maximized
