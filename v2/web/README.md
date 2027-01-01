@@ -15,7 +15,7 @@ npm run db:seed
 DAYLENS_DEV_SIGN_IN=1 npm run dev
 ```
 
-Open http://localhost:3000, pick Paul Mwangi (owner, whole firm) or Diane Ingabire (admin of Audit and Tax). "Active now" counts work from the last 20 minutes, so run `npm run db:seed` again to bring the invented firm back to the present. The seed replaces every firm in the database, so it stops without changing anything if the database holds a firm other than the invented one.
+Open http://localhost:3000, pick Paul Mwangi (owner, whole firm) or Diane Ingabire (admin of Audit and Tax). Run `npm run db:seed` again to bring the invented firm back to the present. The seed replaces every firm in the database, so it stops without changing anything if the database holds a firm other than the invented one.
 
 | Variable | What it does |
 |---|---|

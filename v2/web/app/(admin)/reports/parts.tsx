@@ -33,7 +33,7 @@ export function ReportFilters({ path, data, now, team, client }: ReportProps & {
       </button>
       <form id="report-filters" popover="auto" action={path} aria-label="Report filters">
         <h2>Week and filters</h2>
-        <label>Week containing<input type="date" name="date" defaultValue={data.weekStart} max={now} required /></label>
+        <label>Week containing<input type="date" name="date" defaultValue={data.weekStart} max={addDays(now, -1)} required /></label>
         <label>Team<select name="team" defaultValue={team ?? ""}>
           <option value="">All teams</option>
           {data.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -42,7 +42,7 @@ export function ReportFilters({ path, data, now, team, client }: ReportProps & {
           <option value="">All clients</option>
           {data.clientOptions.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select></label>
-        <div><Link href={`${path}?date=${mondayOf(now)}`} onClick={(e) => e.currentTarget.closest("form")?.hidePopover()}>Reset</Link>
+        <div><Link href={path} onClick={(e) => e.currentTarget.closest("form")?.hidePopover()}>Reset</Link>
           <button type="submit" className="btn small">Apply</button></div>
       </form>
     </>

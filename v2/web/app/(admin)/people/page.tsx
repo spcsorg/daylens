@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getPeople } from "@/lib/data";
-import { period } from "@/lib/period";
+import { workPeriod } from "@/lib/period";
 import { openPage, requireSession, today } from "@/lib/session";
 import { sortPeople } from "@/lib/tables";
 import { ExportButtons } from "../../ui/ExportButtons";
@@ -18,7 +18,7 @@ function href(params: Params, changes: Params) {
 export default async function PeoplePage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
   const [session, me, now] = [await requireSession(), await openPage("/people"), await today()];
-  const p = period("week", params.date, now);
+  const p = workPeriod("week", params.date, now);
   const rows = await getPeople(session, { from: p.from, to: p.to, teamId: params.team, clientId: params.client });
   const { sort, dir } = sortPeople(rows, params.sort, params.dir);
 

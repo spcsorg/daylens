@@ -87,6 +87,15 @@ describe("attendance for a month", () => {
     expect(data.leave.find((l) => l.name === "Moses Tumusiime")!.days).toBe(3);
   });
 
+  it("counts no one's day before it is over, even one sent early", async () => {
+    const today = "2026-11-27", early = env.tables.dailyRollups.find((r) => r.date === today && r.seconds > 3600)!;
+    const row = (d: Awaited<ReturnType<typeof getAttendance>>) => d.people.find((p) => p.memberId === early.memberId)!;
+    const [now, tomorrow] = [row(await getAttendance(as("Paul Mwangi"), MONTH, NOW, env.db)), row(await getAttendance(as("Paul Mwangi"), MONTH, NOW + 86_400_000, env.db))];
+    expect(now.cells.find((c) => c.date === today)!.kind).toBe("later");
+    expect(tomorrow.cells.find((c) => c.date === today)!.kind).toBe("worked");
+    expect(tomorrow.daysWorked).toBe(now.daysWorked! + 1);
+  });
+
   it("shows an admin only their own teams", async () => {
     const data = await getAttendance(as("Diane Ingabire"), MONTH, NOW, env.db);
     expect(data.people.map((p) => p.name)).not.toContain("Tomás Herrera");

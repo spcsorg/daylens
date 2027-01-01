@@ -141,7 +141,7 @@ export async function readFirmPage(session: Session, page: string, query: URLSea
       return { period: shown, data: await getPerson(session, { from: shown.from, to: shown.to, memberId: id }) };
     }
     case "reports": {
-      const report = await getReportPage(session, { date, teamId, clientId });
+      const report = await getReportPage(session, { weekStart: from, teamId, clientId });
       if (typeof report === "string") throw new AccessError(NO_PAGE);
       return { period: period("week", report.data.weekStart, report.now), data: report.data };
     }
