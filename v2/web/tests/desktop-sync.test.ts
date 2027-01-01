@@ -75,17 +75,15 @@ async function send(body: unknown, status = 200, headers: HeadersInit = accountH
   return data;
 }
 
-it("returns active individual and team projects plus direct clients on the firm's local date", async () => {
+it("returns the clients of active individual and team projects plus direct clients on the firm's local date", async () => {
   const response = await GET(new Request(url, { headers: accountHeaders() }));
   expect(response.status).toBe(200);
   expect(response.headers.get("cache-control")).toBe("no-store");
   const data = await response.json();
   const clients = env.tables.clients.filter((c) => [0, 1, 2].some((i) => project(i).clientId === c.id))
-    .map(({ id, name, code, domains, aliases, emailDomains }) => ({ id, name, code, domains, aliases, emailDomains }));
-  const projects = [project(0), project(1)].map(({ id, clientId, name, code, keywords }) => ({ id, clientId, name, code, keywords }));
-  expect(data).toEqual({ clients: expect.arrayContaining(clients), projects: expect.arrayContaining(projects), timeZone: org().policy.timeZone, timesheet: { weekStart: "2026-11-16", dueMs: Date.parse("2026-11-20T16:00:00Z") } });
+    .map(({ id, name, domains, aliases, emailDomains }) => ({ id, name, code: "", domains, aliases: aliases.filter((x) => x.includes(" ")), emailDomains }));
+  expect(data).toEqual({ clients: expect.arrayContaining(clients), projects: [], timeZone: org().policy.timeZone, timesheet: { weekStart: "2026-11-16", dueMs: Date.parse("2026-11-20T16:00:00Z") } });
   expect(data.clients).toHaveLength(clients.length);
-  expect(data.projects).toHaveLength(projects.length);
 });
 
 it("recounts both dates, ignores stale retries and clears prior content even after an assignment ends", async () => {

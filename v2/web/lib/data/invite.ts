@@ -78,7 +78,7 @@ export function inviteMember(session: Session, input: InviteInput, db: Db = appD
 }
 
 // Anyone can have an address at these, so none of them can stand for a firm.
-const PUBLIC_MAIL = new RegExp(`^(?:${[
+export const PUBLIC_MAIL = new RegExp(`^(?:${[
   "(?:yahoo|hotmail|outlook|gmx)\\.[a-z]{2,3}(?:\\.[a-z]{2})?",
   "live\\.(?:com|co\\.uk|fr|nl|be|co\\.za)",
   "(?:gmail|googlemail|msn|ymail|rocketmail|icloud|me|mac|aol|protonmail|mail|email|zoho|zohomail|yandex|fastmail|hushmail|tutanota|tuta|qq|163|126)\\.com",

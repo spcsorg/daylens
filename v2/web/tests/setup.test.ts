@@ -116,7 +116,7 @@ it("puts teams on clients loaded without anyone, so staff get them on their comp
   const { rows: [adviser] } = await env.pool.query("select m.id, m.org_id from members m join team_members tm on tm.member_id = m.id where m.role = 'employee' and m.status = 'active' group by m.id having array_agg(tm.team_id) = array[$1::uuid] order by m.id limit 1", [team("Advisory")]);
   const mine = (clients: string[]) => clients.filter((c) => [open, taxOnly, hidden].includes(c));
   expect(mine((await getMyWeek({ memberId: adviser.id }, undefined, env.db)).projects.map((x) => x.clientId))).toEqual([open]);
-  expect(mine((await desktopSync({ orgId: adviser.org_id, memberId: adviser.id }) as { projects: { clientId: string }[] }).projects.map((x) => x.clientId))).toEqual([open]);
+  expect(mine((await desktopSync({ orgId: adviser.org_id, memberId: adviser.id }) as { clients: { id: string }[] }).clients.map((x) => x.id))).toEqual([open]);
 
   const row = { name: "Birchway Motors", code: "BIR", billable: true, private: false, teamIds: [team("Accounting")], projects: [] };
   await addClients(as(owner), [row], env.db);

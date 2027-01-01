@@ -54,7 +54,7 @@ type Person = { memberId: string; orgId: string; teamId: string };
 
 async function client(project?: string): Promise<Client> {
   const id = randomUUID();
-  const name = "Quillfeather" + ++n;
+  const name = "Quillfeather Mills " + ++n;
   await q("insert into clients (id, org_id, name, code, aliases, domains, billable) values ($1, $2, $3, $4, '{}', '{}', true)", [id, orgId(), name, "QF" + n]);
   const projectId = project ? randomUUID() : null;
   if (project) await q("insert into projects (id, org_id, client_id, name, code, billable, keywords) values ($1, $2, $3, $4, $5, true, '{}')", [projectId, orgId(), id, project, "QP" + n]);
@@ -123,6 +123,34 @@ async function sentTwoHours() {
   expect(await firm(who, c)).toBe(120);
   return { who, c, pc };
 }
+
+it("gives the app no everyday word to match, and still takes a project an earlier app sends", async () => {
+  const who = await person();
+  const [own, one, two] = [await client("Payroll"), await client("Internal"), await client("Audit 2026")];
+  for (const c of [own, one, two]) await onProject(who, c);
+  await q("update clients set code = 'AND' where id = $1", [own.id]);
+  await q("update clients set name = 'Access', code = 'TAX', aliases = '{Group}' where id = $1", [one.id]);
+  await q("update clients set name = 'Marlow & Sons Bakery', code = 'C200', aliases = '{Operations,Marlow Bakery}', email_domains = '{gmail.com,marlow.example}' where id = $1", [two.id]);
+  await q("update projects set keywords = '{tax,audit}' where id = $1", [two.projectId]);
+  await q("update orgs set setup = jsonb_set(setup, '{ownWork}', to_jsonb($2::text)) where id = $1", [orgId(), own.id]);
+  try {
+    const config = (await desktopSync(who)) as never;
+    const matched = (title: string) => daySnapshot(
+      { hours: [{ start_ms: nine, end_ms: nine + HOUR, recorded_until_ms: null, facts: { apps: [] } }] } as never, config, [],
+      [{ s: nine, e: nine + 30 * MIN, app_id: "app.chrome", app_name: "Google Chrome", title, site: null, url: null }])[0]!.clientId;
+    for (const title of ["Pride and Prejudice trailer", "Internal Affairs trailer", "Payroll song lyrics", "My tax return", "Family group chat", "Access your account",
+      "Operations Room", "Mercedes C200 for sale", "Inbox - aline@gmail.com", "Audit 2026 questions", "Internal audit checklist", own.name + " handbook"]) {
+      expect([title, matched(title)]).toEqual([title, null]);
+    }
+    for (const title of ["Marlow & Sons Bakery and VAT", "Marlow Bakery internal audit", "Inbox - ines@marlow.example"]) expect([title, matched(title)]).toEqual([title, two.id]);
+
+    const block = { id: "1", revision: 1, startMs: nine, endMs: nine + HOUR, kind: "work", label: "Document", summary: null, app: "Excel", clientId: own.id, projectId: own.projectId, confidence: null, deleted: false };
+    await desktopSync(who, { deviceId: randomUUID(), platform: "windows", appVersion: "2.0.0-beta.4", blocks: [block] });
+    expect(await firm(who, own, true)).toBe(60);
+  } finally {
+    await q("update orgs set setup = setup - 'ownWork' where id = $1", [orgId()]);
+  }
+});
 
 const losses: [string, (who: Person, c: Client) => Promise<unknown>][] = [
   ["the client is archived", (_, c) => q("update clients set archived_at = now() where id = $1", [c.id])],
