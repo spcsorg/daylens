@@ -1,6 +1,6 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
-import { members, weekChanges } from "../db/schema";
+import { members, projects, weekChanges } from "../db/schema";
 import type { Role, TimesheetStatus } from "../domain/model";
 import { addDays, isoWeekday, timesheetDue } from "../domain/time";
 import { hrs, shortDate, weekdayShort } from "../format";
@@ -17,7 +17,7 @@ export type MyWeek = {
   /** Nobody is late any more. The desktop app may still read these. */
   due: number; late: boolean;
   id: string | null; version: number; status: TimesheetStatus; reviewNote: string | null; changeRequest?: string;
-  projects: { id: string; name: string; code: string; clientId: string; clientName: string; billable: boolean; dates: string[]; tasks?: { id: string; name: string; archived: boolean }[] }[];
+  projects: { id: string; name: string; code: string; clientId: string; clientName: string; billable: boolean; dates: string[]; /** What Odoo calls it, for finding it. */ otherName?: string; tasks?: { id: string; name: string; archived: boolean }[] }[];
   /** `projects` is what was recorded for each, so a week can say what rounding left out of its entries. */
   tracked: { date: string; seconds: number; unassignedSeconds: number; projects: { projectId: string; seconds: number }[] }[];
   lines: WeekLine[];
@@ -40,6 +40,17 @@ function checkMonday(day: string) {
   if (typeof day !== "string" || !validDate(day) || isoWeekday(day) !== 1) {
     throw new ValidationError({ form: "Choose a Monday to start the week." });
   }
+}
+
+/** What Odoo calls these projects. On the server's connection, because an employee's can't read projects: give it only ones this person was already shown. */
+export async function odooNames(db: Db, ids: string[]) {
+  const rows = ids.length ? await db.select({ id: projects.id, name: projects.odooName }).from(projects).where(and(inArray(projects.id, ids), isNotNull(projects.odooName))) : [];
+  return new Map(rows.map((p) => [p.id, p.name!]));
+}
+
+async function withOdoo(db: Db, week: MyWeek): Promise<MyWeek> {
+  const odoo = await odooNames(db, week.projects.map((p) => p.id));
+  return odoo.size ? { ...week, projects: week.projects.map((p) => ({ ...p, ...(odoo.has(p.id) && { otherName: odoo.get(p.id) }) })) } : week;
 }
 
 async function read(tx: Tx, weekStart?: string): Promise<MyWeek> {
@@ -128,7 +139,7 @@ function hourChanges(before: WeekLine[], after: WeekLine[]): string | null {
 /** A week without a saved sheet is a live draft. A saved sheet keeps the employee's edits as new blocks arrive. */
 export async function getMyWeek(session: Session, weekStart?: string, db: Db = appDb()): Promise<MyWeek> {
   if (weekStart !== undefined) checkMonday(weekStart);
-  return asAdmin(db, session.memberId, (tx) => read(tx, weekStart));
+  return withOdoo(db, await asAdmin(db, session.memberId, (tx) => read(tx, weekStart)));
 }
 
 export async function saveMyWeek(session: Session, input: WeekInput, db: Db = appDb()): Promise<MyWeek> {
@@ -157,7 +168,7 @@ export async function saveMyWeek(session: Session, input: WeekInput, db: Db = ap
     }
     return { ...line, ...(line.taskId && { taskId: line.taskId.toLowerCase() }), projectId: line.projectId.toLowerCase(), description: line.description.trim() };
   });
-  return asAdmin(db, session.memberId, async (tx) => {
+  return withOdoo(db, await asAdmin(db, session.memberId, async (tx) => {
     const changes = hourChanges((await read(tx, weekStart)).lines, lines);
     const { rows } = await tx.execute<{ result: string }>(sql`
       select app_save_my_week(${weekStart}::date, ${version}, ${submit}, ${JSON.stringify(lines)}::jsonb, ${changes}) as result`);
@@ -169,5 +180,5 @@ export async function saveMyWeek(session: Session, input: WeekInput, db: Db = ap
       case "locked": throw new ValidationError({ form: "This week is already submitted or approved and can’t be edited." });
       default: throw new ValidationError({ form: "Use one entry per assigned project and task each day, up to 24 hours a day." });
     }
-  });
+  }));
 }

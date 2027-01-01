@@ -92,12 +92,13 @@ export function importSales(session: Session, db: Db = appDb()) {
         if (destination) {
           const existing = t.projects.find((p) => p.id === destination)!;
           if (existing.clientId !== client!.id) conflict();
+          if (existing.odooName !== String(project.name)) await tx.update(s.projects).set({ odooName: String(project.name) }).where(eq(s.projects.id, existing.id));
           if (existing.archivedAt) continue;
         } else {
           const code = `ODOO-P${project.id}`;
           if (t.projects.some((p) => p.code.toUpperCase() === code)) conflict();
           const [created] = await tx.insert(s.projects).values({
-            orgId, clientId: client!.id, odooId: project.id, name: text(project.name), code, billable: true, keywords: [],
+            orgId, clientId: client!.id, odooId: project.id, name: text(project.name), odooName: String(project.name), code, billable: true, keywords: [],
           }).returning();
           destination = created!.id;
           projects++;

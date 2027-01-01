@@ -2,7 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import { saveChatCap } from "../chat";
 import type { Db } from "../db/client";
 import { chatCaps } from "../db/schema";
-import { madeCode, same } from "../domain/lists";
+import { goesBy, madeCode, same } from "../domain/lists";
 import { ValidationError } from "./catalog";
 import { connectFirm, firmLinks, linkCounts } from "./firm-links";
 import { editDirectory } from "./directory";
@@ -114,10 +114,10 @@ export async function setUpFirm(file: FirmFile, db: Db, { apply = false } = {}):
   const clients = wanted.clients.filter((c) => ![...now.clients, ...now.archived].some((x) => same(x.name, c.name.trim())));
   // A client the firm has gets the projects it never had, for the departments it's under now, or for nobody yet, whatever the file says.
   // It turns private only when the file says so, and while nobody could have been working on it.
-  const { rows: had } = await db.execute<{ client: string; name: string }>(sql`select client_id as client, name from projects where org_id = (select org_id from members where id = ${memberId})`);
+  const { rows: had } = await db.execute<{ client: string; name: string; odooName: string | null }>(sql`select client_id as client, name, odoo_name as "odooName" from projects where org_id = (select org_id from members where id = ${memberId})`);
   const grown = wanted.clients.flatMap((c, i) => {
     const there = now.clients.find((x) => same(x.name, c.name.trim()));
-    const projects = there ? (c.projects ?? []).filter((p) => !had.some((x) => x.client === there.id && same(x.name, p.trim()))) : [];
+    const projects = there ? (c.projects ?? []).filter((p) => !had.some((x) => x.client === there.id && goesBy(x, p.trim()))) : [];
     if (projects.length && c.private && !there!.private && there!.projects.length) throw new ValidationError({ [`clients[${i}].private`]: "The firm has this client, and it isn’t private." });
     return there && projects.length ? [{ name: there.name, code: there.code, billable: c.billable ?? there.billable, private: !!c.private && !there.projects.length, teamIds: [], projects, added: c.private || !there.teamIds.length ? "nobody" as const : "departments" as const }] : [];
   });

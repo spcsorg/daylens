@@ -200,6 +200,8 @@ export const projects = pgTable(
     keywords: text().array().notNull(),
     billable: boolean().notNull(),
     odooId: integer(),
+    /** What Odoo calls it, exactly, when people here know it by a clearer name. For finding it, and never sent to the app to match. */
+    odooName: text(),
     archivedAt: at(),
   },
   (t) => [

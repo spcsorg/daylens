@@ -365,6 +365,13 @@
       "when": 1798743753624,
       "tag": "0051_project_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1798786864919,
+      "tag": "0052_odoo_name",
+      "breakpoints": true
     }
   ]
 }
