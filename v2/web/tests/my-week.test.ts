@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { approveTimesheets, getAudit, getCatalog, getTimesheetReview, rejectTimesheet, setProjectTask, ValidationError } from "@/lib/data";
+import { approveTimesheets, getAudit, getCatalog, getTimesheetReview, getTimesheets, rejectTimesheet, setProjectTask, ValidationError } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
 import { getMyRole, getMyWeek, saveMyWeek, type WeekInput } from "@/lib/data/my-week";
 import { appDb } from "@/lib/db/client";
@@ -302,4 +302,14 @@ it("fills in a client's only project by its name, and never brings back an entry
   const week = await getMyWeek(me, weekStart, db);
   expect(week.lines).toEqual([]);
   expect(week.tracked[0]).toMatchObject({ seconds: 7200, unassignedSeconds: 0 });
+
+  // Hours typed on one day say nothing about work recorded on another.
+  const noProject = randomUUID();
+  await pool.query("insert into clients (id,org_id,name,code,aliases,domains,billable) values ($1,$2,'Sample florist','FLOR','{}','{}',true)", [noProject, org.id]);
+  await pool.query("insert into client_assignments (org_id,member_id,client_id) values ($1,$2,$3)", [org.id, me.memberId, noProject]);
+  const day = 24 * 3_600_000;
+  await send({ id: "florist", clientId: noProject, startMs: start + day, endMs: start + day + 3 * 3_600_000 });
+  await saveMyWeek(me, { weekStart, version: week.version, submit: true, lines: [{ date: "2031-07-09", projectId, hours: 5, description: "Payroll" }] }, db);
+  const listed = (await getTimesheets(reviewer(), { weekStart }, db)).people.find((p) => p.memberId === me.memberId);
+  expect(listed).toMatchObject({ hours: 5, trackedSeconds: 5 * 3600, unattributedSeconds: 3 * 3600 });
 });

@@ -405,7 +405,7 @@ export function timesheetQueue(t: Tables, access: ReviewAccess, args: { weekStar
         const sheet = t.timesheets.find((s) => s.memberId === m.id && s.weekStart === args.weekStart);
         const detail = "details" in access ? access.details.find((d) => d.memberId === m.id) : undefined;
         const lines = sheet ? t.timesheetLines.filter((l) => l.timesheetId === sheet.id) : [];
-        const own = detail?.tracked ?? rows.filter((r) => r.memberId === m.id).map((r) => ({ seconds: r.seconds, unassigned: !r.projectId }));
+        const own = detail?.tracked ?? rows.filter((r) => r.memberId === m.id).map((r) => ({ date: r.date, seconds: r.seconds, unassigned: !r.projectId }));
         const status = (sheet?.status ?? "missing") as TimesheetStatus | "missing";
         const trackedSeconds = sum(own, (r) => r.seconds);
         return {
@@ -420,7 +420,10 @@ export function timesheetQueue(t: Tables, access: ReviewAccess, args: { weekStar
           hours: sum(lines, (l) => l.hours),
           billableHours: sum(lines.filter((l) => detail?.projects?.[l.projectId]?.billable ?? billable.get(l.projectId)), (l) => l.hours),
           trackedSeconds,
-          unattributedSeconds: withoutProject(trackedSeconds, sum(own.filter((r) => r.unassigned), (r) => r.seconds), sum(lines, (l) => l.hours) * 3600),
+          unattributedSeconds: sum([...new Set(own.map((r) => r.date))], (date) => {
+            const day = own.filter((r) => r.date === date);
+            return withoutProject(sum(day, (r) => r.seconds), sum(day.filter((r) => r.unassigned), (r) => r.seconds), sum(lines.filter((l) => l.date === date), (l) => l.hours) * 3600);
+          }),
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name)),

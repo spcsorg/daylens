@@ -317,6 +317,11 @@ it("uses a client's only open project that day, counts the time once and leaves 
   expect((await query("select label, summary, extract(epoch from \"end\" - start)::int as seconds from blocks where device_id = $1", [device])).rows)
     .toEqual([{ label: "Payroll run", summary: "Checked the payroll run", seconds: 120 }]);
   expect(await totals()).toEqual([{ date: "2026-11-28", project_id: only, seconds: 120 }]);
+  await query("update projects set archived_at = null where id = $1", [second]);
+  await query("update assignments set ends_at = null where project_id = $1", [second]);
+  expect(await stored({ endMs: midnight + 3 * minute, projectId: second })).toBe(only);
+  expect(await totals()).toEqual([{ date: "2026-11-28", project_id: only, seconds: 180 }]);
+  await query("update projects set archived_at = now() where id = $1", [second]);
   await query("delete from blocks where device_id = $1", [device]);
   expect(await stored()).toBeNull();
 });
