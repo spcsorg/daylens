@@ -17,6 +17,7 @@ public static class Hand {
   [StructLayout(LayoutKind.Sequential)] struct Rect { public int left, top, right, bottom; }
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Rect rect);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int size);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -77,6 +78,17 @@ function Shot($label, $pane) {
   $bitmap = Grab $r
   try { $bitmap.Save("$out\$file.png", [System.Drawing.Imaging.ImageFormat]::Png) } finally { $bitmap.Dispose() }
   Note "picture $file"
+}
+function Front { $h = [Hand]::GetForegroundWindow(); $p = [Hand]::Windows() | Where-Object { $_.Handle -eq $h } | Select-Object -First 1; if ($p) { "[$($p.Process)] $($p.Title)" } else { 'no listed window' } }
+# Everything noted, on the run's public page. No address, email or key goes there.
+function Publish {
+  $text = (Get-Content "$out\observations.txt" -Encoding utf8) -replace '\S+@\S+', '(email)' -replace 'https?://\S+', '(address)'
+  $part = 0
+  for ($i = 0; $i -lt $text.Count -and $part -lt 9; $i += 60) {
+    $part++
+    $lines = $text[$i..([Math]::Min($i + 59, $text.Count - 1))] | ForEach-Object { $_.Substring(0, [Math]::Min(170, $_.Length)) }
+    Write-Host ("::notice title=Seen ${part}::" + (($lines -join "`n") -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A'))
+  }
 }
 # Front to back.
 function Panes($process) { @([Hand]::Windows() | Where-Object { !$process -or $_.Process -match $process }) }
@@ -155,6 +167,7 @@ function Find($pattern, $panes) {
 }
 # A real mouse click on the thing a person would see. False when it isn't there.
 function Press($pattern, $panes) {
+  CloseRunnerWindow
   $hit = Find $pattern $panes
   if (!$hit) { return $false }
   [Hand]::Click($hit.X, $hit.Y)
@@ -177,15 +190,34 @@ function NoteWindowsVersion {
   Note "Screen $($s.Width)x$($s.Height); screen reading: $(if ($ocr) { $ocr.RecognizerLanguage.LanguageTag } else { 'none' })"
 }
 # Windows 11 opens Start by itself after a first sign-in, over whatever comes next.
-function CloseStart {
-  for ($i = 0; $i -lt 6 -and (FindRead 'Search for apps, settings|Search the web' $null); $i++) {
-    if (!$i) { Shot 'start-opened-by-itself' }
-    # Escape first closes a folder inside Start; the Start button closes all of it.
-    $start = if ($i -ge 2) { FindControl '^Start$' (Panes 'explorer' | Where-Object { $_.Class -eq 'Shell_TrayWnd' } | Select-Object -First 1) }
-    if ($start) { [Hand]::Click($start.X, $start.Y); Note 'clicked Start to close it' } else { Keys '{ESC}' }
+function StartIsOpen { [bool](FindRead 'Search for apps, settings|Search the web' $null) }
+# The runner's own account asks to install Linux a minute in, over whatever is in front. No laptop has that; it goes.
+function CloseRunnerWindow {
+  foreach ($w in @(Panes | Where-Object { $_.Process -in 'WindowsTerminal', 'wsl' -and $_.Title -match 'wsl' })) {
+    Stop-Process -Id $w.Pid -Force -ErrorAction SilentlyContinue
+    Note "closed the runner's own Linux window (test setup only)"
     Start-Sleep 1
   }
-  return $i -gt 0
+  Stop-Process -Name wsl, SystemPropertiesPerformance -Force -ErrorAction SilentlyContinue
+}
+function CloseStart {
+  CloseRunnerWindow
+  if (!(StartIsOpen)) { return $false }
+  Shot 'start-opened-by-itself'
+  Note "Start is open; in front: $(Front)"
+  $ways = [ordered]@{
+    'Escape' = { Keys '{ESC}'; Keys '{ESC}' }
+    'a click on the Start button' = { $b = FindControl '^Start$' (Panes 'explorer' | Where-Object { $_.Class -eq 'Shell_TrayWnd' } | Select-Object -First 1); if ($b) { [Hand]::Click($b.X, $b.Y) } }
+    'a click beside it' = { [Hand]::Click(60, 600) }
+    'ending StartMenuExperienceHost (test setup only)' = { Stop-Process -Name StartMenuExperienceHost -Force -ErrorAction SilentlyContinue }
+  }
+  foreach ($way in $ways.Keys) {
+    & $ways[$way]
+    Start-Sleep 2
+    if (!(StartIsOpen)) { Note "Start closed by $way; in front: $(Front)"; return $true }
+    Note "Start stayed open after $way"
+  }
+  return $true
 }
 # A new Windows account is asked about privacy once, over everything else. Answer it as offered, then clear the desk.
 function SettleDesktop {
@@ -247,3 +279,12 @@ function OpenTray {
   Start-Sleep 2
 }
 function FindTray($bar) { foreach ($pane in @(& $bar)) { foreach ($c in @(Controls $pane)) { if ($c.Name -match '^Daylens' -and $c.Rect.Width -lt 60) { return [PSCustomObject]@{ Name = $c.Name; X = [int]($c.Rect.X + $c.Rect.Width / 2); Y = [int]($c.Rect.Y + $c.Rect.Height / 2) } } } } }
+function OpenSettings {
+  [void](CloseStart)
+  if (!(Press '^Settings$' (DaylensPanes))) {
+    MustPress '^Aline Hill'
+    Shot 'profile-menu'
+    MustPress '^Settings'
+  }
+  Start-Sleep 2
+}

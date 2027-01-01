@@ -32,8 +32,7 @@ try {
     Start-Sleep 2
     Look 'older-welcome'
   }
-  MustPress '^Settings$'
-  Start-Sleep 2
+  OpenSettings
   MustPress '^General$'
   Start-Sleep 1
   MustPress '^System$'
@@ -43,6 +42,7 @@ try {
   Set-Content "$env:USERPROFILE\Documents\Lakeside Breweries March bookkeeping.txt" 'Invoices to enter'
   Start-Process notepad.exe "`"$env:USERPROFILE\Documents\Lakeside Breweries March bookkeeping.txt`""
   Start-Sleep 5
+  CloseRunnerWindow
   for ($i = 0; $i -lt 6; $i++) { EnterText 'Invoice entered. '; Start-Sleep 15 }
   Shot 'work-in-notepad'
   OpenTray
@@ -103,8 +103,7 @@ try {
   if (FindRead 'Sign in' (DaylensWindow)) { throw 'The person has to sign in again' }
   node "$PSScriptRoot\record-check.mjs" compare | ForEach-Object { Note $_ }
   if ($LASTEXITCODE) { throw 'The record is not as it was' }
-  MustPress '^Settings$'
-  Start-Sleep 2
+  OpenSettings
   Look 'newer-settings'
   NoteWords (DaylensWindow)
   if (Press '^General$' (DaylensPanes)) { Start-Sleep 1; Look 'newer-general'; NoteWords (DaylensWindow) }
@@ -115,4 +114,4 @@ try {
   NoteWindows
   Shot 'stopped'
   throw
-}
+} finally { Publish }
