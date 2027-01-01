@@ -2,7 +2,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { MyWeek, WeekDraft as Draft, WeekLine } from '../../../../shared/firm.ts'
 import { act } from '../../lib/api.ts'
-import { allSeen, leftOut, quarters as share, sawLine, weekTasks, type Seen } from '../../../../shared/weekTasks.ts'
+import { allSeen, bringIn, leftOut, quarters as share, sawEdit, sawLine, sawProjects, weekTasks, type Seen } from '../../../../shared/weekTasks.ts'
 import { change, confirmed, latestWeek } from '../../lib/firm.ts'
 
 const opened = new Set<string>()
@@ -70,8 +70,11 @@ export function useDraft(week: MyWeek) {
 }
 
 /** `lines` null discards the changes. A week being saved can't be changed until the server has answered. */
-export function edit(week: Pick<MyWeek, 'weekStart' | 'version'>, lines: WeekLine[] | null, rebase = false): void {
+export function edit(week: MyWeek, lines: WeekLine[] | null, rebase = false): void {
   if (saving.has(week.weekStart)) return
+  if (lines && week.tracked) {
+    seen.set(week.weekStart, sawEdit(week, drafts.get(week.weekStart)?.lines ?? week.lines, lines, seen.get(week.weekStart) ?? {}))
+  }
   if (lines) drafts.set(week.weekStart, { version: rebase ? week.version : drafts.get(week.weekStart)?.version ?? week.version, lines })
   else {
     drafts.delete(week.weekStart)
@@ -89,18 +92,24 @@ const quarters = (week: MyWeek, date: string) => share(recorded(week, date).map(
 /** Takes an entry off the week for good: what was recorded for it isn't asked about again. */
 export function remove(week: MyWeek, lines: WeekLine[], line: WeekLine): void {
   if (saving.has(week.weekStart)) return
-  seen.set(week.weekStart, { ...seen.get(week.weekStart), ...sawLine(week, line) })
+  const off = { ...seen.get(week.weekStart), ...sawLine(week, line) }
   const next = lines.filter((l) => l !== line)
+  seen.set(week.weekStart, off)
   edit(week, next.length || week.lines.length ? next : null)
+  // Taking off the only entry leaves no draft, but what they took off still stays off.
+  if (!drafts.has(week.weekStart)) seen.set(week.weekStart, off)
 }
 
-/** Puts recorded work that is on no entry onto the sheet, once, and returns it: a week never goes without it unseen. */
+/** Puts recorded work the sheet doesn't hold onto it, once, and returns those entries: a week never goes without it unseen. */
 export function bringOut(week: MyWeek, lines: WeekLine[]): WeekLine[] {
-  const more = leftOut(week, lines, seen.get(week.weekStart))
+  const { lines: next, more } = bringIn(week, lines, seen.get(week.weekStart) ?? {})
   seen.set(week.weekStart, allSeen(week))
-  if (more.length) edit(week, [...lines, ...more])
+  if (more.length) edit(week, next)
   return more
 }
+
+/** Whether the week has recorded work to send, on an entry or still to go on one. */
+export const sendable = (week: MyWeek, lines: WeekLine[]): boolean => lines.length > 0 || leftOut(week, lines, seen.get(week.weekStart)).length > 0
 
 /** A day's recorded work as the entries it makes. */
 const entries = (week: MyWeek, date: string) => [...quarters(week, date)].flatMap(([projectId, n]): WeekLine[] => {
@@ -167,6 +176,8 @@ export async function bring(week: MyWeek, waiting: string[]): Promise<{ week: My
     added = true
   }
   if (added) edit(fresh, lines)
+  // Told about it here, so it isn't said again.
+  if (changed) seen.set(weekStart, { ...seen.get(weekStart), ...sawProjects(fresh, lines.filter((l) => dates.includes(l.date))) })
   return changed ? 'There’s more work for today. Check it, then send.' : { week: fresh, lines }
 }
 
@@ -181,6 +192,8 @@ export async function save(week: MyWeek, submit: boolean): Promise<string | null
   saving.delete(weekStart)
   if (!failed) {
     drafts.delete(weekStart)
+    // A week that comes back is looked at afresh.
+    if (submit) seen.delete(weekStart)
     void persist(weekStart)
   }
   say()

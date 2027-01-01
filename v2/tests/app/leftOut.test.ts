@@ -1,7 +1,7 @@
 // A week never goes without the work recorded for it unless the person has seen it: what is added to the sheet, and what stays off.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { allSeen, beyondRecorded, choose, clientFirst, leftOut, sawLine } from '../../app/shared/weekTasks.ts'
+import { allSeen, beyondRecorded, bringIn, choose, clientFirst, leftOut, sawEdit, sawLine, sawProjects } from '../../app/shared/weekTasks.ts'
 import type { MyWeek, WeekLine } from '../../app/shared/firm.ts'
 
 const H = 3600
@@ -54,6 +54,27 @@ test('a later day’s recorded work is brought out once, and a removed one isn�
 test('many short pieces add up, and a few minutes don’t', () => {
   assert.deepEqual(brief(leftOut(week({ [MON]: { clients: { lake: 0.11, orchard: 0.1 }, none: 0.1 } }), [])), [[MON, 'lake', 0.25]])
   assert.deepEqual(leftOut(week({ [MON]: { clients: { lake: 0.1 } } }), []), [])
+})
+
+test('work that came after an entry was written joins it, or stops the week once when they had changed it', () => {
+  const then = week({ [MON]: { on: { books: 1 } } }), now = week({ [MON]: { on: { books: 4 } } })
+  const seen = sawProjects(then, [line('books', 1)])
+  assert.deepEqual(brief(bringIn(now, [line('books', 1)], seen).lines), [[MON, 'books', 4]])
+  const lowered = bringIn(now, [line('books', 0.5), line('pay', 1)], { ...seen })
+  assert.equal(lowered.more.length, 1)
+  const cut = bringIn(week({ [MON]: { on: { books: 7 } } }), [line('books', 2)], sawProjects(now, [line('books', 2)]))
+  assert.deepEqual([brief(cut.lines), cut.more.length], [[[MON, 'books', 2]], 1], 'hours they lowered are theirs')
+  assert.deepEqual(bringIn(now, [line('books', 2)], allSeen(now)).more, [], 'once')
+  assert.deepEqual(bringIn(now, [line('books', 2)], {}).more, [], 'nothing to compare with')
+  const note = [{ ...line('books', 1), description: 'Invoices' }]
+  assert.equal(bringIn(now, note, sawEdit(now, [line('books', 1)], note, seen)).more.length, 1, 'a note says nothing about the hours')
+  assert.equal(bringIn(now, [line('books', 2)], sawEdit(now, [line('books', 1)], [line('books', 2)], seen)).more.length, 0)
+})
+
+test('hours the firm rounded up never stand in for a client’s time', () => {
+  const w = { ...week({ [MON]: { on: { books: 1400 / H, pay: 1300 / H }, clients: { lake: 800 / H } } }) }
+  const own = [line('books', 0.5), line('pay', 0.25)]
+  assert.deepEqual(brief(leftOut(w, own)), [[MON, 'lake', 0.25]])
 })
 
 test('recorded time joins the entry its project already has', () => {

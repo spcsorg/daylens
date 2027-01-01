@@ -1,6 +1,6 @@
 // The person's own week: what Daylens recorded as entries they can change, then send for approval.
 import { useEffect, useState } from 'react'
-import { beyondRecorded, choose, clientFirst, leftOut, weekTasks, withoutProject } from '../../../../shared/weekTasks.ts'
+import { beyondRecorded, choose, clientFirst, weekTasks, withoutProject } from '../../../../shared/weekTasks.ts'
 import type { FirmDay, MyWeek, WeekLine } from '../../../../shared/firm.ts'
 import { act, useQuery, useShell } from '../../lib/api.ts'
 import { change, useFirm } from '../../lib/firm.ts'
@@ -11,7 +11,7 @@ import { EmptyState } from '../../ui/status.tsx'
 import { Dialog, Popover, useToast } from '../../ui/overlays.tsx'
 import { NotYet, time, WeekControls, weekQuery } from './parts.tsx'
 import { weekSummary } from './summary.ts'
-import { bring, bringOut, edit, remove, save, useDraft } from './week.ts'
+import { bring, bringOut, edit, remove, save, sendable, useDraft } from './week.ts'
 import './firm.css'
 
 const QUARTER = 15 * 60_000
@@ -122,7 +122,7 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
   const lines = editable && draft ? draft.lines : week.lines
   const summary = weekSummary(week, week.weekStart === firmWeek(week.timeZone), lines)
   // A week whose time has no project yet is still one to send: sending puts that time on the sheet.
-  const sendable = lines.length > 0 || leftOut(week, lines).length > 0
+  const canSend = sendable(week, lines)
   const workingDay = (date: string) => week.workingDays.includes(new Date(`${date}T00:00:00Z`).getUTCDay() || 7)
   const blank = editable && !lines.length && !week.lines.length
   const request = editable ? week.projectRequest : undefined
@@ -210,7 +210,7 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
           )}
         </div>
       </div>
-      {editable && (draft || sendable) && (
+      {editable && (draft || canSend) && (
         <div className="firm-foot">
           <span className="grow" role="status">
             {conflict && <Button kind="quiet" onClick={() => {
@@ -228,7 +228,7 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
               </Button>
             </>
           )}
-          {sendable && (
+          {canSend && (
             <Button kind="primary" loading={busy === 'send'} disabled={!!busy || !!check || !!conflict} onClick={() => void send(true)}>
               {week.status === 'rejected' ? 'Send again' : 'Send for approval'}
             </Button>
@@ -350,8 +350,8 @@ function Here({ here, beyond, projects, choosing, onAdd }: { here: FirmDay; beyo
 function ProjectPicker({ projects, project, client, label, open: first, onPick }: { projects: MyWeek['projects']; project: MyWeek['projects'][number] | undefined; client: string | undefined; label: string; open: boolean; onPick: (id: string) => void }) {
   const [open, setOpen] = useState(first)
   const [search, setSearch] = useState('')
-  const clients = [...Map.groupBy(projects, (p) => p.clientName)]
-  const shown = clients.filter(([name]) => name.toLowerCase().includes(search.trim().toLowerCase()))
+  const typed = search.toLowerCase().split(/\s+/).filter(Boolean)
+  const clients = [...Map.groupBy(projects.filter((p) => typed.every((word) => `${p.clientName} ${p.name}`.toLowerCase().includes(word))), (p) => p.clientName)]
   const toggle = (now: boolean) => {
     setSearch('')
     setOpen(now)
@@ -363,9 +363,9 @@ function ProjectPicker({ projects, project, client, label, open: first, onPick }
         <Icon name="chevron-down" size={12} />
       </button>
       <Popover open={open} onClose={() => toggle(false)} align="left" className="firm-menu">
-        {clients.length > 5 && <input type="search" className="field" autoFocus placeholder="Find a client" aria-label="Find a client" value={search} onChange={(e) => setSearch(e.target.value)} />}
+        {projects.length > 8 && <input type="search" className="field" autoFocus placeholder="Find a client or project" aria-label="Find a client or project" value={search} onChange={(e) => setSearch(e.target.value)} />}
         <div role="menu" aria-label="Projects">
-          {shown.map(([client, own]) => (
+          {clients.map(([client, own]) => (
             <div key={client} role="group" aria-label={client}>
               <p>{client}</p>
               {own.map((p) => (
@@ -384,8 +384,7 @@ function ProjectPicker({ projects, project, client, label, open: first, onPick }
               ))}
             </div>
           ))}
-          {!clients.length && <p>No other project that day.</p>}
-          {clients.length > 0 && !shown.length && <p role="status">No clients match your search.</p>}
+          {!clients.length && <p role="status">{projects.length ? 'No projects match your search.' : 'No other project that day.'}</p>}
         </div>
       </Popover>
     </div>

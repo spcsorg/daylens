@@ -221,6 +221,14 @@ test('offline work spanning a temporary rule keeps the minutes on both sides and
   ])
 })
 
+test('a project named in plain words never says whose work it is without its client', () => {
+  const names = ['Tax Compliance Services', 'Payroll Support', 'Value Added Tax compliance, Withholding tax compliance + 2 more · S00335']
+  const plain = { ...config, projects: names.map((name, i) => ({ id: 'p' + i, clientId: i ? 'reed' : 'pine', name, code: 'S0033' + i, keywords: [] })) }
+  const seen = (title: string) => daySnapshot(day, plain, [], [{ ...span, title }])[0]!
+  for (const title of ['Tax compliance services for landlords', 'Payroll support forum', names[2]!]) assert.deepEqual([seen(title).clientId, seen(title).projectId], [null, null], title)
+  assert.equal(seen('Pine Works tax compliance services.docx').projectId, 'p0')
+})
+
 test('everyday words in a private title never reach the firm on a project alone', () => {
   const firm: SyncConfig = { ...config, projects: [
     { id: 'internal', clientId: 'pine', name: 'Internal', code: 'PW-INTERNAL', keywords: ['Payroll', 'board pack', 'year-end', 'FY26'] },

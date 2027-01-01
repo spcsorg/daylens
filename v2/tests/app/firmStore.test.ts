@@ -9,7 +9,7 @@ type Asked = { a: string; page?: string; query?: Record<string, string>; body?: 
 let asked: Asked[] = []
 Object.assign(globalThis, { window: { daylens: { action: (a: Asked) => new Promise((answer) => asked.push({ ...a, answer })) } } })
 const firm = await import('../../app/renderer/src/lib/firm.ts')
-const { bring, edit, save, stateOf } = await import('../../app/renderer/src/screens/firm/week.ts')
+const { bring, bringOut, edit, remove, save, sendable, stateOf } = await import('../../app/renderer/src/screens/firm/week.ts')
 
 const tick = () => new Promise((resolve) => setImmediate(resolve))
 const next = async (page?: string) => {
@@ -111,6 +111,43 @@ test('every day still waiting goes with the week', async () => {
   await arrives(worked([], { '2031-03-13': 1800, [FRIDAY]: 3600 }))
   assert.deepEqual((await brought as { lines: WeekLine[] }).lines, [own(0.5, 'Books', '2031-03-13'), own(1)])
   edit(worked([], {}), null)
+})
+
+test('work after the week was first stopped is not sent as the hours it had then', async () => {
+  const open = (seconds: number) => ({ ...worked([own(1)], { [FRIDAY]: seconds }), version: 0, clientTime: [{ date: FRIDAY, clientId: 'y', clientName: 'Yard', seconds: 3600 }] }) as unknown as MyWeek
+  const withY = (w: MyWeek) => ({ ...w, tracked: w.tracked.map((d) => ({ ...d, seconds: d.seconds + 3600, unassignedSeconds: 3600 })) }) as MyWeek
+  const before = withY(open(3600)), after = withY(open(4 * 3600))
+  const [y] = bringOut(before, before.lines)
+  assert.equal(y!.clientId, 'y')
+  assert.deepEqual(bringOut(after, stateOf(after.weekStart).draft!.lines).map((l) => l.hours), [4])
+  assert.deepEqual(stateOf(after.weekStart).draft!.lines.map((l) => l.hours), [4, 1])
+  assert.deepEqual(bringOut(after, stateOf(after.weekStart).draft!.lines), [])
+  edit(after, null)
+})
+
+test('the only entry taken off a new week stays off', () => {
+  const w = { ...worked([], { [FRIDAY]: 3600 }), version: 0 } as MyWeek
+  const [more] = bringOut(w, [])
+  remove(w, stateOf(w.weekStart).draft!.lines, more!)
+  assert.equal(stateOf(w.weekStart).draft, undefined)
+  assert.equal(sendable(w, []), false)
+  assert.deepEqual(bringOut(w, [own(2, 'Call', '2031-03-13')]), [])
+  edit(w, null)
+})
+
+test('what they took off stays off when they save, and is asked about again once the week has gone and come back', async () => {
+  const w = { ...worked([own(1)], { '2031-03-13': 7200, [FRIDAY]: 3600 }), status: 'draft' } as MyWeek
+  const [more] = bringOut(w, w.lines)
+  assert.deepEqual(more, { date: '2031-03-13', projectId: 'p', hours: 2, description: 'Books' })
+  remove(w, stateOf(w.weekStart).draft!.lines, more!)
+  for (const submit of [false, true]) {
+    assert.deepEqual(bringOut(w, w.lines), [])
+    const saved = save(w, submit)
+    ;(await next()).answer({ ok: true, result: { data: { ...w, version: w.version + 1, status: submit ? 'submitted' : 'draft' } } })
+    assert.equal(await saved, null)
+  }
+  assert.equal(bringOut({ ...w, status: 'rejected' } as MyWeek, w.lines).length, 1)
+  edit(w, null)
 })
 
 test('a failed refresh after approval cannot offer the submitted sheet again', async () => {

@@ -51,10 +51,14 @@ function waiting(week: Week, date: string, lines: WeekLine[]) {
   const own = lines.filter((l) => l.date === date && l.projectId)
   const day = week.tracked.find((d) => d.date === date)
   const unassigned = day?.unassignedSeconds ?? 0
-  const over = entered(own) - ((day?.seconds ?? 0) - unassigned)
+  const projects = day?.projects ?? []
+  // An entry rounded up to its quarter hour holds no more than was recorded for it.
+  const rounded = quarters(projects.map((p) => ({ id: p.projectId, seconds: p.seconds })))
+  const filled = projects.map((p) => ({ id: p.projectId, seconds: Math.max(p.seconds, (rounded.get(p.projectId) ?? 0) * QUARTER) }))
+  const over = entered(own) - (projects.length ? filled.reduce((n, p) => n + p.seconds, 0) : (day?.seconds ?? 0) - unassigned)
   const clients = (week.clientTime ?? []).filter((c) => c.date === date).map((c) => {
     const theirs = new Set(week.projects.filter((p) => p.clientId === c.clientId).map((p) => p.id))
-    const recorded = (day?.projects ?? []).reduce((n, p) => (theirs.has(p.projectId) ? n + p.seconds : n), 0)
+    const recorded = filled.reduce((n, p) => (theirs.has(p.id) ? n + p.seconds : n), 0)
     return { id: c.clientId, seconds: c.seconds, entered: Math.min(c.seconds, Math.max(0, entered(own.filter((l) => theirs.has(l.projectId))) - recorded)) }
   })
   const placed = clients.reduce((n, c) => n + c.entered, 0)
@@ -76,6 +80,37 @@ export const allSeen = (week: Week): Seen => Object.fromEntries(week.tracked.fla
 export const sawLine = (week: Week, line: WeekLine): Seen => {
   const at = key(line.date, line.projectId || line.clientId || '')
   return line.projectId || line.clientId !== undefined ? { [at]: allSeen(week)[at] ?? 0 } : {}
+}
+
+/** What was recorded for the projects on these entries when they wrote them. Time without a project isn't seen until it's shown. */
+export const sawProjects = (week: Week, lines: WeekLine[]): Seen => Object.fromEntries(week.tracked.flatMap(({ date, projects }) =>
+  (projects ?? []).filter((p) => lines.some((l) => l.date === date && l.projectId === p.projectId)).map((p) => [key(date, p.projectId), p.seconds])))
+
+/** The same once some entries change: new hours are written knowing what is recorded now, a new note is not. */
+export const sawEdit = (week: Week, before: WeekLine[], lines: WeekLine[], seen: Seen): Seen => ({
+  ...sawProjects(week, lines), ...seen,
+  ...sawProjects(week, lines.filter((l) => !before.some((b) => b.date === l.date && b.projectId === l.projectId && b.hours === l.hours))),
+})
+
+/** Entries whose project has had more work since they saw it. One still as it was recorded takes the new hours; one they changed is left as it is. */
+function outgrown(week: Week, lines: WeekLine[], seen: Seen): Map<WeekLine, WeekLine> {
+  return new Map(week.tracked.flatMap(({ date, projects = [] }) => {
+    const rounded = quarters(projects.map((p) => ({ id: p.projectId, seconds: p.seconds })))
+    return projects.flatMap(({ projectId, seconds }): [WeekLine, WeekLine][] => {
+      const before = seen[key(date, projectId)]
+      const own = lines.filter((l) => l.date === date && l.projectId === projectId)
+      if (before === undefined || !own.length || seconds - before < QUARTER / 2 || seconds - entered(own) < QUARTER / 2) return []
+      const untouched = own.length === 1 && Math.abs(entered(own) - before) < QUARTER
+      return [[own[0]!, untouched ? { ...own[0]!, hours: (rounded.get(projectId) ?? 0) / 4 || own[0]!.hours } : own[0]!]]
+    })
+  }))
+}
+
+/** The week with everything recorded since they last saw it, and the entries that are new or have outgrown their hours, for them to check before it goes. */
+export function bringIn(week: Week, lines: WeekLine[], seen: Seen): { lines: WeekLine[]; more: WeekLine[] } {
+  const grown = outgrown(week, lines, seen)
+  const added = leftOut(week, lines, seen)
+  return { lines: [...lines.map((l) => grown.get(l) ?? l), ...added], more: [...grown.values(), ...added].sort((a, b) => a.date.localeCompare(b.date)) }
 }
 
 /** Recorded work that is on no entry and that they haven't seen, as entries. Time without a project keeps its client and leaves the project to choose. */

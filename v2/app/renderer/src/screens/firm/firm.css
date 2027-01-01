@@ -403,7 +403,7 @@
   border-color: var(--text);
 }
 
-.firm-line[data-wrong] :not(.firm-menu) > .field {
+.firm-line[data-wrong] .field:not(.firm-menu > .field) {
   border-color: var(--danger);
 }
 
@@ -429,6 +429,12 @@
   position: relative;
 }
 
+.firm-line .firm-picker > .field {
+  height: auto;
+  min-height: 36px;
+  padding-block: var(--space-6);
+}
+
 .firm-picker > .field {
   display: flex;
   align-items: center;
@@ -437,13 +443,13 @@
 }
 
 .firm-picker > .field > .grow {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .firm-menu {
+  width: max-content;
   min-width: 260px;
+  max-width: 460px;
   max-height: 300px;
   overflow-y: auto;
 }
@@ -452,6 +458,13 @@
   position: sticky;
   top: 0;
   z-index: 1;
+}
+
+.firm-menu .menu-item {
+  height: auto;
+  min-height: 32px;
+  padding-block: var(--space-6);
+  white-space: normal;
 }
 
 .firm-menu p {

@@ -341,6 +341,48 @@ test('a week never goes without recorded work they haven’t seen', async () => 
   }
 })
 
+test('a long list of projects is found by client or project, with its whole names', async () => {
+  const d = await launch({}, returning({ sawFirm: true }))
+  try {
+    const service = await fakeServices(d, false, { ...member, role: 'employee' })
+    const week = structuredClone(answers['my-week'] as MyWeek)
+    const dates = week.projects[0]!.dates
+    const long = (n: number) => `Value Added Tax compliance, Withholding tax compliance + ${n} more · S0033${n}`
+    week.projects = [
+      ...Array.from({ length: 65 }, (_, i) => ({ id: 'c' + i, name: `Statutory audit, Company secretarial + 2 more · S001${i + 10}`, clientId: 'client' + i, clientName: `Example Trading ${i + 1}`, billable: true, dates })),
+      ...[2, 3, 4].map((n) => ({ id: 'same' + n, name: long(n), clientId: 'same', clientName: 'Meadow Ridge Holdings', billable: true, dates })),
+    ]
+    week.lines = [{ date: dates[0]!, projectId: 'same3', hours: 2, description: 'Returns' }]
+    week.tracked = week.tracked.map(({ date }) => ({ date, seconds: 0, unassignedSeconds: 0, projects: [] }))
+    await service.evaluate((s, firm) => void (s.firm = firm), { firm: firmOf('employee'), answers: { 'my-week': week } })
+    await sized(d, { width: 1280, height: 680 })
+    await signIn(d)
+    await place(d, 'My timesheet').click()
+    const box = main(d).getByRole('button', { name: /^Project for entry 1/ })
+    const whole = (el: Element) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight
+    await expect(box).toHaveText(`Meadow Ridge Holdings · ${long(3)}`)
+    expect(await box.locator('.grow').evaluate(whole)).toBe(true)
+    await box.click()
+    const menu = d.window.getByRole('menu', { name: 'Projects' })
+    await expect(menu.getByRole('menuitem')).toHaveCount(67)
+    await d.window.keyboard.type('mead 334')
+    await expect(menu.getByRole('menuitem')).toHaveText([long(4)])
+    expect(await menu.getByRole('menuitem').evaluate(whole)).toBe(true)
+    await d.window.getByRole('searchbox').fill('withholding')
+    await expect(menu.getByRole('menuitem')).toHaveCount(2)
+    await attach(d, 'long-project-names')
+    await d.window.getByRole('searchbox').fill('nobody')
+    await expect(menu.getByText('No projects match your search.')).toBeVisible()
+    await d.window.getByRole('searchbox').fill('334')
+    await menu.getByRole('menuitem').click()
+    await expect(box).toHaveText(`Meadow Ridge Holdings · ${long(4)}`)
+    await attach(d, 'long-project-chosen')
+    await done(d, service)
+  } finally {
+    await close(d)
+  }
+})
+
 test('a week with nothing but time without a project can still be sent', async () => {
   const d = await launch({}, returning({ sawFirm: true }))
   try {
@@ -357,11 +399,8 @@ test('a week with nothing but time without a project can still be sent', async (
     await place(d, 'My timesheet').click()
     const monday = main(d).getByRole('region', { name: 'Monday 3 March' })
     const send = main(d).getByRole('button', { name: 'Send for approval' })
-    for (const again of [false, true]) {
-      await send.click()
-      await expect(monday.getByRole('spinbutton')).toHaveValue('2')
-      if (!again) await monday.getByRole('button', { name: /^Remove entry 1/ }).click()
-    }
+    await send.click()
+    await expect(monday.getByRole('spinbutton')).toHaveValue('2')
     await monday.getByRole('button', { name: /^Project for entry 1/ }).click()
     await d.window.getByRole('menuitem', { name: larkspur.name }).first().click()
     await send.click()
