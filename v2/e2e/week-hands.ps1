@@ -79,7 +79,7 @@ try {
   $member = @(Get-ChildItem "$env:APPDATA\Daylens V2 Shell Enterprise\members" -Directory)
   if ($member.Count -ne 1) { throw 'Expected one person on this computer' }
   Remove-Item (Join-Path $member[0].FullName 'daylens-v2.sqlite*')
-  Copy-Item 'week-record\daylens-v2.sqlite' $member[0].FullName
+  Copy-Item 'week-record\daylens-v2.sqlite*' $member[0].FullName
   Note "put in $(@($seed.days).Count) earlier days of invented work: $($seed.days -join ', ') (test setup, not recorded live)"
   OpenFromStart
   Start-Sleep 25

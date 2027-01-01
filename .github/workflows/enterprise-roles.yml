@@ -122,11 +122,12 @@ jobs:
           cache-dependency-path: v2/package-lock.json
       - run: npm ci
       - run: npm run build:sqlite
-      - run: node e2e/seed-week.mjs week-record
+      # The recorder refuses any folder under one named daylens, and the checkout is one.
+      - run: node e2e/seed-week.mjs "$env:RUNNER_TEMP/week-record"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: week-record
-          path: v2/week-record
+          path: ${{ runner.temp }}/week-record
           retention-days: 1
   week:
     if: inputs.hands == 'week' && github.ref == 'refs/heads/test/windows-11-hands'
