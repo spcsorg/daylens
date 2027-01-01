@@ -39,6 +39,8 @@ export type SheetStatus = 'draft' | 'submitted' | 'approved' | 'rejected'
 export interface WeekLine {
   date: string
   projectId: string
+  // Whose time it is while the project is still to choose, '' when nobody knows. Never sent.
+  clientId?: string
   taskId?: string
   hours: number
   description: string
@@ -53,9 +55,11 @@ export interface MyWeek {
   status: SheetStatus
   reviewNote: string | null
   changeRequest?: string
-  projects: { id: string; name: string; clientName: string; billable: boolean; dates: string[]; tasks?: { id: string; name: string; archived: boolean }[] }[]
+  projects: { id: string; name: string; clientId?: string; clientName: string; billable: boolean; dates: string[]; tasks?: { id: string; name: string; archived: boolean }[] }[]
   // `projects`, what was recorded for each, is missing from a server before 2.0.0-beta.4.
   tracked: { date: string; seconds: number; unassignedSeconds: number; projects?: { projectId: string; seconds: number }[] }[]
+  // Time on no project they can use, by the client it was for, while the week can still be changed.
+  clientTime?: { date: string; clientId: string; clientName: string; seconds: number }[]
   lines: WeekLine[]
 }
 
@@ -180,7 +184,7 @@ export type FirmChange =
   | { change: 'send-back'; body: { sheet: { id: string; version: number }; comment: string } }
   | { change: 'reopen'; body: { sheet: { id: string; version: number }; reason: string } }
 
-export type WeekDraft = { version: number; lines: WeekLine[] }
+export type WeekDraft = { version: number; lines: WeekLine[]; seen?: Record<string, number> }
 
 export type FirmAction =
   | { a: 'firm_draft'; weekStart: string; draft?: WeekDraft | null }

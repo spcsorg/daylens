@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { weekTasks, withoutProject } from "../../../app/shared/weekTasks";
+import { allSeen, choose, clientFirst, leftOut, sawLine, weekTasks, withoutProject, type Seen } from "../../../app/shared/weekTasks";
 import type { MyWeek, WeekLine } from "@/lib/data/my-week";
 import { addDays, isoWeekday } from "@/lib/domain/time";
 import { dayRange, hrs, longDate } from "@/lib/format";
@@ -20,6 +20,7 @@ export function WeekEditor({ week, current, summary, connector, request, project
   const [saved, setSaved] = useState(false);
   const [everyDay, setEveryDay] = useState(false);
   const [busy, start] = useTransition();
+  const seen = useRef<Seen>({});
   const { weekStart, status, projects } = week;
   const lines = draft ?? week.lines;
   const editable = status === "draft" || status === "rejected";
@@ -64,6 +65,13 @@ export function WeekEditor({ week, current, summary, connector, request, project
 
   function save(submit: boolean) {
     setError(null);
+    // Anything recorded that the week would leave out goes on the sheet first, for them to fill in or take off.
+    const more = submit ? leftOut(week, lines, seen.current) : [];
+    if (submit) seen.current = allSeen(week);
+    if (more.length) {
+      change([...lines, ...more]);
+      return setError(more.some((line) => !line.projectId) ? "Every entry needs a project and its time, in quarter hours." : "There’s more work for this week. Check it, then send.");
+    }
     start(async () => {
       const failure = await saveWeek({ weekStart, version: week.version, lines, submit })
         .catch(() => "We couldn’t reach Daylens. Check your connection and try again.");
@@ -96,7 +104,7 @@ export function WeekEditor({ week, current, summary, connector, request, project
             {!(blank && unused) && days.map(({ date, seconds, unassignedSeconds, projects: recordedFor }) => {
               const day = longDate(date);
               const rows = lines.filter((line) => line.date === date);
-              const left = withoutProject(seconds, unassignedSeconds, rows.reduce((n, row) => n + row.hours * 3600, 0));
+              const left = withoutProject(seconds, unassignedSeconds, rows.reduce((n, row) => row.projectId ? n + row.hours * 3600 : n, 0));
               const available = projects.filter((p) => p.dates.includes(date));
               const choices = available.filter((p) => weekTasks(p, rows).canAdd);
               const add = editable && !!choices.length && !rows.some((r) => !r.projectId) && <button type="button" className="btn quiet small" onClick={() =>
@@ -129,6 +137,7 @@ export function WeekEditor({ week, current, summary, connector, request, project
                     const project = projects.find((p) => p.id === line.projectId);
                     const tasks = weekTasks(project, rows, line);
                     const label = project ? project.clientName + " · " + project.name : "Unavailable project";
+                    const client = week.clientTime?.find((c) => c.clientId === line.clientId)?.clientName;
                     const expired = !!line.projectId && !project?.dates.includes(date);
                     const update = (patch: Partial<WeekLine>) => change(lines.map((r) => r === line ? { ...line, ...patch } : r));
                     if (!editable) return (
@@ -142,12 +151,11 @@ export function WeekEditor({ week, current, summary, connector, request, project
                         <div className="week-project">
                           <select required className="field" aria-label={`Project for ${day}, entry ${i + 1}`} value={line.projectId}
                             aria-invalid={expired} title={project && label} onChange={(e) => {
-                              const projectId = e.target.value;
-                              update({ projectId, taskId: weekTasks(choices.find((p) => p.id === projectId), rows).auto });
+                              change(choose(week, lines, line, e.target.value));
                             }}>
-                            <option value="" disabled>Choose a project</option>
+                            <option value="" disabled>{client ? `${client} · Choose a project` : "Choose a project"}</option>
                             {expired && <option disabled value={line.projectId}>{label}</option>}
-                            {available.map((p) => <option key={p.id} value={p.id} disabled={p.id !== line.projectId && !choices.includes(p)}>
+                            {clientFirst(available, line.clientId ?? project?.clientId).map((p) => <option key={p.id} value={p.id} disabled={line.clientId === undefined && p.id !== line.projectId && !choices.includes(p)}>
                               {p.clientName} · {p.name}
                             </option>)}
                           </select>
@@ -165,7 +173,10 @@ export function WeekEditor({ week, current, summary, connector, request, project
                         <textarea className="field" rows={1} maxLength={2000} aria-label={`Description for ${day}, entry ${i + 1}`}
                           placeholder="What did you work on?" value={line.description} onChange={(e) => update({ description: e.target.value })} />
                         <button type="button" className="icon-btn" aria-label={`Remove entry ${i + 1} for ${day}`} title="Remove entry"
-                          onClick={() => change(lines.filter((r) => r !== line))}><Icon name="x" /></button>
+                          onClick={() => {
+                            seen.current = { ...seen.current, ...sawLine(week, line) };
+                            change(lines.filter((r) => r !== line));
+                          }}><Icon name="x" /></button>
                         {expired && <p className="field-error">This project is no longer assigned. Choose another project or remove this entry.</p>}
                       </div>
                     );
