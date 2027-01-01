@@ -43,10 +43,17 @@ export function odooRows({ clients, owners = [], projects = [], names }: OdooExp
     if (!other || rank(now) > rank(other)) work.set(id, now);
   }
 
-  // Records that look like one company, each joined to the others through any of them.
+  // Records that look like one company, or have its exact name, each joined to the others through any of them.
   const company = new Map([...all.keys()].map((id) => [id, id]));
   const root = (id: number): number => (company.get(id) === id ? id : root(company.get(id)!));
   for (const c of all.values()) for (const x of c.looksLikeSameAs) if (all.has(x)) company.set(root(x), root(c.odooClientId));
+  const called = new Map<string, number>();
+  for (const c of all.values()) {
+    const key = nameKey(c.name);
+    const same = called.get(key);
+    if (key && same !== undefined) company.set(root(c.odooClientId), root(same));
+    else called.set(key, c.odooClientId);
+  }
   const groups = new Map<number, Exported[]>();
   for (const c of all.values()) groups.set(root(c.odooClientId), [...(groups.get(root(c.odooClientId)) ?? []), c]);
 
@@ -54,10 +61,10 @@ export function odooRows({ clients, owners = [], projects = [], names }: OdooExp
     const [shown] = [...group].sort((a, b) => Number(work.has(b.odooClientId)) - Number(work.has(a.odooClientId)) || Number(b.clientInOdoo) - Number(a.clientInOdoo) || a.odooClientId - b.odooClientId);
     return group.map((c) => {
       const p = work.get(c.odooClientId);
-      const called = p && clear(p, names, guessed).slice(0, NAME_MOST);
+      const title = p && clear(p, names, guessed).slice(0, NAME_MOST);
       return {
         odooId: c.odooClientId, name: c.name.replace(/\s+/g, " ").trim().slice(0, NAME_MOST), isClient: c.clientInOdoo, maybePerson: c.mayBeAPerson, shownAs: shown!.odooClientId,
-        projectName: called ?? null, projectOdooName: p && called !== p.project ? p.project : null,
+        projectName: title ?? null, projectOdooName: p && title !== p.project ? p.project : null,
       };
     });
   });

@@ -26,7 +26,7 @@ const project = (projectId: number, name: string, stage = "Scheduled", createdOn
 const ODOO: OdooExport = {
   clients: [
     odoo(1, "Balaton Estates Ltd"), odoo(2, "BALATON ESTATES LIMITED", { looksLikeSameAs: [1] }), odoo(3, "Balton Traders Rwanda Ltd"), odoo(4, "Umuravumba Coffee", { clientInOdoo: false }),
-    odoo(5, "Jean Damas Karera", { mayBeAPerson: true }), odoo(6, "Sorrel Insurance Ltd"), odoo(7, "Sorel Insurance"), odoo(8, "Oakmere Hotels Ltd"), odoo(9, "Umuravumba Coffee Roasters"),
+    odoo(5, "Jean Damas Karera", { mayBeAPerson: true }), odoo(6, "Sorrel Insurance Ltd"), odoo(7, "Sorel Insurance"), odoo(8, "Oakmere Hotels Ltd"), odoo(9, "Umuravumba Coffee Roasters"), odoo(10, "Umuravumba Coffee Roasters Ltd"),
   ],
   projects: [project(10, "S00119 - TAX Projects"), project(11, "S00120 - TAX Projects", "In Progress", "2026-01-01"), project(12, "S00121 - Old", "Completed", "2026-09-01")],
   owners: [{ client: "Balaton Estates Limited", odooClientIds: [2], projectIds: [10, 11, 12] }],
