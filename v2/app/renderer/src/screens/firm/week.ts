@@ -103,7 +103,7 @@ export function remove(week: MyWeek, lines: WeekLine[], line: WeekLine): void {
 /** Puts recorded work the sheet doesn't hold onto it, once, and returns those entries: a week never goes without it unseen. */
 export function bringOut(week: MyWeek, lines: WeekLine[]): WeekLine[] {
   const { lines: next, more } = bringIn(week, lines, seen.get(week.weekStart) ?? {})
-  seen.set(week.weekStart, allSeen(week))
+  seen.set(week.weekStart, allSeen(week, lines))
   if (more.length) edit(week, next)
   return more
 }

@@ -72,9 +72,9 @@ export function beyondRecorded(week: Week, date: string, lines: WeekLine[]): num
   return over - placed
 }
 
-/** Everything the firm has for the week, to compare a later look with. */
-export const allSeen = (week: Week): Seen => Object.fromEntries(week.tracked.flatMap(({ date, projects }) =>
-  [...(projects ?? []).map((p) => ({ id: p.projectId, seconds: p.seconds })), ...waiting(week, date, []).parts].map((p) => [key(date, p.id), p.seconds])))
+/** Everything the firm has for the week, and nothing yet for an entry it has no work for, to compare a later look with. */
+export const allSeen = (week: Week, lines: WeekLine[] = []): Seen => ({ ...sawProjects(week, lines), ...Object.fromEntries(week.tracked.flatMap(({ date, projects }) =>
+  [...(projects ?? []).map((p) => ({ id: p.projectId, seconds: p.seconds })), ...waiting(week, date, []).parts].map((p) => [key(date, p.id), p.seconds]))) })
 
 /** Marks one entry's time as seen, so taking the entry off the sheet is the last word on it. */
 export const sawLine = (week: Week, line: WeekLine): Seen => {
@@ -97,7 +97,8 @@ export function sawEdit(week: Week, before: WeekLine[], lines: WeekLine[], seen:
 function outgrown(week: Week, lines: WeekLine[], seen: Seen): Map<WeekLine, WeekLine> {
   return new Map(week.tracked.flatMap(({ date, projects = [] }) => {
     const rounded = quarters(projects.map((p) => ({ id: p.projectId, seconds: p.seconds })))
-    const was = quarters(projects.map((p) => ({ id: p.projectId, seconds: seen[key(date, p.projectId)] ?? 0 })))
+    // The hours the firm wrote are only known when the whole day was seen.
+    const was = quarters(projects.every((p) => key(date, p.projectId) in seen) ? projects.map((p) => ({ id: p.projectId, seconds: seen[key(date, p.projectId)]! })) : [])
     return projects.flatMap(({ projectId, seconds }): [WeekLine, WeekLine][] => {
       const before = seen[key(date, projectId)]
       const own = lines.filter((l) => l.date === date && l.projectId === projectId)

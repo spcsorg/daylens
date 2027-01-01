@@ -1,8 +1,8 @@
 {
   "2.0.0-beta.5": [
     "Your day stays on your computer until midnight or until you send it, so you can keep anything private first.",
-    "Ask for a missing project from your timesheet.",
-    "Time stops showing as without a project once you enter it.",
+    "Find a project by its name or client, and ask for one that’s missing.",
+    "Send for approval first shows any recorded work that isn’t on your timesheet.",
     "Undo a change an assistant made to your day."
   ],
   "2.0.0-beta.4": [

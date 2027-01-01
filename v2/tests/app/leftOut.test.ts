@@ -93,6 +93,15 @@ test('hours they set, and a project they chose, never hide or take in later work
   assert.equal(bringIn(week({ [MON]: { on: { books: 3 }, clients: { lake: 3 } } }), chosen, sawEdit(loose, [time!], chosen, allSeen(loose))).more.length, 1)
 })
 
+test('what the firm wrote is only guessed at when the whole day was seen', () => {
+  const day = (books: number) => week({ [MON]: { on: { books: books / 60, pay: 0.05 } } })
+  const lowered = [line('books', 0.75)]
+  const later = bringIn(day(90), lowered, sawEdit(day(50), [line('books', 1)], lowered, {}))
+  assert.deepEqual([brief(later.lines), later.more.length], [[[MON, 'books', 0.75]], 1])
+  const typed = [line('audit', 1)]
+  assert.equal(bringIn(week({ [MON]: { on: { audit: 4 } } }), typed, allSeen(week({ [MON]: {} }), typed)).more.length, 1)
+})
+
 test('hours the firm rounded up never stand in for a client’s time', () => {
   const w = { ...week({ [MON]: { on: { books: 1400 / H, pay: 1300 / H }, clients: { lake: 800 / H } } }) }
   const own = [line('books', 0.5), line('pay', 0.25)]
