@@ -86,7 +86,7 @@ function Shot($label, $pane) {
 function Front { $h = [Hand]::GetForegroundWindow(); $p = [Hand]::Windows() | Where-Object { $_.Handle -eq $h } | Select-Object -First 1; if ($p) { "[$($p.Process)] $($p.Title)" } else { 'no listed window' } }
 # Everything noted, on the run's public page. No address, email or key goes there.
 function Publish {
-  $text = (Get-Content "$out\observations.txt" -Encoding utf8) -replace '\S+@\S+', '(email)' -replace 'https?://\S+', '(address)'
+  $text = (Get-Content "$out\observations.txt" -Encoding utf8) -replace '\S+@\S+', '(email)' -replace 'https?://\S+|\S*(localhost|127\.0\.0\.1)\S*|\S*challenge=\S*', '(address)'
   $part = 0
   for ($i = 0; $i -lt $text.Count -and $part -lt 9; $i += 60) {
     $part++

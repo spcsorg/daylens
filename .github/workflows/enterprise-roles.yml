@@ -89,8 +89,14 @@ jobs:
           path: dashboard
           github-token: ${{ github.token }}
           run-id: 53036244796
+      - name: The site's own commit, so its database matches it
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 300157d7ea322b509fe701815ec0b606c0e32a39
+          path: site
+          persist-credentials: false
       - run: npm ci
-        working-directory: v2/web
+        working-directory: site/v2/web
       - name: A practice firm with a real sign-in
         run: node v2/e2e/practice-site.mjs
       - shell: powershell
@@ -178,8 +184,14 @@ jobs:
           path: dashboard
           github-token: ${{ github.token }}
           run-id: 53036244796
+      - name: The site's own commit, so its database matches it
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 300157d7ea322b509fe701815ec0b606c0e32a39
+          path: site
+          persist-credentials: false
       - run: npm ci
-        working-directory: v2/web
+        working-directory: site/v2/web
       - name: A practice firm with a real sign-in
         run: node v2/e2e/practice-site.mjs
       - shell: powershell
@@ -254,8 +266,14 @@ jobs:
           path: dashboard
           github-token: ${{ github.token }}
           run-id: 53036244796
+      - name: The site's own commit, so its database matches it
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 300157d7ea322b509fe701815ec0b606c0e32a39
+          path: site
+          persist-credentials: false
       - run: npm ci
-        working-directory: v2/web
+        working-directory: site/v2/web
       - name: A practice firm with a real sign-in
         run: node v2/e2e/practice-site.mjs
       - name: Publish it to the practice firm

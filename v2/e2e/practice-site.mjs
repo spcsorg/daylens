@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path'
 const env = process.env
 if (env.RUNNER_ENVIRONMENT !== 'github-hosted' || process.platform !== 'win32') throw Error('Hosted runner only')
 const temp = env.RUNNER_TEMP
-const web = resolve('v2/web')
+const web = resolve('site/v2/web')
 const at = name => name + '+clerk_test@hillgate.example.com'
 const firm = {
   name: 'Hillgate Partners', domains: ['hillgate.example.com'], timeZone: 'Africa/Kigali',
