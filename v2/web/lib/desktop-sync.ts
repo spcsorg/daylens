@@ -117,6 +117,10 @@ function names(id: string) {
   return all;
 }
 
+/** What the app calls work by itself. Anything else someone typed, about an hour that can be partly private. */
+const OWN_LABELS = new Set(["Meeting", "Email", "Web activity", "Document", "App activity"]);
+const wordless = (row: typeof b.$inferInsert) => ({ ...row, summary: null, label: !row.label || OWN_LABELS.has(row.label) ? row.label : "App activity" });
+
 const anonymousWork = (x: Block) => !x.deleted && x.kind === "work" && x.label === null && !x.clientId;
 
 async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Org["policy"], retention: Org["retention"], batch: Batch) {
@@ -240,7 +244,7 @@ async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Org["policy"],
   }
   // The member lock serializes revisions across devices. Replacing the whole row also erases old evidence on deletion.
   if (stored.size) await tx.delete(b).where(and(own, inArray(b.id, [...latest.keys()])));
-  await tx.insert(b).values(rows);
+  await tx.insert(b).values(rows.map(wordless));
   await recount(tx, { orgId, memberId }, policy, changed);
 }
 
