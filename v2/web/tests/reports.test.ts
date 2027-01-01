@@ -93,6 +93,8 @@ it("compares this week up to yesterday with the same days last week, never a par
     expect(data.people.reduce((n, p) => n + p.previousSeconds, 0)).toBe(data.previous.seconds);
     expect(data.previousThrough).toBe(through);
   }
+  // An app that still asks for the week on its Monday.
+  expect((await getReports(owner(), { weekStart }, env.db, Date.parse("2026-11-23T10:00:00Z"))).previousThrough).toBe("2026-11-16");
   expect((await getReports(owner(), { weekStart }, env.db, Date.parse("2026-12-21T10:00:00Z"))).previousThrough).toBe("2026-11-22");
 });
 

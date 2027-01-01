@@ -156,8 +156,8 @@ async function reportSnapshot(tx: Tx, t: Tables, session: Session, args: ReportA
   const now = localDate(instant, org.policy.timeZone);
   const weekStart = firstDay(args, now);
   const previousWeekStart = addDays(weekStart, -7);
-  const newest = addDays(now, -1);
-  const previousThrough = addDays(previousWeekStart, mondayOf(newest) === weekStart ? isoWeekday(newest) - 1 : 6);
+  // Up to yesterday, and on a Monday against the Monday before.
+  const previousThrough = addDays(previousWeekStart, mondayOf(now) === weekStart ? Math.max(isoWeekday(now) - 2, 0) : 6);
   const teams = t.teams.filter((v) => !teamIds || teamIds.includes(v.id)).map(({ id, name }) => ({ id, name })).sort(byName);
   if (teamId && !teams.some((v) => v.id === teamId)) throw new AccessError("That team is outside your admin scope");
   const members = membersInScope(t, access, teamId, true);
