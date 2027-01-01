@@ -26,6 +26,11 @@ async function persist(weekStart: string) {
 const drafts = new Map<string, Draft>()
 // What they have already seen of each week's recorded work, so nothing they took off comes back.
 const seen = new Map<string, Seen>()
+// The same from before the unsaved changes to a saved week, for when those are discarded.
+const kept = new Map<string, Seen | undefined>()
+const began = (weekStart: string) => {
+  if (!drafts.has(weekStart) && !kept.has(weekStart)) kept.set(weekStart, seen.get(weekStart))
+}
 const saving = new Map<string, 'save' | 'send'>()
 export const sending = () => saving.size > 0 || writing.size > 0 || trouble.size > 0
 const watching = new Set<() => void>()
@@ -66,6 +71,7 @@ export function useDraft(week: MyWeek) {
   useEffect(() => {
     if (!busy && draft && drafts.get(weekStart) === draft && confirmed(week, draft)) {
       drafts.delete(weekStart)
+      kept.delete(weekStart)
       void persist(weekStart)
       say()
     }
@@ -76,13 +82,17 @@ export function useDraft(week: MyWeek) {
 /** `lines` null discards the changes. A week being saved can't be changed until the server has answered. */
 export function edit(week: MyWeek, lines: WeekLine[] | null, rebase = false): void {
   if (saving.has(week.weekStart)) return
+  began(week.weekStart)
   if (lines && week.tracked) {
     seen.set(week.weekStart, sawEdit(week, drafts.get(week.weekStart)?.lines ?? week.lines, lines, seen.get(week.weekStart) ?? {}))
   }
   if (lines) drafts.set(week.weekStart, { version: rebase ? week.version : drafts.get(week.weekStart)?.version ?? week.version, lines })
   else {
     drafts.delete(week.weekStart)
-    seen.delete(week.weekStart)
+    const was = week.version ? kept.get(week.weekStart) : undefined
+    if (was) seen.set(week.weekStart, was)
+    else seen.delete(week.weekStart)
+    kept.delete(week.weekStart)
   }
   void persist(week.weekStart)
   say()
@@ -96,6 +106,7 @@ const quarters = (week: MyWeek, date: string) => share(recorded(week, date).map(
 /** Takes an entry off the week for good: what was recorded for it isn't asked about again. */
 export function remove(week: MyWeek, lines: WeekLine[], line: WeekLine): void {
   if (saving.has(week.weekStart)) return
+  began(week.weekStart)
   const off = { ...seen.get(week.weekStart), ...sawLine(week, line) }
   const next = lines.filter((l) => l !== line)
   seen.set(week.weekStart, off)
@@ -109,6 +120,7 @@ export function remove(week: MyWeek, lines: WeekLine[], line: WeekLine): void {
 /** Puts recorded work the sheet doesn't hold onto it, once, and returns those entries: a week never goes without it unseen. */
 export function bringOut(week: MyWeek, lines: WeekLine[]): WeekLine[] {
   const { lines: next, more } = bringIn(week, lines, seen.get(week.weekStart) ?? {})
+  began(week.weekStart)
   seen.set(week.weekStart, allSeen(week, lines))
   if (more.length) edit(week, next)
   return more
@@ -201,6 +213,7 @@ export async function save(week: MyWeek, submit: boolean): Promise<string | null
   saving.delete(weekStart)
   if (!failed) {
     drafts.delete(weekStart)
+    kept.delete(weekStart)
     // If the week comes back, they're asked about all but the hours that went with it.
     if (submit && week.tracked) seen.set(weekStart, sawProjects(week, lines))
     void persist(weekStart)

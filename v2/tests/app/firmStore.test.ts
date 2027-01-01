@@ -166,6 +166,20 @@ test('what they took off stays off when they save, and is asked about again once
   edit(w, null)
 })
 
+test('discarding later changes doesn’t hide work that came after they saved', async () => {
+  const w = (seconds: number, version = 1, lines: WeekLine[] = [own(1)]) => ({ ...worked(lines, { [FRIDAY]: seconds }), weekStart: '2031-03-10', version }) as MyWeek
+  edit(w(3600), [own(1, 'Ledger')])
+  const saved = save(w(3600), false)
+  ;(await next()).answer({ ok: true, result: { data: w(3600, 2, [own(1, 'Ledger')]) } })
+  assert.equal(await saved, null)
+  const later = w(4 * 3600, 2, [own(1, 'Ledger')])
+  edit(later, [own(1, 'Ledger and bank')])
+  edit(later, null)
+  assert.equal(stateOf('2031-03-10').draft, undefined)
+  assert.equal(bringOut(later, later.lines).length, 1, 'the later work stops the week')
+  edit(later, null)
+})
+
 test('a failed refresh after approval cannot offer the submitted sheet again', async () => {
   const sheet = { id: 's1', version: 3 }
   const query = { id: sheet.id }
