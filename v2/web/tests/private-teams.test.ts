@@ -127,6 +127,16 @@ it("opens a client that comes back billed without a team to nobody", async () =>
   expect(on.rowCount).toBe(0);
 });
 
+it("takes only the firm's own work for everyone's, not another client that isn't billed", async () => {
+  await finishStep(as(owner), "clients", env.db);
+  await addClients(as(owner), [{ ...row, name: "Juniper Trust", code: "JUN", billable: false }], env.db);
+  await finishStep(as(owner), "clients", env.db);
+  const on = async (client: string) => (await env.pool.query("select 1 from assignments a join projects p on p.id = a.project_id where p.client_id = $1 and a.team_id is not null", [client])).rowCount;
+  expect(await on(await idOf("Juniper Trust"))).toBe(0);
+  const { rows: [org] } = await env.pool.query("select setup->>'ownWork' as own from orgs where id = $1", [adviser.orgId]);
+  expect(await on(org.own)).toBeGreaterThan(1);
+});
+
 it("keeps a client private when a stale checked list restores it and adds a project", async () => {
   const entry = { ...row, name: "Willow Grove", code: "WLG", teamIds: [team("Advisory")] };
   await addClients(as(owner), [entry], env.db);
