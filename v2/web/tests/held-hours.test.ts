@@ -429,8 +429,8 @@ it.skipIf(!desktopWeek)("records a desktop week and reopens the offline queue", 
   let queue = new SyncQueue(file);
   try {
     await recordWeek(queue, {
-      timeZone: "UTC", projects: projects.map((p) => ({ ...p, keywords: [] })),
-      clients: projects.map((p, i) => ({ id: p.clientId, name: "Fixture client " + i, code: "CLIENT" + i, aliases: [], domains: [], emailDomains: [] })),
+      timeZone: "UTC", projects: [],
+      clients: projects.map((p, i) => ({ id: p.clientId, name: "Fixture client " + i, code: "", aliases: [], domains: [], emailDomains: [] })),
     }, days);
     const blocks = queue.pending(false);
     expect(blocks).toHaveLength(40);
@@ -465,7 +465,7 @@ async function recordWeek(queue: SyncQueue, catalog: import("../../app/shared/de
         const begin = start + from * HOUR;
         const end = start + to * HOUR;
         recording.feed(line("session", { state: "unlocked", snapshot: false }, begin, { platform }));
-        const title = project.name + (from === 5 ? " private appointment" : " drawings");
+        const title = `${catalog.clients.find((c) => c.id === project.clientId)!.name} ${project.name}` + (from === 5 ? " private appointment" : " drawings");
         for (let t = begin; t < end; t += 30_000) {
           recording.feed({ ...focus(editor, title, t, t === begin ? "title_changed" : "reconcile"), platform });
         }
@@ -491,7 +491,7 @@ async function recordWeek(queue: SyncQueue, catalog: import("../../app/shared/de
         expect(spans.reduce((n, s) => n + s.e - s.s, 0)).toBe((hours + 1) * HOUR);
         const blocks = queue.pending(false).filter((b) => b.startMs >= start && b.startMs < start + 12 * HOUR);
         expect(blocks).toHaveLength(8);
-        expect(blocks.every((b) => b.projectId === project.id && b.clientId === project.clientId)).toBe(true);
+        expect(blocks.every((b) => b.projectId === null && b.clientId === project.clientId)).toBe(true);
         expect(blocks.every((b) => b.endMs <= start + 4 * HOUR || b.startMs >= start + 7 * HOUR)).toBe(true);
       }
     } finally {
@@ -584,7 +584,7 @@ it.skipIf(!realOdoo)("records five days, submits edits and retries an approved w
       await setPersonTeam(owner, staffId, nextTeam, db);
       const updated = await desktopSync(scope);
       if (!("clients" in updated)) throw new Error("Missing refreshed catalog");
-      expect(updated.projects).toHaveLength(0);
+      expect(updated.clients).toHaveLength(0);
       await refresh(queue, updated);
       const changed = queue.pending();
       expect(changed).toHaveLength(40);
