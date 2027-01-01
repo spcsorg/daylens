@@ -122,9 +122,9 @@ export function connectFirm(db: Db, memberId: string, links: Links, apply: boole
       const target = `project:${p.id}/member:${member.id}`;
       if (removed.has(target) || t.assignments.some((a) => a.projectId === p.id && a.memberId === member.id)) continue;
       counts.assignments++;
+      t.assignments.push({ id: "", orgId, projectId: p.id, memberId: member.id });
       if (!apply) continue;
-      const [made] = await tx.insert(assignments).values({ orgId, projectId: p.id, memberId: member.id }).returning({ id: assignments.id });
-      t.assignments.push({ id: made!.id, orgId, projectId: p.id, memberId: member.id });
+      await tx.insert(assignments).values({ orgId, projectId: p.id, memberId: member.id });
       await audit(tx, access, "assignment.created", target);
     }
     return counts;

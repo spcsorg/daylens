@@ -85,7 +85,9 @@ it("keeps a previously mapped project on its client when several orders use it",
   expect((await env.pool.query("select id from clients where odoo_partner_id = 75")).rows).toEqual([{ id: project.clientId }]);
   // It was here before Odoo's name was kept.
   expect((await env.pool.query("select name, odoo_name from projects where id = $1", [project.id])).rows).toEqual([{ name: project.name, odoo_name: "S00045 - Projects" }]);
+  odoo.projects.at(-1)!.name = "S00045 - Audit";
   expect(await pull()).toEqual({ projects: 0, tasks: 0, skipped: 0 });
+  expect((await env.pool.query("select name, odoo_name from projects where id = $1", [project.id])).rows).toEqual([{ name: project.name, odoo_name: "S00045 - Audit" }]);
   await env.pool.query("insert into project_tasks (org_id, project_id, name) values ($1, $2, 'Review (#96)')", [project.orgId, project.id]);
   odoo.tasks.push({ id: 96, project_id: 45, name: "Review" });
   expect(await pull()).toEqual({ projects: 0, tasks: 1, skipped: 0 });
