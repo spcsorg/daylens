@@ -210,13 +210,14 @@ it("calls access it can't describe what it is, instead of naming a role", async 
 });
 
 it("says whose hands someone's weeks go to when no approver is named", async () => {
-  const { people, you } = await read();
+  const { people } = await read();
   const director = { ...people[0]!, id: "d", name: "Clara Nshuti", leads: ["audit"] };
-  expect(defaultApprover({ id: "p", teamId: "audit" }, [...people, director], you)).toBe("Clara Nshuti");
-  expect(defaultApprover({ id: "d", teamId: "audit" }, [...people, director], you)).toBe(owner);
+  expect(defaultApprover({ id: "p", teamId: "audit" }, [...people, director])).toBe("Clara Nshuti");
+  expect(defaultApprover({ id: "d", teamId: "audit" }, [...people, director])).toBe("Nobody");
   const wholeFirm = { ...director, id: "w", name: "James Example", leads: [], approvesAll: true as const };
-  expect(defaultApprover({ id: "p", teamId: "audit", managerId: "w" }, [...people, director, wholeFirm], you)).toBe("James Example");
-  expect(defaultApprover({ id: "p", teamId: "tax", managerId: "d" }, [...people, director, wholeFirm], you)).toBe(owner);
+  expect(defaultApprover({ id: "p", teamId: "audit", managerId: "w" }, [...people, director, wholeFirm])).toBe("James Example");
+  expect(defaultApprover({ id: "p", teamId: "tax", managerId: "d" }, [...people, director, wholeFirm])).toBe("James Example");
+  expect(defaultApprover({ id: "p", teamId: "tax", managerId: "d" }, [...people, director])).toBe("Nobody");
   expect(people.find((p) => p.name === approver)!.role).toBe("approver");
 });
 

@@ -265,7 +265,7 @@ export function peopleFrom(sheets: Sheet[], firm: FirmPeople, have: DraftPerson[
     // The same person twice is one row, unless the second line says something else about them.
     if (email && !unknownTeam && rows.some((p) => p.email === email && same(p.name, name) && (!given || given === p.role) && (!teamId || teamId === p.teamId))) return;
     const role = given ?? "staff";
-    rows.push({ id: newId(), name, email, role, teamId, approverId: null, managerId: null, leads: leadsFor(role, teamId), unknownTeam });
+    rows.push({ id: newId(), name, email, role, teamId, approverId: null, managerId: null, leads: leadsFor(role, teamId), approvesAll: role === "admin", unknownTeam });
   };
   for (const { row, teamId, read } of linesOf(sheets, PERSON, firm.teams)) {
     if (read) {

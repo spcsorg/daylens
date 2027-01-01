@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { getDirectory, setAccess } from "@/lib/data";
 import { getMyWeek } from "@/lib/data/my-week";
 import { askForProject, decideProject, myProjectRequest, projectInbox, waitingProjects } from "@/lib/data/project-requests";
 import { seededDatabase } from "./db";
@@ -109,7 +110,7 @@ it("checks the current reporting line again, and a refusal reveals no catalogue 
   const id = requests[0]!.id;
   await pool.query("update members set approver_id = null where id = $1", [staff().memberId]);
   await expect(decideProject(lead(), { id, action: "assign", projectId: projects[0]!.id }, db)).rejects.toThrow("This request is unavailable.");
-  await decideProject(owner(), { id, action: "decline" }, db);
+  await decideProject(who("Diane Ingabire"), { id, action: "decline" }, db);
   expect(await myProjectRequest(staff(), date, db)).toEqual({ status: "declined" });
   await pool.query("update members set approver_id = $1 where id = $2", [lead().memberId, staff().memberId]);
 });
@@ -136,8 +137,46 @@ it("a team lead needs full team access and a current project even after opening 
     await pool.query("delete from access_grants where member_id=$1", [admin.memberId]);
     expect(await waitingProjects(admin, db)).toBe(0);
     await expect(decideProject(admin, { id, action: "assign", projectId }, db)).rejects.toThrow("This request is unavailable.");
-    await decideProject(owner(), { id, action: "decline" }, db);
+    await decideProject(who("Diane Ingabire"), { id, action: "decline" }, db);
   } finally {
     await pool.query("update members set approver_id = $1 where id = $2", [lead().memberId, staff().memberId]);
+  }
+});
+
+it("goes to the person the People page names for someone's weeks when they may add projects, who learns no client by it", async () => {
+  const { db, pool } = env;
+  const week = "2031-05-05";
+  const [diane, mercy] = [who("Diane Ingabire").memberId, who("Mercy Atieno").memberId];
+  const grants = env.tables.accessGrants.filter((g) => g.memberId === diane);
+  await pool.query("update members set approver_id = null where role = 'employee' and org_id = $1", [env.tables.orgs[0]!.id]);
+  await pool.query("update members set manager_id = $1 where id = $2", [mercy, staff().memberId]);
+  const everyone = async () => {
+    const { people } = await getDirectory(owner(), db);
+    for (const p of people.filter((x) => x.role !== "owner")) {
+      await askForProject({ memberId: p.id }, { weekStart: week, reason }, db);
+      const named = p.weeksTo === "Nobody" ? "Paul Mwangi" : p.weeksTo;
+      expect(await myProjectRequest({ memberId: p.id }, week, db), p.name).toEqual({ status: "pending", with: named });
+    }
+    const inbox = await projectInbox({ memberId: diane }, db);
+    expect(JSON.stringify(inbox)).not.toMatch(/Fern Studio|Draft accounts/);
+    const on = new Set((await getMyWeek({ memberId: diane }, week, db)).projects.map((x) => x.id));
+    expect(inbox.projects.every((x) => on.has(x.id))).toBe(true);
+    await pool.query("delete from project_requests where week_start = $1", [week]);
+    return people.filter((p) => p.weeksTo === "Diane Ingabire").length;
+  };
+  try {
+    const led = await everyone();
+    expect(led).toBeGreaterThan(5);
+    const all = { leave: true, approve: true, export: true };
+    await setAccess(owner(), diane, { firm: "everything", teams: {}, ...all, add: true }, db);
+    expect(await everyone()).toBeGreaterThan(led);
+    // Somebody else who may add projects isn't the one their weeks go to, so the request goes to the owner.
+    await setAccess(owner(), mercy, { firm: "everything", teams: {}, ...all, add: true }, db);
+    await pool.query("update members set manager_id = $1 where id = $2", [diane, staff().memberId]);
+    await setAccess(owner(), diane, { firm: "everything", teams: {}, ...all, add: false }, db);
+    await askForProject(staff(), { weekStart: week, reason }, db);
+    expect(await myProjectRequest(staff(), week, db)).toMatchObject({ with: "Paul Mwangi" });
+  } finally {
+    await setAccess(owner(), diane, { firm: null, teams: Object.fromEntries(grants.map((g) => [g.teamId!, g.level])), leave: true, approve: true, export: true, add: true }, db);
   }
 });
