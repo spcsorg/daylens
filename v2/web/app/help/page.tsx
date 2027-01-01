@@ -32,7 +32,8 @@ const QUESTIONS = [
         </li>
         <li>Daylens opens. Sign in with the same email and go on to <b>Start Daylens</b>. It records nothing before that.</li>
       </ol>
-      <p>You need Windows 11. You don’t need to be an administrator. If there’s no <b>Run anyway</b>, your firm’s IT has to allow Daylens first.</p>
+      <p>On Windows, you need Windows 11, but you don’t need to be an administrator. If there’s no <b>Run anyway</b>, your firm’s IT has to allow Daylens first.</p>
+      <p>On a Mac, choose <b>Download for Mac</b>, move Daylens Enterprise to <b>Applications</b>, then open it and sign in.</p>
     </>,
   },
   {
@@ -94,7 +95,7 @@ const QUESTIONS = [
       <p>When you’ve finished work, open <b>My timesheet</b>, read through each day and choose <b>Send for approval</b>.</p>
       <Picture name="timesheet" alt="The bottom of My timesheet, with Add to timesheet under a day and Send for approval in the corner." />
       <p>Today’s client time goes too, even if it isn’t on your timesheet yet, so keep anything private first.</p>
-      <p>If an entry has no project, or other client time is missing, Daylens stops and shows you. Fix it, then choose <b>Send for approval</b> again.</p>
+      <p>If an entry has no project, or other client time is missing, Daylens stops and shows you. Fix it, then choose <b>Send for approval</b> again. Very short pieces can be left out.</p>
       <p>Not finished? <b>Save</b> keeps your changes. Your director, admins and the owner can see a saved week.</p>
       <p>If you forget to send it, a notification reminds you on Monday, and you can still send it then. Once it’s sent, you can’t change it yourself.</p>
     </>,
@@ -103,7 +104,7 @@ const QUESTIONS = [
     id: "sent-back", ask: "My week was sent back. What now?",
     answer: <>
       <p>Open <b>My timesheet</b> and go to that week. Your approver’s note is at the top. Fix what it says and choose <b>Send again</b>.</p>
-      <p>Daylens doesn’t email or notify you when a week is sent back. Look at the week until it says <b>Approved</b>.</p>
+      <p>Daylens doesn’t email you when a week is sent back. Look at the week until it says <b>Approved</b>.</p>
       <p>If you spot a mistake yourself after sending, choose <b>Request a change</b>. You can edit the week once it’s sent back.</p>
     </>,
   },
@@ -136,7 +137,7 @@ const QUESTIONS = [
       <ol>
         <li>While you’re online, open <b>Settings</b> in Daylens, then <b>Recording &amp; privacy</b>, <b>Delete history</b>, <b>Everything</b>. This also takes back the time your firm has, but not weeks you’ve saved or sent.</li>
         <li>In <b>Settings</b>, <b>Account</b>, wait until <b>Sync</b> shows a time after that.</li>
-        <li>In Windows <b>Settings</b>, open <b>Apps</b>, then <b>Installed apps</b>, and uninstall Daylens Enterprise.</li>
+        <li>On Windows, open <b>Settings</b>, <b>Apps</b>, <b>Installed apps</b>, and uninstall Daylens Enterprise. On a Mac, move it from <b>Applications</b> to the Bin.</li>
       </ol>
       <p>If you only uninstall it, the record stays on your computer and your firm keeps what it has.</p>
     </>,

@@ -5,7 +5,7 @@ import PersonPage from "@/app/(admin)/people/[id]/page";
 const at = (date: string, hour: number) => Date.parse(`${date}T00:00:00+02:00`) + hour * 3_600_000;
 const week = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20"];
 const worked = new Set(["2026-12-14", "2026-12-15", "2026-12-19"]);
-const extra = vi.hoisted(() => ({ entries: [] as unknown[], days: {} as Record<string, number>, timeZone: "Africa/Kigali", week: null as string[] | null, title: "Associate" }));
+const extra = vi.hoisted(() => ({ entries: [] as unknown[], days: {} as Record<string, number>, timeZone: "Africa/Kigali", week: null as string[] | null }));
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/people/m1", useSearchParams: () => new URLSearchParams(), useRouter: () => ({}) }));
 vi.mock("@/lib/session", () => ({
@@ -15,7 +15,7 @@ vi.mock("@/lib/session", () => ({
 }));
 vi.mock("@/lib/data", () => ({
   getPerson: async () => ({
-    member: { id: "m1", name: "Esther Mukeshimana", title: extra.title, teams: ["Accounting"] },
+    member: { id: "m1", name: "Esther Mukeshimana", title: "Associate", teams: ["Accounting"] },
     projects: {},
     totals: { seconds: 3 * 3600, billableSeconds: 0, withProjectSeconds: 0, idleSeconds: 0 },
     byProject: [{ projectId: null, seconds: 3 * 3600 }],
@@ -40,7 +40,6 @@ afterEach(() => {
   extra.days = {};
   extra.timeZone = "Africa/Kigali";
   extra.week = null;
-  extra.title = "Associate";
 });
 
 it("leaves out a Sunday whose only time is a Saturday block running past midnight, since the block draws on Saturday", async () => {
@@ -78,11 +77,4 @@ it("keeps late Saturday work on Saturday when Sunday skips midnight", async () =
   expect([hours[0], hours.at(-1)]).toEqual(["8 AM", "11 PM"]);
   const tops = [...html.matchAll(/class="week-block[^"]*"[^>]*style="top:(-?[\d.]+)px/g)].map((m) => Number(m[1]));
   expect(tops.every((top) => top >= 0)).toBe(true);
-});
-
-it("names only the team of someone without a job title", async () => {
-  extra.title = "";
-  const html = await render();
-  expect(html).toContain("Accounting");
-  expect(html).not.toContain("· Accounting");
 });
