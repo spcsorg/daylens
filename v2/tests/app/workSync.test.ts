@@ -140,3 +140,34 @@ test('sync reuses the resumed bearer, and a different member on refresh stops up
   await setImmediate()
   assert.equal(requests.length, 6)
 })
+
+test('whoever asks for what changed to be sent hears once that has arrived, or that it hasn’t', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const gates: PromiseWithResolvers<{ ok: true }>[] = []
+  const sync = startWorkSync({
+    appVersion: '1.0', config: async () => catalog, status: () => {},
+    read: async () => ({ type: 'sync-batch', deviceId, blocks: [] }),
+    upload: () => (gates.push(Promise.withResolvers()), gates.at(-1)!.promise),
+  })
+  await setImmediate()
+  let heard: boolean | undefined
+  const asked = sync.refresh().then((arrived) => { heard = arrived })
+  gates[0]!.resolve({ ok: true })
+  await setImmediate()
+  assert.equal(heard, undefined, 'the run already going may have read it too early')
+  t.mock.timers.tick(0)
+  await setImmediate()
+  gates[1]!.resolve({ ok: true })
+  await asked
+  assert.equal(heard, true)
+  const offline = sync.refresh()
+  await setImmediate()
+  gates[2]!.reject(new Error('offline'))
+  assert.equal(await offline, false)
+  const stopped = sync.refresh()
+  await setImmediate()
+  sync.stop()
+  gates[3]!.reject(new Error('stopped'))
+  assert.equal(await stopped, false)
+  assert.equal(await sync.refresh(), false)
+})

@@ -1,4 +1,4 @@
-// What stays on the person's computer: time matched to no client, a session they keep private, and today's web work.
+// What stays on the person's computer: time matched to no client, a session they keep private, and today until it is over.
 import { expect, test } from '@playwright/test'
 import { answers, firmOf } from './firm.ts'
 import { close, launch, sized, takeErrors, type Daylens } from './daylens.ts'
@@ -72,7 +72,7 @@ test('My timesheet shows what stayed, and adds it as firm work or to a project',
     }
     // The café's own page, open in Chrome this afternoon.
     const chrome = () => service.evaluate((s) => s.accepted.flatMap((p) => p.blocks).some((b) => b.app === 'Google Chrome' && !b.deleted && b.endMs > Date.UTC(2031, 2, 4, 12)))
-    const web = tuesday.getByText('10m of web work goes to Example Firm tomorrow')
+    const web = tuesday.getByText(/ goes to Example Firm tomorrow$/)
     await expect(web).toBeVisible()
     expect(await chrome()).toBe(false)
     await tuesday.getByRole('button', { name: 'Send now' }).click()
