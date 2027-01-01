@@ -20,7 +20,11 @@ export function TeamClients({ data }: { data: TeamSetup }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const latest = useRef(0);
+  const body = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(0);
   const name = q.replace(/\s+/g, " ").trim();
+  // Typed without a capital, as people search, it still reads as a name.
+  const fresh = name === name.toLowerCase() ? name.replace(/(^|\s)\p{Ll}/gu, (x) => x.toUpperCase()) : name;
 
   useEffect(() => {
     const request = ++latest.current;
@@ -33,6 +37,8 @@ export function TeamClients({ data }: { data: TeamSetup }) {
   }, [name]);
 
   const type = (next: string) => {
+    // What's found takes the list's place without moving the box.
+    if (name.length < 2) setHeight(body.current!.offsetHeight);
     setQ(next);
     setAsking(null);
     setError("");
@@ -49,7 +55,7 @@ export function TeamClients({ data }: { data: TeamSetup }) {
     else type("");
   };
   const add = (c: Found) => act(c.key, () => addTeamClient({ key: c.key }));
-  const create = (sure = false) => act("create", () => addTeamClient({ name, sure }));
+  const create = (sure = false) => act("create", () => addTeamClient({ name: fresh, sure }));
   const found = result?.found;
 
   return (
@@ -57,54 +63,55 @@ export function TeamClients({ data }: { data: TeamSetup }) {
       title={data.clients.length ? `Your ${data.clients.length === 1 ? "client is" : `${data.clients.length} clients are`} here` : "No clients yet"}
       tools={<SheetSearch label="Search or add a client" value={q} onChange={type} />}
     >
-      {error && <p className="sheet-problem" role="alert">{error}</p>}
-      {name.length >= 2 ? (result && (
-        <div className="setup-sheet team-found" aria-busy={!!busy || result.q !== name} aria-live="polite">
-          {!found && <p className="setup-row" role="alert">We couldn’t search. Check your connection and try again.</p>}
-          {found?.found.map((c) => (
-            <div key={c.key} className="sheet-item">
-              <div className="setup-row">
-                <span className="sheet-name"><b>{c.name}</b><small>{[c.odoo && "From Odoo", c.project].filter(Boolean).join(" · ")}</small></span>
-                {where(c)
-                  ? <span className="sheet-value">{where(c)}</span>
-                  : <button type="button" className="btn secondary small" aria-label={`Add ${c.name}`} aria-busy={busy === c.key} disabled={!!busy} onClick={() => add(c)}>Add</button>}
-              </div>
-            </div>
-          ))}
-          {found?.create && result.q === name && (
-            <div className="sheet-item">
-              {asking ? (
-                <>
-                  <p className="setup-row" role="alert">{question(asking)}</p>
-                  <div className="setup-choices">
-                    {!where(asking) && <button type="button" disabled={!!busy} onClick={() => add(asking)}>Add {asking.name}</button>}
-                    <button type="button" disabled={!!busy} onClick={() => create(true)}>Create {name}</button>
-                  </div>
-                </>
-              ) : (
-                <button type="button" className="setup-row team-create" aria-busy={busy === "create"} disabled={!!busy} onClick={() => (found.near ? setAsking(found.near) : create())}>
-                  <Icon name="plus" size={20} /><b>Create “{name}”</b>
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      )) : data.clients.length > 0 && (
-        <section>
-          <SheetHead>{data.team}</SheetHead>
-          <div className="setup-sheet">
-            {data.clients.map((c) => (
-              <div key={c.id} className="sheet-item">
+      <div ref={body} className="team-clients" style={{ minHeight: name.length >= 2 ? height : undefined }}>
+        {error && <p className="sheet-problem" role="alert">{error}</p>}
+        {name.length >= 2 ? (result && (
+          <div className="setup-sheet team-found" aria-busy={!!busy || result.q !== name} aria-live="polite">
+            {!found && <p className="setup-row" role="alert">We couldn’t search. Check your connection and try again.</p>}
+            {found?.found.map((c) => (
+              <div key={c.key} className="sheet-item">
                 <div className="setup-row">
-                  <span className="tone-dot" data-tone={c.tone} />
-                  <span className="sheet-name"><b>{c.name}</b><small title={c.projects.join(", ")}>{c.projects.join(" · ")}</small></span>
-                  {c.added && <button type="button" className="btn quiet small" aria-label={`Remove ${c.name}`} aria-busy={busy === c.id} disabled={!!busy} onClick={() => act(c.id, () => removeTeamClient(c.id))}>Remove</button>}
+                  <span className="sheet-name"><b>{c.name}</b><small>{[c.odoo && "From Odoo", c.project].filter(Boolean).join(" · ")}</small></span>
+                  {where(c)
+                    ? <span className="sheet-value">{where(c)}</span>
+                    : <button type="button" className="btn secondary small" aria-label={`Add ${c.name}`} aria-busy={busy === c.key} disabled={!!busy} onClick={() => add(c)}>Add</button>}
                 </div>
               </div>
             ))}
+            {found?.create && result.q === name && (
+              <div className="sheet-item">
+                {asking ? (
+                  <>
+                    <p className="setup-row" role="alert">{question(asking)}</p>
+                    <div className="setup-choices">
+                      <button type="button" disabled={!!busy} onClick={() => create(true)}>Create {fresh}</button>
+                    </div>
+                  </>
+                ) : (
+                  <button type="button" className="setup-row team-create" aria-busy={busy === "create"} disabled={!!busy} onClick={() => (found.near ? setAsking(found.near) : create())}>
+                    <Icon name="plus" size={20} /><b>Create “{fresh}”</b>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
-        </section>
-      )}
+        )) : data.clients.length > 0 && (
+          <section>
+            <SheetHead>{data.team}</SheetHead>
+            <div className="setup-sheet">
+              {data.clients.map((c) => (
+                <div key={c.id} className="sheet-item">
+                  <div className="setup-row">
+                    <span className="tone-dot" data-tone={c.tone} />
+                    <span className="sheet-name"><b>{c.name}</b><small title={c.projects.join(", ")}>{c.projects.join(" · ")}</small></span>
+                    {c.added && <button type="button" className="btn quiet small" aria-label={`Remove ${c.name}`} aria-busy={busy === c.id} disabled={!!busy} onClick={() => act(c.id, () => removeTeamClient(c.id))}>Remove</button>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
     </SetupStep>
   );
 }

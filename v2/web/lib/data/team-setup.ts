@@ -45,7 +45,6 @@ export async function teamSetupOf(tx: Tx, t: Tables, access: Access) {
   return {
     team: team.name,
     firm: access.org.shortName,
-    begun: done.length > 0 || Object.keys(added).length > 0,
     left: TEAM_STEPS.filter((x) => !done.includes(x)),
     clients: t.clients
       .filter((c) => !c.private && !c.archivedAt && t.clientTeams.some((x) => x.clientId === c.id && x.teamId === team.id))

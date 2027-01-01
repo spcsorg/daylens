@@ -18,8 +18,6 @@ export type HowItWorksProps = {
   people: string[];
   approves: boolean;
   settingUp: boolean;
-  /** The team a director is about to set up. */
-  ownTeam?: string;
   /** Where the last button and Skip go. */
   done: string;
 };
@@ -34,11 +32,6 @@ const TODO: { icon: IconName; label: string; line: string }[] = [
   { icon: "people", label: "Your people", line: "Your people." },
   { icon: "link", label: "One link to share", line: "Then one link for everyone to download Daylens." },
 ];
-const TEAM_TODO: typeof TODO = [
-  { icon: "briefcase", label: "Your clients", line: "Your clients." },
-  { icon: "people", label: "Your people", line: "Your people." },
-  { icon: "download", label: "Get Daylens", line: "Then Daylens on this computer." },
-];
 const count = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
 
 /** Examples, so the slides look the same whether or not the firm has any hours yet. */
@@ -51,8 +44,7 @@ const WEEK = [["Marlow Bakery", 57_600, 1], ["Hollin Estates", 45_000, 3], ["Sor
 const ANSWER = [["Clara Nshuti", 52_200], ["Eric Habimana", 32_400], ["Grace Uwera", 15_300]] as const;
 const bar = (share: number, tone: number) => <span className="how-bar"><i data-tone={tone} style={{ width: `${share * 100}%` }} /></span>;
 
-export function slides({ you, firm, whole, teams, people, approves, settingUp, ownTeam }: HowItWorksProps): Slide[] {
-  const todo = ownTeam ? TEAM_TODO : TODO;
+export function slides({ you, firm, whole, teams, people, approves, settingUp }: HowItWorksProps): Slide[] {
   const teamList = (
     <ul>{teams.map((t, i) => <li key={t.id}><span className="tone-dot" data-tone={(i % 4) + 1} /><b>{t.name}</b><span>{count(t.people)}</span></li>)}</ul>
   );
@@ -122,9 +114,9 @@ export function slides({ you, firm, whole, teams, people, approves, settingUp, o
       ),
     },
     ...(settingUp ? [{
-      title: `${COUNT[todo.length]} to do`,
-      line: todo.map((x) => x.line).join(" "),
-      card: <div className="how-card"><ul>{todo.map((x, i) => <li key={x.label}><Icon name={x.icon} /><b>{x.label}</b><span>{i + 1}</span></li>)}</ul></div>,
+      title: `${COUNT[TODO.length]} to do`,
+      line: TODO.map((x) => x.line).join(" "),
+      card: <div className="how-card"><ul>{TODO.map((x, i) => <li key={x.label}><Icon name={x.icon} /><b>{x.label}</b><span>{i + 1}</span></li>)}</ul></div>,
     }] : []),
   ];
 }
@@ -146,7 +138,7 @@ export function HowItWorks(props: HowItWorksProps) {
           </div>
           <div className="wl-actions">
             {last
-              ? <Link className="btn primary wl-continue" href={props.done}>{props.settingUp ? `Set up ${props.ownTeam ?? props.firm.shortName}` : "Open Daylens"}</Link>
+              ? <Link className="btn primary wl-continue" href={props.done}>{props.settingUp ? `Set up ${props.firm.shortName}` : "Open Daylens"}</Link>
               : <button type="button" className="btn primary wl-continue" onClick={() => setAt(at + 1)}>Continue</button>}
           </div>
         </div>

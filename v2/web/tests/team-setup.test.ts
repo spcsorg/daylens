@@ -146,7 +146,7 @@ it("takes a director from the link through their own team to the download, and b
   await q("delete from team_setups");
   const [firm] = await q("select setup from orgs");
   await expect(Start()).rejects.toThrow("to /setup");
-  await expect(SetupPage()).rejects.toThrow("to /how-it-works");
+  await expect(SetupPage()).rejects.toThrow("to /setup/clients");
   expect((await getStarted(as(director), env.db)).own).toEqual(["clients", "people"]);
   await finishTeamStep(as(director), "clients", env.db);
   await expect(SetupPage()).rejects.toThrow("to /setup/people");
