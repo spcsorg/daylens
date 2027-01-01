@@ -21,12 +21,12 @@ function usePulse(): [boolean, () => void, () => void] {
   return [on, () => setOn(true), () => setOn(false)];
 }
 
-export function Row({ label, detail, error, children }: { label: string; detail: string; error?: string; children: React.ReactNode }) {
+export function Row({ label, detail, error, children }: { label: string; detail?: string; error?: string; children: React.ReactNode }) {
   return (
     <div className="settings-row">
       <div className="settings-row-text">
         <span className="settings-row-label">{label}</span>
-        <span className="settings-row-detail">{detail}</span>
+        {detail && <span className="settings-row-detail">{detail}</span>}
         {error && <span className="field-error">{error}</span>}
       </div>
       {children}
@@ -79,7 +79,7 @@ export function PolicyTab({ data }: { data: Settings }) {
       setResult(r);
       if (!r.ok) return notify({ text: r.message, error: true });
       pulsed();
-      if (recounts) notify({ text: "Saved. Every screen counts days this way now." });
+      if (recounts) notify({ text: "Saved" });
     });
 
   return (
@@ -93,12 +93,12 @@ export function PolicyTab({ data }: { data: Settings }) {
       <div>
         <h2 className="settings-heading">Days</h2>
         <div className="settings-card">
-          <Row label="Time zone" detail="Where the firm’s days start and end." error={fields.timeZone}>
+          <Row label="Time zone" error={fields.timeZone}>
             <select className="field small" style={{ width: 240 }} value={timeZone} disabled={off} onChange={(e) => setTimeZone(e.target.value)} aria-label="Time zone">
               {zones.map((z) => <option key={z}>{z}</option>)}
             </select>
           </Row>
-          <Row label="Working days" detail="The days leave counts, and My week shows." error={fields.workingDays}>
+          <Row label="Working days" error={fields.workingDays}>
             <span className="day-pick" role="group" aria-label="Working days">
               {WEEKDAYS.map((w, i) => (
                 <button key={w} type="button" aria-label={w} aria-pressed={days.includes(i + 1)} disabled={off} onClick={() => setDays(days.includes(i + 1) ? days.filter((d) => d !== i + 1) : [...days, i + 1].sort())}>
@@ -127,7 +127,7 @@ export function PolicyTab({ data }: { data: Settings }) {
             </div> : <span className="faint">{excluded.length} excluded</span>}
           </Row>
           {excluded.map(({ name }) => (
-            <Row key={name} label={name} detail="Excluded by the firm">
+            <Row key={name} label={name}>
               {data.canEdit && <button type="button" className="btn quiet small" disabled={busy} aria-label={`Remove exclusion for ${name}`} onClick={() => changeRule(name, false)}>Remove</button>}
             </Row>
           ))}

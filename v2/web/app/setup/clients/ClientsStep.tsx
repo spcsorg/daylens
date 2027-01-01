@@ -142,7 +142,6 @@ function CheckClients({ data, own, drafts, here, Frame, onEdit, onAddMore, onAdd
     clients: drafts,
     own,
     title: wrong ? `${count(ready.length, "client")} ${ready.length === 1 ? "is" : "are"} ready, ${wrong} ${wrong === 1 ? "needs" : "need"} a look` : [count(drafts.length, "client"), ...(projects ? [count(projects, "project")] : [])].join(", "),
-    line: wrong ? undefined : "Check the list, then continue.",
     note: [here ? alreadyHere(here) : "", made ? `We made up codes for ${count(made, "client")}.` : ""].filter(Boolean).join(" "),
     problems,
     edits,
@@ -199,7 +198,7 @@ function SavedClients({ data, onAddMore }: { data: Setup; onAddMore: () => void 
       clients={clients}
       own={ownWork(data, rows.filter((c) => c.own).map((c) => c.name))}
       title={clients.length ? `Your ${clients.length === 1 ? "client is" : `${clients.length} clients are`} here` : "No clients yet"}
-      line={clients.length ? "Check them, then continue." : "You can add them later, on the Clients page."}
+      line={clients.length ? undefined : "You can add them later, on the Clients page."}
       errors={errors}
       edits={edits}
       onAddMore={onAddMore}

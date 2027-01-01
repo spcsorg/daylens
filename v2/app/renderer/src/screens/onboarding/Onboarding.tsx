@@ -173,7 +173,6 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
       <img src="./app-icon.png" width={36} height={36} alt="" draggable={false} />
       <div className="ob-row-text">
         <span className="ob-label">Drag Daylens into the list</span>
-        <span className="ob-detail">This turns green by itself.</span>
       </div>
     </div>
   )

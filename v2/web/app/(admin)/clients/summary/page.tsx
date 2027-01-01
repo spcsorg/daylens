@@ -1,5 +1,5 @@
 import { AccessError } from "@/lib/data/access";
-import { chooseClient, clientText, getClientOptions, getClientSummary, MAX_DAYS, rangeProblem, type ClientFacts } from "@/lib/data/client-summary";
+import { chooseClient, clientText, getClientOptions, getClientSummary, rangeProblem, type ClientFacts } from "@/lib/data/client-summary";
 import { addDays } from "@/lib/domain/time";
 import { openPage, requireSession, today } from "@/lib/session";
 import { Empty, Header } from "../../../ui/parts";
@@ -27,7 +27,7 @@ export default async function ClientSummaryPage({ searchParams }: { searchParams
       denied = e.message;
     }
   }
-  const sub = me.member.scope ? `Your teams’ time only · ${me.member.scope.join(", ")}` : "One client’s time over a range, ready for a bill";
+  const sub = me.member.scope ? `Your teams’ time only · ${me.member.scope.join(", ")}` : undefined;
 
   return (
     <>
@@ -45,7 +45,7 @@ export default async function ClientSummaryPage({ searchParams }: { searchParams
             ) : (
               facts && <ClientSummaryView facts={facts} />
             )}
-            <p className="summary-note">Hours come from people’s computers. Only approved timesheet hours count for billing. Up to {MAX_DAYS} days at a time.</p>
+            <p className="summary-note">Only approved timesheet hours count for billing.</p>
           </>
         )}
       </div>

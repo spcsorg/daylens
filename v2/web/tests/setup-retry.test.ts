@@ -160,7 +160,7 @@ it("gets the Mac archive and shows Mac setup steps", async () => {
   const assign = vi.fn();
   vi.stubGlobal("window", { location: { assign } });
   vi.mocked(installerLink).mockResolvedValueOnce("https://downloads.example/fixture.zip");
-  const render = () => Download({ name: "River", email: "river@fixture.example", firm: "Meadow", ask: null, platform: "darwin" });
+  const render = () => Download({ email: "river@fixture.example", firm: "Meadow", ask: null, platform: "darwin" });
   await control(render, "button", "Download for Mac").onClick();
   expect(installerLink).toHaveBeenCalledWith("darwin");
   expect(assign).toHaveBeenCalledWith("https://downloads.example/fixture.zip");

@@ -275,7 +275,6 @@ function ProjectDetail({ canEdit, showsHours, project, client, notify, open, bac
           <div className="settings-row">
             <div className="settings-row-text">
               <span className="settings-row-label">Billable</span>
-              <span className="settings-row-detail">Counts toward billable hours and goes to Odoo as billable time.</span>
             </div>
             <Toggle
               checked={project.billable}
@@ -287,14 +286,12 @@ function ProjectDetail({ canEdit, showsHours, project, client, notify, open, bac
           <div className="settings-row">
             <div className="settings-row-text">
               <span className="settings-row-label">Odoo project</span>
-              <span className="settings-row-detail">Approved hours go to the Odoo project with this code.</span>
             </div>
             <span className="muted num">{project.code}</span>
           </div>
           {showsHours && <div className="settings-row">
             <div className="settings-row-text">
               <span className="settings-row-label">Client summary</span>
-              <span className="settings-row-detail">Hours, approvals and notes over a range, in words for a bill.</span>
             </div>
             <Link className="btn secondary small" href={`/clients/summary?client=${client.id}`}>Open</Link>
           </div>}
@@ -302,7 +299,6 @@ function ProjectDetail({ canEdit, showsHours, project, client, notify, open, bac
       </section>
       <section>
         <h3 className="section-title">Timesheet tasks</h3>
-        <p className="settings-row-detail">People assigned to this project can split their hours between tasks. A single task fills in automatically.</p>
         <Chips label="Task name" canEdit={canEdit && !archived} busy={busy} items={project.tasks} onChange={(next, done) => {
           const removed = project.tasks.find((name) => !next.includes(name));
           return save(() => saveTask(project.id, removed ?? next.at(-1)!, !!removed), done);
@@ -645,7 +641,6 @@ export function AssignDialog({ project, data, onClose, notify }: { project: Cata
         </select>
       </Field>
       <DateFields values={v} errors={e} set={f.set} />
-      <p className="muted" style={{ font: "var(--caption)" }}>Assigned people’s work leans toward this project when Daylens isn’t sure.</p>
       {e.form && <p className="form-error">{e.form}</p>}
       <Actions busy={f.busy} label="Assign" onClose={onClose} />
     </Dialog>

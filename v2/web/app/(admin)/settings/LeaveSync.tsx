@@ -23,7 +23,7 @@ export function LeaveSync({ sync, canEdit, timeZone }: { sync: LeaveSyncState; c
       <div>
         <h2 className="settings-heading">Leave</h2>
         <div className="settings-card">
-          <Row label="Leave from Odoo" detail="Approved leave shows in Attendance, every day." error={sync.on ? sync.problem ?? undefined : undefined}>
+          <Row label="Leave from Odoo" error={sync.on ? sync.problem ?? undefined : undefined}>
             <Toggle checked={sync.on} label="Leave from Odoo" disabled={!canEdit || busy} onChange={(on) => run(() => switchLeaveSync(on), on ? "Leave is in from Odoo" : "Leave from Odoo is off")} />
           </Row>
           {sync.on && (

@@ -150,7 +150,6 @@ function CheckPeople({ data, drafts, here, onEdit, onAddMore, onAdded }: { data:
       people={drafts}
       others={firm.people}
       title={wrong ? `${ready.length === 1 ? "1 person is" : `${ready.length} people are`} ready, ${wrong} ${wrong === 1 ? "needs" : "need"} a look` : [drafts.length === 1 ? "1 person" : `${drafts.length} people`, ...(teams ? [teams === 1 ? "1 team" : `${teams} teams`] : [])].join(", ")}
-      line={wrong ? undefined : "Check the list, then continue."}
       note={here ? (here === 1 ? "1 is already here." : `${here} are already here.`) : ""}
       errors={errors}
       problems={problems}
@@ -168,7 +167,7 @@ function SavedPeople({ data, onAddMore }: { data: Setup; onAddMore: () => void }
       data={data}
       people={people}
       title={`Your ${people.length === 1 ? "one person is" : `${people.length} people are`} here`}
-      line="Check their teams and roles. Nobody hears from Daylens yet."
+      line="Nobody hears from Daylens yet."
       errors={errors}
       edits={{
         team: (p, teamId) => save(p, { teamId }, () => personTeam(p.id, teamId)),

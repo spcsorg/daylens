@@ -72,8 +72,7 @@ export function Folders({ onDone, editing = false }: { onDone: (settings: { ai?:
   const shown = clients.filter((c) => (c.name + ' ' + c.code).toLowerCase().includes(needle)).sort((a, b) => inDepartment(b) - inDepartment(a))
   const title = 'Your folders'
   const intro = !clients.length ? 'Pick your department. You can choose clients in Settings once they’re assigned to you.'
-    : departments.length > 1 ? 'Pick your department and the clients you work with most. Their projects will appear first in your timesheet.'
-    : 'Choose the clients you work with most. Their projects will appear first in your timesheet.'
+    : ''
   const refresh = () => {
     setError('')
     setSearch('')
@@ -87,7 +86,7 @@ export function Folders({ onDone, editing = false }: { onDone: (settings: { ai?:
         {!folders ? !error && <p role="status">Loading your folders…</p> : empty ? (
           <p>Your firm hasn’t assigned you a department or clients yet. You can choose them later in Settings.</p>
         ) : (
-          <p>{intro}</p>
+          intro && <p>{intro}</p>
         )}
       </div>
       {!!departments.length && (

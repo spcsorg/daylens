@@ -40,7 +40,6 @@ export function ClaudeTab({ connected, address, waiting }: { connected: boolean;
         <div className="settings-row">
           <div className="settings-row-text">
             <span className="settings-row-label">Address</span>
-            <span className="settings-row-detail">For adding Daylens in Claude yourself.</span>
           </div>
           <input className="field small" style={{ width: 320 }} readOnly value={address} aria-label="Address" onFocus={(e) => e.target.select()} />
         </div>

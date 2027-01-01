@@ -25,7 +25,7 @@ export function CheckScreen({ rows }: { rows: WaitingClient[] }) {
 
   return (
     <>
-      <Header title="Clients from Claude" sub={rows.length ? "Check them, then add the ones that are right." : ""}>
+      <Header title="Clients from Claude" sub="">
         {picked.length > 0 && (
           <>
             <button type="button" className="btn quiet small" disabled={busy} onClick={() => answer(false)}>Discard</button>

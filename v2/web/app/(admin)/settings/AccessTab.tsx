@@ -40,7 +40,6 @@ export function AccessTab({ data }: { data: Settings }) {
     <div className="settings-stack">
       <div>
         <h2 className="settings-heading">Access</h2>
-        <p className="settings-lead">Choose what each person can see.</p>
         <div className="settings-card">
           {given.map((m) => (
             <div className="settings-row" key={m.id}>

@@ -45,7 +45,7 @@ export function WindowsSteps({ edge, email, ask }: { edge: boolean; email: strin
   );
 }
 
-export function Download({ name, firm, email, ask, platform, edge = false }: { platform: WorkPlatform; edge?: boolean; name: string; firm: string; email: string; ask: string | null }) {
+export function Download({ firm, email, ask, platform, edge = false }: { platform: WorkPlatform; edge?: boolean; firm: string; email: string; ask: string | null }) {
   const mac = platform === "darwin";
   const [state, setState] = useState<"before" | "busy" | "started" | "failed">("before");
   const [downloaded, setDownloaded] = useState(false);
@@ -63,7 +63,6 @@ export function Download({ name, firm, email, ask, platform, edge = false }: { p
     <div className="wl-content">
       <div className="wl-heading">
         <h1>Get Daylens on this computer</h1>
-        <p>{name}, {firm} uses Daylens to fill in timesheets.</p>
       </div>
       {downloaded && (mac ? (
         <ol className="start-steps">

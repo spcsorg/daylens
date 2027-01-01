@@ -147,7 +147,7 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
       <div className="wl-content wl-sign-in" aria-busy={opening}>
         <div className="wl-heading" aria-live="polite">
           <h1>{opening ? 'Check your browser' : 'Sign in to Daylens'}</h1>
-          <p>{opening ? 'Confirm your work account there. You’ll come back here automatically.' : 'Use the same work account you used to download Daylens.'}</p>
+          {opening && <p>You’ll come back here automatically.</p>}
         </div>
         {error && <p role="alert">{error}</p>}
         <div className="wl-actions">

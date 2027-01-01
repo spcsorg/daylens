@@ -83,7 +83,6 @@ export function ShareStep({ data, today, suggested, link }: { data: Setup; today
         <div className="wl-content">
           <div className="wl-heading">
             <h1>Share this link with your team</h1>
-            <p>They sign in, download Daylens and start.</p>
           </div>
           <div className="setup-sheet" inert={busy}>
             <div className="setup-row setup-link">

@@ -303,7 +303,7 @@ function Review({ review, row, admin, timeZone, onClose, notify }: {
         title={`Reopen ${name}’s timesheet`} label="Why does it need reopening?"
         placeholder="Explain what needs to change" hint="The week unlocks and returns to review. The reason goes in the audit log."
         action="Reopen" field="reason" onCancel={() => setStep("review")}
-        save={(note) => reopen(seen, note)} done={() => done("Reopened. The reason is in the audit log.")} onFail={notify}
+        save={(note) => reopen(seen, note)} done={() => done("Reopened.")} onFail={notify}
       />}
     </section>
   );

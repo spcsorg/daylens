@@ -106,7 +106,7 @@ export function AccessStep({ data }: { data: Setup }) {
         <div className="wl-content setup-sees">
           <div className="wl-heading">
             <h1>Who sees whom</h1>
-            <p>{seers.length ? "Choose what each director can see." : "You see everyone."}</p>
+            {!seers.length && <p>You see everyone.</p>}
           </div>
           {seer && (
             <section>
