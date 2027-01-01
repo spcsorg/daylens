@@ -70,6 +70,7 @@ function Grab($r) {
   return $bitmap
 }
 function Shot($label, $pane) {
+  CloseRunnerWindow
   Start-Sleep -Milliseconds 500
   $r = Area $pane
   if ($r.IsEmpty) { return }
