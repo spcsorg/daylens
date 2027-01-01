@@ -20,13 +20,49 @@ from blocks where not deleted and client_id is not null and ("start" at time zon
 '@
   Note "the firm has $($sql | & pgsql\bin\psql.exe -h 127.0.0.1 -p 55437 -U fixture -d practice -At)"
 }
-function Entries {
-  $sql = @'
-select coalesce(string_agg(p.name || ' ' || l.hours || 'h', ', '), 'none') from timesheet_lines l join projects p on p.id = l.project_id where l.date = (now() at time zone 'Africa/Kigali')::date
+function Ask($sql) { @($sql | & pgsql\bin\psql.exe -h 127.0.0.1 -p 55437 -U fixture -d practice -At) }
+# Each day as the firm has it: what was recorded, what the sent sheet says.
+function Compared {
+  $rows = Ask @'
+select d.date, coalesce(r.seconds, 0)::int, coalesce(l.hours, 0), coalesce(l.entries, 'nothing')
+from (select date from daily_rollups union select date from timesheet_lines) d
+left join (select date, sum(seconds) as seconds from daily_rollups group by date) r on r.date = d.date
+left join (select l.date, sum(l.hours) as hours, string_agg(c.name || ' / ' || p.name || ' ' || l.hours || 'h', ', ' order by c.name) as entries
+  from timesheet_lines l join projects p on p.id = l.project_id join clients c on c.id = p.client_id group by l.date) l on l.date = d.date
+order by d.date
 '@
-  $found = $sql | & pgsql\bin\psql.exe -h 127.0.0.1 -p 55437 -U fixture -d practice -At
-  Note "entries for today in the sent week: $found"
-  return $found
+  foreach ($row in $rows) {
+    $x = $row.Split('|')
+    Note "$($x[0]): recorded $([Math]::Round([int]$x[1] / 3600, 2))h ($($x[1]) s), sent $($x[2])h: $($x[3])"
+    [PSCustomObject]@{ Date = $x[0]; Recorded = [int]$x[1] / 3600; Sent = [double]::Parse($x[2], [Globalization.CultureInfo]::InvariantCulture); Entries = $x[3] }
+  }
+}
+function SheetStatus { (Ask "select coalesce(string_agg(status::text, ', '), 'not saved') from timesheets") -join '' }
+function TodaySeconds { [int]((Ask "select coalesce(round(sum(seconds)), 0)::int from daily_rollups where date = (now() at time zone 'Africa/Kigali')::date") -join '') }
+# Scrolls to something in the sheet, clear of the heading and the foot, as a person would.
+function Reach($pattern) {
+  Turn 40
+  for ($i = 0; $i -lt 40; $i++) {
+    $c = FindControl $pattern (DaylensWindow)
+    if ($c -and $c.Y -gt 135 -and $c.Y -lt 640) { return $c }
+    Turn -1
+  }
+  throw "The sheet has no $pattern"
+}
+function Hours($entry) {
+  $name = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, "Hours for $entry")
+  $field = [System.Windows.Automation.AutomationElement]::FromHandle((DaylensWindow).Handle).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $name)
+  if (!$field) { return $null }
+  $pattern = $null
+  if ($field.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern) -and $pattern.Current.Value) { return [string]$pattern.Current.Value }
+  if ($field.TryGetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern, [ref]$pattern)) { return [string]$pattern.Current.Value }
+  return 'unreadable'
+}
+# What Daylens says at the bottom of the window after a press, in its own words.
+function Told($pattern, $seconds = 8) {
+  $said = Until { Controls (DaylensWindow) | Where-Object { $_.Type -eq 'Text' -and $_.Name -match $pattern } | Select-Object -First 1 } $seconds
+  if (!$said) { throw "No message says $pattern" }
+  Note "Daylens says: $($said.Name)"
 }
 function Wide($pattern, $least, $not = @()) {
   Controls (DaylensWindow) | Where-Object { $_.Type -eq 'Button' -and $_.Name -match $pattern -and $_.Name -notmatch '^(More|Keep|Undo)' -and $_.Rect.Width -gt $least -and "$($_.Rect)" -notin $not } | Select-Object -First 1
@@ -193,8 +229,26 @@ try {
     Start-Sleep 2
     Check 'the earlier days are still there' { DayBefore 'newer-day-before' }
     FirmHas
-    Work 'Orchard Hotels payroll' 32
     Work 'Lakeside Breweries monthly bookkeeping' 6
+    SwitchTo { DaylensWindow }
+    MustPress '^My timesheet'
+    Start-Sleep 8
+    Check 'Send now sends what today has so far' {
+      [void](Reach '^Send now$')
+      if (!(FindRead 'goes to Hillgate Partners tomorrow' (DaylensWindow))) { throw 'Nothing says it goes tomorrow' }
+      LooksLike 'before-send-now' { DaylensWindow }
+      $had = TodaySeconds
+      MustPress '^Send now$'
+      if (!(Until { !(FindControl '^Send now$' (DaylensWindow)) } 40)) { throw 'Send now is still there' }
+      Start-Sleep 2
+      LooksLike 'after-send-now' { DaylensWindow }
+      $has = TodaySeconds
+      Note "today at the firm: $had seconds before Send now, $has after"
+      if ($has -le $had) { throw 'The firm got nothing more' }
+      if ((SheetStatus) -ne 'not saved') { throw 'Send now sent the week too' }
+    }
+    MustPress '^Today$'
+    Work 'Orchard Hotels payroll' 36
     Shot 'work-after-update'
     SwitchTo { DaylensWindow }
     Start-Sleep 5
@@ -240,15 +294,111 @@ try {
       LooksLike 'timesheet-today' { DaylensWindow }
       if (!(FindControl '^Send now$' (DaylensWindow))) { throw 'There is no Send now' }
     }
-    Check "Send for approval brings today's work" {
+    $open = 'Monday 28 December', 'Tuesday 29 December', 'Wednesday 30 December', 'Thursday 31 December'
+    $stopped = {
+      param($label)
+      Told 'Every entry needs a project and its time, in quarter hours\.'
+      LooksLike $label { DaylensWindow }
+      $now = SheetStatus
+      Note "the week at the firm: $now"
+      if ($now -ne 'not saved' -or (FindRead 'Waiting for approval' (DaylensWindow))) { throw 'The week went' }
+    }
+    Check 'Send for approval stops the week' {
+      $had = TodaySeconds
       MustPress '^Send for approval$'
-      Shot 'just-after-send'
-      if (!(Until { if (FindRead 'Waiting for approval' (DaylensWindow)) { $true } else { Turn 20 } } 40)) { LooksLike 'not-sent' { DaylensWindow }; throw 'The week does not say Waiting for approval' }
+      & $stopped 'week-stopped'
+      Note "today at the firm: $had seconds before, $(TodaySeconds) after"
+    }
+    Check "each day's Lakeside time is an entry without a project" {
+      foreach ($day in $open) {
+        $at = Reach "^Project for entry 2 on $day$"
+        $read = @(ReadScreen (DaylensWindow) | Where-Object { [Math]::Abs(($_.Words[0].Y + $_.Words[0].Bottom) / 2 - $at.Y) -lt 14 }) | ForEach-Object { $_.Text }
+        Note "$day, entry 2 reads: $($read -join ' | '); hours: $(Hours "entry 2 on $day")"
+        if (($read -join ' ') -notmatch 'Lakeside Breweries.{1,3}Choose') { throw "$day does not say Lakeside Breweries and Choose a project" }
+        if ((Hours "entry 2 on $day") -ne '4') { throw "$day does not have its 4 hours" }
+      }
+      Look 'entries-to-choose'
+    }
+    Check 'Send again still stops the week' {
+      MustPress '^Send for approval$'
+      & $stopped 'week-stopped-again'
+    }
+    Check "Lakeside's projects come first in the list" {
+      $at = Reach "^Project for entry 2 on $($open[0])$"
+      [Hand]::Click($at.X, $at.Y)
+      Start-Sleep 1
+      LooksLike 'project-list' { DaylensWindow }
+      $list = @(Controls (DaylensWindow) | Where-Object { $_.Type -eq 'MenuItem' -or ($_.Type -in 'Group', 'Text' -and $_.Name -in 'Lakeside Breweries', 'Orchard Hotels', 'Hillgate') })
+      Note "the list: $(($list | ForEach-Object { "$($_.Type) $($_.Name)" }) -join '; ')"
+      $projects = @($list | Where-Object { $_.Type -eq 'MenuItem' })
+      if (!$projects.Count) { throw 'No list opened' }
+      $find = FindControl '^Find a client or project$' (DaylensWindow)
+      Note "$($projects.Count) projects in view; search field: $([bool]$find)"
+      if ($find) {
+        Fill '^Find a client or project$' 'bookk'
+        LooksLike 'project-search' { DaylensWindow }
+        $projects = @(Controls (DaylensWindow) | Where-Object { $_.Type -eq 'MenuItem' })
+      }
+      if ($projects[0].Name -notin 'Monthly bookkeeping', 'Year-end audit') { throw "The first project is $($projects[0].Name)" }
+      MustPress '^Monthly bookkeeping$'
+    }
+    Check 'every entry has a project, but one that is removed' {
+      foreach ($day in $open[0..2]) {
+        $at = Reach "^Project for entry 2 on $day$"
+        $line = { (@(ReadScreen (DaylensWindow) | Where-Object { [Math]::Abs(($_.Words[0].Y + $_.Words[0].Bottom) / 2 - $at.Y) -lt 14 }) | ForEach-Object { $_.Text }) -join ' | ' }
+        if ((& $line) -match 'Choose') {
+          [Hand]::Click($at.X, $at.Y)
+          Start-Sleep 1
+          MustPress '^Monthly bookkeeping$'
+        }
+        $read = & $line
+        Note "$day, entry 2 reads: $read"
+        if ($read -match 'Choose' -or $read -notmatch 'Lakeside') { throw "$day still has no project" }
+      }
+      Look 'projects-chosen'
+      $x = Reach "^Remove entry 2 on $($open[3])$"
+      [Hand]::Click($x.X, $x.Y)
+      Note "clicked '$($x.Name)'"
+      Start-Sleep 1
+      if ($null -ne (Hours "entry 2 on $($open[3])")) { throw 'The entry is still there' }
+      LooksLike 'entry-removed' { DaylensWindow }
+    }
+    Check 'the week is sent, with today' {
+      MustPress '^Send for approval$'
+      try { Told '^Sent for approval\.$' 30 } catch { Controls (DaylensWindow) | Where-Object { $_.Type -eq 'Text' } | ForEach-Object { Note "  says: $($_.Name)" }; LooksLike 'not-sent' { DaylensWindow }; throw }
+      Turn 40
       LooksLike 'week-sent' { DaylensWindow }
-      Turn -20
+      if (!(Until { FindRead 'Waiting for approval' (DaylensWindow) } 20)) { throw 'The week does not say Waiting for approval' }
+      if ((SheetStatus) -ne 'submitted') { throw 'The firm does not have the week' }
+      Turn -40
       LooksLike 'week-sent-today' { DaylensWindow }
       if (FindRead 'goes to Hillgate Partners tomorrow' (DaylensWindow)) { throw 'Some of today still waits' }
-      if ((Entries) -notmatch 'Payroll') { throw 'The sent week has no entry for today' }
+    }
+    Check 'only the removed entry is missing from what was sent' {
+      $each = @(Compared)
+      $recorded = ($each | Measure-Object Recorded -Sum).Sum
+      $sent = ($each | Measure-Object Sent -Sum).Sum
+      Note "the week: recorded $([Math]::Round($recorded, 2))h, sent ${sent}h"
+      foreach ($d in $each) {
+        $gap = $d.Recorded - $d.Sent - $(if ($d.Date -eq '2026-12-31') { 4 } else { 0 })
+        if ([Math]::Abs($gap) -gt 0.25) { throw "$($d.Date) is out by $([Math]::Round($gap, 2))h" }
+      }
+      if ($each[-1].Entries -notmatch 'Payroll') { throw 'The sent week has no entry for today' }
+    }
+    Check 'the approver sees the same week' {
+      $chrome = { Panes '^chrome$' | Where-Object { $_.Width -gt 250 } }
+      Start-Process "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" '--force-renderer-accessibility http://localhost:3000/sign-in' -WindowStyle Maximized
+      Start-Sleep 12
+      Skip $chrome
+      SignInOnSite 'eric+clerk_test@hillgate.example.com' $chrome
+      LooksLike 'approver-in' $chrome
+      Start-Process "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" 'http://localhost:3000/timesheets?date=2026-12-28'
+      Start-Sleep 10
+      if (!(Find '^Approve week$' (& $chrome))) { MustPress 'Aline Hill' 30 $chrome; Start-Sleep 4 }
+      for ($i = 0; $i -lt 4; $i++) { Keys '^-' }
+      Start-Sleep 2
+      LooksLike 'approver-week' $chrome
+      if (!(Find '^Approve week$' (& $chrome))) { throw 'The week is not there to approve' }
     }
     FirmHas
     if ($missed.Count) { throw "Not seen: $($missed -join '; ')" }

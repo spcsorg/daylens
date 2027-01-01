@@ -8,13 +8,6 @@ $eric = 'eric+clerk_test@hillgate.example.com'
 $chrome = { Panes '^chrome$' | Where-Object { $_.Width -gt 250 } }
 $edge = { Panes '^msedge$' | Where-Object { $_.Width -gt 500 -and $_.Title -notmatch 'InPrivate' } }
 $reviewer = { Panes '^msedge$' | Where-Object { $_.Width -gt 500 -and $_.Title -match 'InPrivate' } }
-function SignInOnSite($who, $panes) {
-  Fill '^Work email$' $who $panes
-  MustPress '^Continue$' 30 $panes
-  if (!(Until { FindRead 'Check your email' (& $panes | Select-Object -First 1) } 60)) { LooksLike 'no-code-step' $panes; throw 'The site did not ask for the code' }
-  Fill '^6-digit code$' '424242' $panes
-  Start-Sleep 6
-}
 # Waits for the firm's answer to show by itself, then leaves the page and comes back as a person would.
 function Arrives($pattern, $label) {
   $from = Get-Date
@@ -25,20 +18,6 @@ function Arrives($pattern, $label) {
   Start-Sleep 3
   MustPress '^My timesheet'
   return [bool](Until { FindRead $pattern (DaylensWindow) } 60)
-}
-function Skip($panes) {
-  for ($i = 0; $i -lt 12; $i++) {
-    [void](CloseStart)
-    # Edge's own first pages also say Continue, as the firm's sign-in does, so only before that shows.
-    $first = & $panes | Select-Object -First 1
-    if ($first.Process -eq 'msedge' -and !(FindRead 'Work email|Check your email|Continue to Daylens' $first)) {
-      Shot 'edge-first-page'
-      if (Press '^(Skip|Confirm and (continue|start browsing)|Continue without [\w ]+|Start without your data|Not now|No thanks|Maybe later|Finish|Start browsing)$' (& $panes)) { Start-Sleep 3; continue }
-      if (Press '^Continue$' @($first)) { Start-Sleep 3; continue }
-    }
-    if (!(Press '^(Don.t sign in|Stay signed out|Skip|Skip for now|Not now|No thanks|Maybe later|Continue without (an account|signing in|this data)|Start without your data|Confirm and (continue|start browsing)|Start browsing|Got it)$' (& $panes))) { break }
-    Start-Sleep 2
-  }
 }
 Set-TimeZone -Id 'South Africa Standard Time'
 NoteWindowsVersion

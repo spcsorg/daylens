@@ -120,13 +120,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 997caf3fe93f92ac4ea4f04e2a60b747f636eb95
+          ref: 8d511df008e13dc4e5d0d65a8dc1d681d1414aa2
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: v2/web/package-lock.json
+      - run: echo "::notice title=Site built from::$(git rev-parse HEAD)"
       - run: npm ci
       - run: npm run package:local
       - run: if (Get-ChildItem .next/dashboard -Recurse -Force -Filter '.env*') { throw 'Dashboard contains private settings' }
@@ -151,7 +152,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 997caf3fe93f92ac4ea4f04e2a60b747f636eb95
+          ref: f5bf1fd3f4d54f53eb5799b0f36cf59384e07fac
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
@@ -175,7 +176,7 @@ jobs:
     if: inputs.hands == 'next' && github.ref == 'refs/heads/test/windows-11-hands'
     needs: [postgres, beta5, site5, seed]
     runs-on: windows-11-arm
-    timeout-minutes: 60
+    timeout-minutes: 85
     permissions:
       contents: read
       actions: read
@@ -203,7 +204,7 @@ jobs:
           path: later
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 997caf3fe93f92ac4ea4f04e2a60b747f636eb95
+          ref: f5bf1fd3f4d54f53eb5799b0f36cf59384e07fac
           path: beta5
           persist-credentials: false
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
@@ -217,7 +218,7 @@ jobs:
       - name: The site's own commit, so its database matches it
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 997caf3fe93f92ac4ea4f04e2a60b747f636eb95
+          ref: 8d511df008e13dc4e5d0d65a8dc1d681d1414aa2
           path: site
           persist-credentials: false
       - run: npm ci
@@ -225,7 +226,7 @@ jobs:
       - name: A practice firm with a real sign-in
         run: node v2/e2e/practice-site.mjs
       - shell: powershell
-        timeout-minutes: 45
+        timeout-minutes: 65
         run: ./v2/e2e/update-hands.ps1 -Route window
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
