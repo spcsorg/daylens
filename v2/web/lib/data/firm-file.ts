@@ -79,16 +79,16 @@ function checkFirm(value: unknown) {
   return { faults, links: firmLinks(f, faults) };
 }
 
-/** The people in the file it gives no project, so they couldn't add a line to a timesheet. A client for no department in particular is for all of them. */
+/** The people in the file it gives no project, so they couldn't add a line to a timesheet. The firm's own work, unbilled and for no department in particular, is for all of them. */
 function idle(f: FirmFile) {
   const shared = (f.clients ?? []).filter((c) => !c.private);
-  const all = shared.filter((c) => !c.departments?.length);
+  const all = shared.filter((c) => c.billable === false && !c.departments?.length);
   const named = new Set((f.projectAssignments ?? []).flatMap((p) => p.assignedPeople.map((x) => x.trim().toLowerCase())));
   return [{ ...f.owner, department: undefined }, ...(f.people ?? [])].filter(({ email, department }) => {
     const own = department?.trim();
     if (named.has(email.trim().toLowerCase()) || (own && all.length)) return false;
     // Outside every department, only the firm's own work reaches them, and with two such clients nothing says which that is.
-    return own ? !shared.some((c) => c.departments?.some((d) => same(d.trim(), own))) : all.filter((c) => c.billable === false).length !== 1;
+    return own ? !shared.some((c) => c.departments?.some((d) => same(d.trim(), own))) : all.length !== 1;
   }).map(({ name, email }) => ({ name, email: email.trim().toLowerCase() }));
 }
 

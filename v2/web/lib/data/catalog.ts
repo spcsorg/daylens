@@ -314,10 +314,11 @@ export function putOnClient(session: Session, clientId: string, who: { memberId?
   }, "clients");
 }
 
-/** The teams a client is for: the ones it's listed under that this person runs. Under none, it waits for someone to pick, unless it isn't billed: that is the firm's own work, for every team. */
+/** The teams a client is for: the ones it's listed under that this person runs. Under none, it waits for someone to pick, unless it's the firm's own work, which is for every team. */
 export function teamsFor(t: Tables, access: Access, clientId?: string) {
   const listed = t.clientTeams.flatMap((x) => (x.clientId === clientId ? [x.teamId] : []));
-  const own = t.clients.some((c) => c.id === clientId && !c.billable);
+  const known = access.org.setup?.ownWork;
+  const own = t.clients.some((c) => c.id === clientId && !c.billable && (!known || c.id === known));
   return (listed.length || !own ? listed : t.teams.map((x) => x.id)).filter((id) => mayList(t, access, id));
 }
 

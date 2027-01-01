@@ -116,6 +116,17 @@ it.each<[string, string, (name: string, code: string) => Promise<unknown>]>([
   expect((await env.pool.query("select 1 from assignments a join projects p on p.id = a.project_id where p.client_id = $1", [await idOf(name)])).rowCount).toBe(0);
 });
 
+it("opens a client that comes back billed without a team to nobody", async () => {
+  const entry = { ...row, name: "Lowfield Dairy", code: "LFD", billable: false, teamIds: [team("Tax")] };
+  await addClients(as(owner), [entry], env.db);
+  const client = await idOf(entry.name);
+  await updateClient(as(owner), client, { teamIds: [] }, env.db);
+  await setClientArchived(as(owner), client, true, env.db);
+  await addClients(as(owner), [{ ...entry, billable: true, teamIds: [], projects: ["2027 audit"] }], env.db);
+  const on = await env.pool.query("select 1 from assignments a join projects p on p.id = a.project_id where p.client_id = $1 and p.name = '2027 audit'", [client]);
+  expect(on.rowCount).toBe(0);
+});
+
 it("keeps a client private when a stale checked list restores it and adds a project", async () => {
   const entry = { ...row, name: "Willow Grove", code: "WLG", teamIds: [team("Advisory")] };
   await addClients(as(owner), [entry], env.db);
