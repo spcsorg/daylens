@@ -16,12 +16,13 @@ function SignInOnSite($who, $panes) {
   Start-Sleep 6
 }
 function Skip($panes) {
-  for ($i = 0; $i -lt 8; $i++) {
+  for ($i = 0; $i -lt 12; $i++) {
     [void](CloseStart)
-    # Edge's own first page also says Continue, as the firm's sign-in does, so only there.
-    if (FindRead 'Customize your browser theme|Make Microsoft Edge your own' (& $panes | Select-Object -First 1)) {
+    # Edge's own first pages also say Continue, as the firm's sign-in does, so only before that shows.
+    $first = & $panes | Select-Object -First 1
+    if ($first.Process -eq 'msedge' -and !(FindRead 'Work email|Check your email|Continue to Daylens' $first)) {
       Shot 'edge-first-page'
-      if (Press '^(Continue|Skip|Confirm and continue|Continue without this data|Start browsing)$' (& $panes)) { Start-Sleep 2; continue }
+      if (Press '^(Continue|Skip|Confirm and continue|Continue without this data|Start without your data|Not now|No thanks|Maybe later|Finish|Start browsing)$' (& $panes)) { Start-Sleep 3; continue }
     }
     if (!(Press '^(Don.t sign in|Stay signed out|Skip|Skip for now|Not now|No thanks|Maybe later|Continue without (an account|signing in|this data)|Start without your data|Confirm and continue|Start browsing|Got it)$' (& $panes))) { break }
     Start-Sleep 2
