@@ -20,6 +20,14 @@ from blocks where not deleted and client_id is not null and ("start" at time zon
 '@
   Note "the firm has $($sql | & pgsql\bin\psql.exe -h 127.0.0.1 -p 55437 -U fixture -d practice -At)"
 }
+function Entries {
+  $sql = @'
+select coalesce(string_agg(p.name || ' ' || l.hours || 'h', ', '), 'none') from timesheet_lines l join projects p on p.id = l.project_id where l.date = (now() at time zone 'Africa/Kigali')::date
+'@
+  $found = $sql | & pgsql\bin\psql.exe -h 127.0.0.1 -p 55437 -U fixture -d practice -At
+  Note "entries for today in the sent week: $found"
+  return $found
+}
 function Wide($pattern, $least, $not = @()) {
   Controls (DaylensWindow) | Where-Object { $_.Type -eq 'Button' -and $_.Name -match $pattern -and $_.Name -notmatch '^(More|Keep|Undo)' -and $_.Rect.Width -gt $least -and "$($_.Rect)" -notin $not } | Select-Object -First 1
 }
@@ -101,7 +109,7 @@ try {
     Start-Sleep 25
     DayBefore 'older-day-before'
   }
-  Work 'Lakeside Breweries monthly bookkeeping' 6
+  Work 'Orchard Hotels payroll' 6
   Shot 'work-in-notepad'
   OpenTray
   Shot 'older-tray-menu'
@@ -185,14 +193,14 @@ try {
     Start-Sleep 2
     Check 'the earlier days are still there' { DayBefore 'newer-day-before' }
     FirmHas
-    Work 'Lakeside Breweries monthly bookkeeping' 32
-    Work 'Orchard Hotels payroll' 6
+    Work 'Orchard Hotels payroll' 32
+    Work 'Lakeside Breweries monthly bookkeeping' 6
     Shot 'work-after-update'
     SwitchTo { DaylensWindow }
     Start-Sleep 5
     LooksLike 'today' { DaylensWindow }
     Check 'one thing kept private, then given back' {
-      $row = Wide 'Lakeside' 300
+      $row = Wide 'Orchard' 300
       if (!$row) { NoteControls (DaylensWindow); throw 'No session names the client' }
       $page = @(Controls (DaylensWindow) | ForEach-Object { "$($_.Rect)" })
       [Hand]::Click([int]($row.Rect.X + $row.Rect.Width / 2), [int]($row.Rect.Y + $row.Rect.Height / 2))
@@ -200,23 +208,25 @@ try {
       Start-Sleep 3
       LooksLike 'session-open' { DaylensWindow }
       NoteControls (DaylensWindow)
-      $thing = { Wide 'monthly bookkeeping' 120 $page }
+      $thing = { Wide 'payroll' 120 $page }
       $says = { param($word) $t = & $thing; if ($t) { Controls (DaylensWindow) | Where-Object { $_.Type -eq 'Text' -and $_.Name -ceq $word -and $_.Rect.X -gt $t.Rect.X -and [Math]::Abs(($_.Rect.Y + $_.Rect.Height / 2) - ($t.Rect.Y + $t.Rect.Height / 2)) -lt 20 } | Select-Object -First 1 } }
       $point = { $t = & $thing; [Hand]::Move([int]($t.Rect.X + 60), [int]($t.Rect.Y + $t.Rect.Height / 2)); Start-Sleep 1 }
-      if (!(Until { & $says 'Lakeside Breweries' } 20)) { throw 'The row does not say its client' }
-      Note "the row '$((& $thing).Name)' says Lakeside Breweries"
+      if (!(Until { & $says 'Orchard Hotels' } 20)) { throw 'The row does not say its client' }
+      Note "the row '$((& $thing).Name)' says Orchard Hotels"
       & $point
       Look 'row-pointed-at'
-      MustPress '^Keep .*bookkeeping.* private$'
+      MustPress '^Keep .*payroll.* private$'
       if (!(Until { & $says 'Private' } 20)) { throw 'The row does not say Private' }
       Note 'the row says Private'
+      [Hand]::Move(512, 90)
+      Start-Sleep 1
       Look 'row-private'
       NoteWords (DaylensWindow)
       & $point
       Look 'row-private-pointed-at'
-      MustPress '^Undo keeping .*bookkeeping.* private$'
-      if (!(Until { & $says 'Lakeside Breweries' } 20)) { throw 'Undo did not bring the client back' }
-      Note 'the row says Lakeside Breweries again'
+      MustPress '^Undo keeping .*payroll.* private$'
+      if (!(Until { & $says 'Orchard Hotels' } 20)) { throw 'Undo did not bring the client back' }
+      Note 'the row says Orchard Hotels again'
       Look 'row-after-undo'
     }
     Keys '{ESC}'
@@ -238,6 +248,7 @@ try {
       Turn -20
       LooksLike 'week-sent-today' { DaylensWindow }
       if (FindRead 'goes to Hillgate Partners tomorrow' (DaylensWindow)) { throw 'Some of today still waits' }
+      if ((Entries) -notmatch 'Payroll') { throw 'The sent week has no entry for today' }
     }
     FirmHas
     if ($missed.Count) { throw "Not seen: $($missed -join '; ')" }
