@@ -181,7 +181,7 @@ export function WorkEmail({ next }: { next?: string }) {
             Continue
           </button>
         </div>
-        {!checking && (!next || next === "/start") && <div className="wl-code-links"><Link href="/help">Help</Link></div>}
+        {!checking && (!next || next === "/start") && <Link className="wl-help" href="/help">Help</Link>}
         {checking && (
           <div className="wl-code-links">
             <button type="button" disabled={!!busy || seconds > 0} onClick={() => void submit()}>

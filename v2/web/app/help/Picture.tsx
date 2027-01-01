@@ -11,7 +11,6 @@ export function Picture({ name, alt }: { name: keyof typeof PICTURES; alt: strin
   return (
     <picture>
       <source media="(prefers-color-scheme: dark)" srcSet={dark.src} />
-      {/* eslint-disable-next-line @next/next/no-img-element -- already the right size, and next/image can't swap it for dark. */}
       <img src={light.src} width={light.width} height={light.height} alt={alt} loading="lazy" />
     </picture>
   );

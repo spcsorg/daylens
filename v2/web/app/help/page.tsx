@@ -29,7 +29,7 @@ const QUESTIONS = [
           Open the file. If Windows says it protected your PC, choose <b>More info</b>, then <b>Run anyway</b>.
           <WindowsWarning />
         </li>
-        <li>Daylens opens. Sign in with the same email and choose <b>Start Daylens</b>. It records nothing before that.</li>
+        <li>Daylens opens. Sign in with the same email and go on to <b>Start Daylens</b>. It records nothing before that.</li>
       </ol>
       <p>You need Windows 11, but not an administrator. If there’s no <b>Run anyway</b>, your firm’s IT has to allow Daylens first.</p>
     </>,
@@ -39,7 +39,8 @@ const QUESTIONS = [
     answer: <>
       <p>The app in front of you, the title of its window, and for how long. A title can be the name of a file or the subject of an email. In Edge, Chrome and other browsers, it records only that the browser was open, not the page.</p>
       <p>It never records what you type, what’s inside your files and emails, your screen, sound or camera, or anything on your phone.</p>
-      <p>This record stays on your computer. Daylens adds to it whenever it’s running, evenings and weekends too, until you pause it.</p>
+      <p>Daylens records whenever it’s running, evenings and weekends too, until you pause it.</p>
+      <p>The record stays on your computer. Someone with administrator access to that computer, like your firm’s IT, could open it. Daylens itself is told only that it was used or that it crashed, with no names and nothing about your work.</p>
     </>,
   },
   {
@@ -59,7 +60,7 @@ const QUESTIONS = [
   {
     id: "private", ask: "How do I keep something private?",
     answer: <>
-      <p>In <b>Today</b>, open that part of your day and choose <b>Keep private</b>, for all of it or for one thing in it. Do it before midnight and your firm never gets it.</p>
+      <p>In <b>Today</b>, open that part of your day and choose <b>Keep private</b>, for all of it or for one thing in it. Do it before midnight, and before you send your week, and your firm never gets it.</p>
       <Picture name="private" alt="Part of a day in Daylens. Each thing matched to a client shows the client’s name, and Keep private is at the top." />
       <p>Look for anything personal that names a client, like a dinner at a hotel you work for. Daylens takes it for work.</p>
       <p>After midnight, <b>Keep private</b> takes the time back from your firm, but someone may have seen it. Entries on a week you’ve saved or sent stay there.</p>
@@ -86,7 +87,7 @@ const QUESTIONS = [
     answer: <>
       <p>When you’ve finished work, open <b>My timesheet</b>, read through each day and choose <b>Send for approval</b>.</p>
       <Picture name="timesheet" alt="A week in My timesheet, with the client and project, what was done and the hours for each day, and Send for approval at the bottom." />
-      <p>If something you worked on isn’t there yet, Daylens adds it and asks you to check it. Then send again.</p>
+      <p>If something you worked on isn’t there yet, Daylens adds it and asks you to check it. Every entry needs a project. Then send again.</p>
       <p>You can’t change a week once it’s sent. If you forget to send it, Daylens reminds you on Monday, and you can still send it then.</p>
     </>,
   },
@@ -114,7 +115,8 @@ const QUESTIONS = [
   {
     id: "claude", ask: "What can Claude read?",
     answer: <>
-      <p>Nothing, unless you connect it. Then Claude can see what you can see on your firm’s dashboard: your weeks, with the clients, hours and notes. If you approve weeks or see a team’s hours, it can see those too. It can’t change, send or approve anything.</p>
+      <p>Nothing, unless you connect it. Then Claude can see what you can see on your firm’s dashboard: your weeks, with the clients, hours and notes. It can’t change, send or approve hours.</p>
+      <p>The same goes for your director. If they connect Claude, it can see the hours they can see, and that includes yours.</p>
       <p>If your firm has turned on <b>Chat</b> in Daylens, asking it a question is different. Claude gets what it needs from the record on your computer, and that can include window titles. Your firm doesn’t see them.</p>
     </>,
   },

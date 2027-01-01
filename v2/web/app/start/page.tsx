@@ -38,7 +38,7 @@ export default async function Start() {
             <p>Use a Mac or Windows PC.</p>
           </div>
           <CopyLink />
-          <div className="wl-code-links"><Link href="/help">Help</Link></div>
+          <Link className="wl-help" href="/help">Help</Link>
         </div>
       </SignInShell>
     );
