@@ -161,7 +161,10 @@ export async function bring(week: MyWeek, waiting: string[]): Promise<{ week: My
   owed.delete(weekStart)
   const draft = drafts.get(weekStart)
   // A week never saved or changed is filled in by the firm.
-  if (!draft && !week.version) return { week: fresh, lines: fresh.lines }
+  if (!draft && !week.version) {
+    seen.set(weekStart, { ...seen.get(weekStart), ...sawProjects(fresh, fresh.lines) })
+    return { week: fresh, lines: fresh.lines }
+  }
   let lines = draft?.lines ?? week.lines
   let changed = false
   let added = false
@@ -192,8 +195,8 @@ export async function save(week: MyWeek, submit: boolean): Promise<string | null
   saving.delete(weekStart)
   if (!failed) {
     drafts.delete(weekStart)
-    // A week that comes back is looked at afresh.
-    if (submit) seen.delete(weekStart)
+    // If the week comes back, they're asked about all but the hours that went with it.
+    if (submit && week.tracked) seen.set(weekStart, sawProjects(week, lines))
     void persist(weekStart)
   }
   say()

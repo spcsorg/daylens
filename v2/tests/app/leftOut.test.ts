@@ -71,6 +71,28 @@ test('work that came after an entry was written joins it, or stops the week once
   assert.equal(bringIn(now, [line('books', 2)], sawEdit(now, [line('books', 1)], [line('books', 2)], seen)).more.length, 0)
 })
 
+test('hours they set, and a project they chose, never hide or take in later work by themselves', () => {
+  const min = (on: Record<string, number>, clients = {}) => week({ [MON]: { on: Object.fromEntries(Object.entries(on).map(([id, m]) => [id, m / 60])), clients } })
+  const first = min({ books: 58 })
+  const lowered = [line('books', 0.75)]
+  const set = bringIn(min({ books: 88 }), lowered, sawEdit(first, [line('books', 1)], lowered, sawProjects(first, [line('books', 1)])))
+  assert.deepEqual([brief(set.lines), set.more.length], [[[MON, 'books', 0.75]], 1])
+
+  // One of two taken off: the other takes its own new work and nothing of the one that went.
+  const two = min({ books: 40, pay: 20 }), kept = [line('books', 0.75)]
+  const grown = bringIn(min({ books: 70, pay: 20 }), kept, { ...sawProjects(two, [...kept, line('pay', 0.25)]), ...sawLine(two, line('pay', 0.25)) })
+  assert.deepEqual(brief(grown.lines), [[MON, 'books', 1.25]])
+
+  const open = week({ [MON]: { on: { books: 1 }, clients: { lake: 1 } } }), later = week({ [MON]: { on: { books: 4 }, clients: { lake: 1 } } })
+  const asked = [line('books', 1), ...leftOut(open, [line('books', 1)])]
+  const joined = choose(later, asked, asked[1]!, 'books')
+  assert.equal(bringIn(later, joined, sawEdit(later, asked, joined, allSeen(open))).more.length, 1)
+
+  const loose = week({ [MON]: { clients: { lake: 3 } } }), [time] = leftOut(loose, [])
+  const chosen = choose(loose, [time!], time!, 'books')
+  assert.equal(bringIn(week({ [MON]: { on: { books: 3 }, clients: { lake: 3 } } }), chosen, sawEdit(loose, [time!], chosen, allSeen(loose))).more.length, 1)
+})
+
 test('hours the firm rounded up never stand in for a client’s time', () => {
   const w = { ...week({ [MON]: { on: { books: 1400 / H, pay: 1300 / H }, clients: { lake: 800 / H } } }) }
   const own = [line('books', 0.5), line('pay', 0.25)]

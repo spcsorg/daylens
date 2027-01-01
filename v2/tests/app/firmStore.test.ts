@@ -93,6 +93,16 @@ test('entries the firm wrote and rounded itself count as they were recorded', as
   edit(before, null)
 })
 
+test('an untouched week sends today’s work in one press', async () => {
+  const at = (seconds: number) => ({ ...worked([own(seconds / 3600)], { [FRIDAY]: seconds }), version: 0 }) as MyWeek
+  assert.deepEqual(bringOut(at(3600), at(3600).lines), [])
+  const brought = bring(at(3600), [FRIDAY])
+  await arrives(at(7200))
+  const { week: fresh, lines } = await brought as { week: MyWeek; lines: WeekLine[] }
+  assert.deepEqual(bringOut(fresh, lines), [])
+  edit(fresh, null)
+})
+
 test('a day the firm was given still joins the week when its answer was lost the first time', async () => {
   const before = worked([], { [FRIDAY]: 0 }), after = worked([], { [FRIDAY]: 3600 })
   const first = bring(before, [FRIDAY])
@@ -147,6 +157,12 @@ test('what they took off stays off when they save, and is asked about again once
     assert.equal(await saved, null)
   }
   assert.equal(bringOut({ ...w, status: 'rejected' } as MyWeek, w.lines).length, 1)
+  edit(w, null)
+  const went = save(w, true)
+  ;(await next()).answer({ ok: true, result: { data: { ...w, version: w.version + 1, status: 'submitted' } } })
+  assert.equal(await went, null)
+  const back = worked([own(1)], { [FRIDAY]: 4 * 3600 })
+  assert.deepEqual(bringOut(back, back.lines).map((l) => l.hours), [4], 'work that came after it went')
   edit(w, null)
 })
 

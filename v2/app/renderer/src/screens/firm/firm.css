@@ -449,7 +449,7 @@
 .firm-menu {
   width: max-content;
   min-width: 260px;
-  max-width: 460px;
+  max-width: 560px;
   max-height: 300px;
   overflow-y: auto;
 }
