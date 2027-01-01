@@ -21,7 +21,7 @@ export function PeopleStep({ data }: { data: Setup }) {
   const [drafts, setDrafts] = useKept<DraftPerson[]>(key, [], (rows) => rows.length > 0);
   const [adding, setAdding] = useState(false);
   const [here, setHere] = useState(0);
-  const has = data.people.length > 0;
+  const has = data.people.some((p) => !p.you);
   const addMore = () => setAdding(true);
 
   if (adding || (!drafts.length && !has)) {
@@ -171,7 +171,7 @@ function SavedPeople({ data, onAddMore }: { data: Setup; onAddMore: () => void }
       errors={errors}
       edits={{
         team: (p, teamId) => save(p, { teamId }, () => personTeam(p.id, teamId)),
-        role: (p, role) => save(p, { role, leads: leadsFor(role, p.teamId) }, () => personRole(p.id, role, p.teamId)),
+        role: (p, role) => save(p, { role, leads: leadsFor(role, p.teamId), approvesAll: role === "admin" }, () => personRole(p.id, role, p.teamId)),
         approver: (p, approverId) => save(p, { approverId }, () => personApprover(p.id, approverId)),
       }}
       onAddMore={onAddMore}

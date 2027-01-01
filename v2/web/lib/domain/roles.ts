@@ -33,3 +33,18 @@ export function leadsOf(t: Tables, teamId: string) {
     .filter((m) => m.role === "admin" && m.status === "active" && m.canApprove && t.accessGrants.some((g) => g.memberId === m.id && g.level === "everything" && g.teamId === teamId))
     .sort((a, b) => inTeam(b) - inTeam(a) || a.name.localeCompare(b.name));
 }
+
+/** Whether this admin approves the weeks of the whole firm. */
+export const approvesAll = (t: Tables, m: Member) =>
+  m.role === "admin" && m.status === "active" && m.canApprove && t.accessGrants.some((g) => g.memberId === m.id && g.level === "everything" && !g.teamId);
+
+/**
+ * Whose hands someone's weeks go to when no approver is named: the person they report to, if that one may approve them, or else
+ * whoever leads their department, or the owner. Only for saying a name. What anyone sees and approves comes from their access.
+ */
+export function weeksGoTo(t: Tables, m: Member, departmentId: string | undefined, owner: Member | undefined) {
+  const leads = departmentId ? leadsOf(t, departmentId).filter((x) => x.id !== m.id) : [];
+  const manager = t.members.find((x) => x.id === m.managerId && x.orgId === m.orgId && x.id !== m.id);
+  if (manager && ((manager.role === "owner" && manager.status === "active") || approvesAll(t, manager) || leads.some((x) => x.id === manager.id))) return manager;
+  return leads[0] ?? owner;
+}

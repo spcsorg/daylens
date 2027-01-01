@@ -78,7 +78,7 @@ it("sets up a whole firm once, says what it would do first, and finishes a run t
   expect(now.teams.map((t) => t.name)).toEqual(["Audit", "Tax"]);
   const audit = now.teams[0]!.id;
   expect(now.clients.map((c) => [c.name, c.projects.map((p) => p.name)])).toEqual([["Akagera Tea", ["Year-end audit"]], ["Umucyo Hotels", ["Client work"]]]);
-  expect(now.people.map((p) => [p.name, p.role, p.teamId === audit])).toEqual([["Divine Ishimwe", "approver", false], ["Eric Mugabo", "director", true], ["Kevin Gasana", "staff", true], ["Sonia Uwase", "custom", false]]);
+  expect(now.people.map((p) => [p.name, p.role, p.teamId === audit])).toEqual([["Divine Ishimwe", "approver", false], ["Eric Mugabo", "director", true], ["Kevin Gasana", "staff", true], ["Solange Mutesi", "owner", false], ["Sonia Uwase", "custom", false]]);
   const { rows: [hr] } = await env.pool.query("select hr from members where email = 'sonia@imboni.example'");
   expect(hr.hr).toBe(true);
   expect((await getDirectory({ memberId: owner.id }, env.db)).people.find((p) => p.name === "Sonia Uwase")!.roleName).toBe("HR");

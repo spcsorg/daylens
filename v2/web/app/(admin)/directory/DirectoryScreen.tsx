@@ -191,7 +191,7 @@ export function PersonDetails({ person, data, onClose }: { person: Person; data:
           <Field label={`Approves ${name}’s timesheets`}>
             <select className="field" disabled={busy} value={person.approverId ?? ""}
               onChange={(e) => update({ kind: "approver", memberId, approverId: e.target.value || null })}>
-              <option value="">{person.approver ? "Whoever leads their team" : person.weeksTo ?? "No one"}</option>
+              <option value="">{(person.approver ? person.usually : person.weeksTo) ?? "No one"}</option>
               {data.approvers.filter((a) => a.id !== memberId).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
           </Field>
