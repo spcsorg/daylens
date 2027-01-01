@@ -53,10 +53,10 @@ it("keeps Odoo's name as Odoo has it, however often the project is renamed", asy
 it("gives it to My week to search, and never to what the app matches", async () => {
   const me = as("Grace Mukamana");
   const named = (await getMyWeek(me, undefined, env.db)).projects;
-  expect(named.find((p) => p.id === project().id)).toMatchObject({ name: CLEAR, odooName: ODOO });
-  expect(named.filter((p) => p.id !== project().id).some((p) => "odooName" in p)).toBe(false);
+  expect(named.find((p) => p.id === project().id)).toMatchObject({ name: CLEAR, otherName: ODOO });
+  expect(named.filter((p) => p.id !== project().id).some((p) => "otherName" in p)).toBe(false);
   expect(JSON.stringify(await readFirmPage(me, "my-week", new URLSearchParams()))).toContain(ODOO);
-  for (const name of ["Grace Mukamana", "Paul Mwangi"]) expect(JSON.stringify(await desktopSync(as(name)))).not.toMatch(/S00119|BSS|odooName|Bookkeeping/);
+  for (const name of ["Grace Mukamana", "Paul Mwangi"]) expect(JSON.stringify(await desktopSync(as(name)))).not.toMatch(/S00119|BSS|odooName|otherName|Bookkeeping/);
 });
 
 it("tells Claude both names, at every level that sees the project", async () => {

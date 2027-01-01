@@ -17,7 +17,7 @@ export type MyWeek = {
   /** Nobody is late any more. The desktop app may still read these. */
   due: number; late: boolean;
   id: string | null; version: number; status: TimesheetStatus; reviewNote: string | null; changeRequest?: string;
-  projects: { id: string; name: string; code: string; clientId: string; clientName: string; billable: boolean; dates: string[]; /** What Odoo calls it, for finding it. */ odooName?: string; tasks?: { id: string; name: string; archived: boolean }[] }[];
+  projects: { id: string; name: string; code: string; clientId: string; clientName: string; billable: boolean; dates: string[]; /** What Odoo calls it, for finding it. */ otherName?: string; tasks?: { id: string; name: string; archived: boolean }[] }[];
   /** `projects` is what was recorded for each, so a week can say what rounding left out of its entries. */
   tracked: { date: string; seconds: number; unassignedSeconds: number; projects: { projectId: string; seconds: number }[] }[];
   lines: WeekLine[];
@@ -50,7 +50,7 @@ export async function odooNames(db: Db, ids: string[]) {
 
 async function withOdoo(db: Db, week: MyWeek): Promise<MyWeek> {
   const odoo = await odooNames(db, week.projects.map((p) => p.id));
-  return odoo.size ? { ...week, projects: week.projects.map((p) => ({ ...p, ...(odoo.has(p.id) && { odooName: odoo.get(p.id) }) })) } : week;
+  return odoo.size ? { ...week, projects: week.projects.map((p) => ({ ...p, ...(odoo.has(p.id) && { otherName: odoo.get(p.id) }) })) } : week;
 }
 
 async function read(tx: Tx, weekStart?: string): Promise<MyWeek> {
