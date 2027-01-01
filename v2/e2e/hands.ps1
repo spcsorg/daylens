@@ -330,36 +330,6 @@ function Fill($field, $text, $panes = { DaylensWindow }) {
   NoteWords
   throw "Could not type into $field"
 }
-# Windows draws its warning in a window with no title, so its words say which one it is.
-function Warning {
-  foreach ($p in @(Panes | Where-Object { $_.Process -eq 'smartscreen' -or $_.Class -in 'ApplicationFrameWindow', '#32770' })) {
-    if ($p.Title -match 'Open File - Security Warning' -or (FindRead 'Windows protected your PC|Microsoft Defender SmartScreen|Unknown publisher' $p)) { return $p }
-  }
-}
-function OpenSettings {
-  [void](CloseStart)
-  if (!(Press '^Settings$' (DaylensPanes))) {
-    MustPress '^Aline Hill'
-    Shot 'profile-menu'
-    MustPress '^Settings'
-  }
-  Start-Sleep 2
-}
-# Types into a field the person clicked, and looks that the words landed there and not in Start.
-function Fill($field, $text, $shows, $panes = { DaylensWindow }) {
-  for ($i = 0; $i -lt 5; $i++) {
-    [void](CloseStart)
-    if (!(Press $field (& $panes))) { Start-Sleep 2; continue }
-    if (StartIsOpen) { continue }
-    Keys '^a'
-    EnterText $text
-    if (!(StartIsOpen) -and (Until { FindRead $shows (& $panes | Select-Object -First 1) } 8)) { return }
-    Note "the words did not land; in front: $(Front)"
-  }
-  NoteWindows
-  NoteWords
-  throw "Could not type into $field"
-}
 # Brings a window the person already has open to the front, as the taskbar does.
 function SwitchTo($panes) {
   $pane = Until { & $panes | Where-Object { $_.Width -gt 500 } | Select-Object -First 1 } 30
