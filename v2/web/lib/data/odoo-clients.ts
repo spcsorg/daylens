@@ -79,7 +79,7 @@ export function loadOdooClients(db: Db, firm: string, rows: Row[], { apply = fal
     const before = await tx.$count(odooClients, eq(odooClients.orgId, orgId));
     if (apply) {
       await tx.delete(odooClients).where(eq(odooClients.orgId, orgId));
-      if (rows.length) await tx.insert(odooClients).values(rows.map((r) => ({ ...r, orgId })));
+      for (let i = 0; i < rows.length; i += 500) await tx.insert(odooClients).values(rows.slice(i, i + 500).map((r) => ({ ...r, orgId })));
     }
     return { before, records: rows.length, companies: new Set(rows.map((r) => r.shownAs)).size, withProject: rows.filter((r) => r.projectName && r.odooId === r.shownAs).length };
   }, apply ? undefined : { accessMode: "read only" });

@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -5,7 +6,7 @@ import { TeamClients } from "@/app/setup/clients/TeamClients";
 import SetupPage from "@/app/setup/page";
 import { TeamPeople } from "@/app/setup/people/TeamPeople";
 import Start from "@/app/start/page";
-import { addToTeam, createClient, findClients, finishTeamStep, getSetup, getStarted, getTeamSetup, setAccess, setClientArchived, takeBack } from "@/lib/data";
+import { addToTeam, createClient, createProject, findClients, finishTeamStep, getSetup, getStarted, getTeamSetup, setAccess, setClientArchived, takeBack } from "@/lib/data";
 import { getMyWeek } from "@/lib/data/my-week";
 import { loadOdooClients, odooRows, type OdooExport } from "@/lib/data/odoo-clients";
 import { appDb } from "@/lib/db/client";
@@ -26,7 +27,7 @@ const project = (projectId: number, name: string, stage = "Scheduled", createdOn
 const ODOO: OdooExport = {
   clients: [
     odoo(1, "Balaton Estates Ltd"), odoo(2, "BALATON ESTATES LIMITED", { looksLikeSameAs: [1] }), odoo(3, "Balton Traders Rwanda Ltd"), odoo(4, "Umuravumba Coffee", { clientInOdoo: false }),
-    odoo(5, "Jean Damas Karera", { mayBeAPerson: true }), odoo(6, "Sorrel Insurance Ltd"), odoo(7, "Sorel Insurance"), odoo(8, "Oakmere Hotels Ltd"), odoo(9, "Umuravumba Coffee Roasters"), odoo(10, "Umuravumba Coffee Roasters Ltd"),
+    odoo(5, "Jean Damas Karera", { mayBeAPerson: true }), odoo(6, "Sorrel Insurance Ltd"), odoo(7, "Sorel Insurance"), odoo(8, "Oakmere Hotels Ltd"), odoo(9, "Umuravumba Coffee Roasters"), odoo(10, "Umuravumba Coffee Roasters Ltd"), odoo(11, "Tarnwick Rwanda Ltd"), odoo(12, "Sorrel Insurance Brokers Ltd"),
   ],
   projects: [project(10, "S00119 - TAX Projects"), project(11, "S00120 - TAX Projects", "In Progress", "2026-01-01"), project(12, "S00121 - Old", "Completed", "2026-09-01")],
   owners: [{ client: "Balaton Estates Limited", odooClientIds: [2], projectIds: [10, 11, 12] }],
@@ -82,7 +83,7 @@ it("shows a person only once most of their name is typed", async () => {
 });
 
 it("never says anything about a private client, in the firm or in Odoo", async () => {
-  for (const text of ["Sorrel Insurance", "sorrel", "Sorel Insurance", "SOI"]) expect(await search(text), text).toEqual({ found: [], create: true });
+  for (const text of ["Sorrel Insurance", "sorrel", "Sorel Insurance", "Sorrel Insurance Brokers", "SOI"]) expect(await search(text), text).toEqual({ found: [], create: true });
   await expect(addToTeam(as(director), { key: "odoo:6" }, env.db)).rejects.toThrow("That client isn’t there any more");
   const [hidden] = await q("select id from clients where code = 'SOI'");
   await expect(addToTeam(as(director), { key: hidden!.id }, env.db)).rejects.toThrow("That client isn’t there any more");
@@ -131,6 +132,77 @@ it("creates a client, and asks first when it may be one that's there", async () 
   const fresh = added(await addToTeam(as(director), { name: "  Quillfeather   Press " }, env.db));
   expect((await mine()).clients.filter((c) => [close, fresh].includes(c.id)).map((c) => [c.name, c.projects])).toEqual([["Bolton Traders", ["Client work"]], ["Quillfeather Press", ["Client work"]]]);
   await expect(addToTeam(as(director), { name: " . " }, env.db)).rejects.toThrow("Enter the client’s name.");
+});
+
+it("asks before adding a company from Odoo that may be one the firm has", async () => {
+  await createClient(as(owner), { ...input, name: "Tarnwick", code: "TAR", teamIds: [team("Advisory")] }, env.db);
+  expect((await search("tarnwick")).found.map((c) => [c.key.startsWith("odoo:"), c.teams])).toEqual([[false, ["Advisory"]], [true, []]]);
+  expect(await addToTeam(as(director), { key: "odoo:11" }, env.db)).toMatchObject({ near: { name: "Tarnwick", teams: ["Advisory"] } });
+  const client = added(await addToTeam(as(director), { key: "odoo:11", sure: true }, env.db));
+  await takeBack(as(director), client, env.db);
+  for (const name of ["Tarnwick Group", "Tarnwik Services Ltd"]) expect(await addToTeam(as(director), { name }, env.db), name).toMatchObject({ near: {} });
+});
+
+it("keeps a client it made once anyone uses it, and never brings back one the owner removed", async () => {
+  const fresh = async (name: string) => added(await addToTeam(as(director), { name }, env.db));
+  const removable = async (client: string) => (await mine()).clients.find((c) => c.id === client)?.removable;
+  const [staff] = await q("select m.id, m.org_id from members m join team_members r on r.member_id = m.id where r.team_id = $1 and m.role = 'employee' and m.status = 'active' order by m.id limit 1", [team("Advisory")]);
+
+  const worked = await fresh("Pennant Glass");
+  expect(await removable(worked)).toBe(true);
+  await q("insert into daily_rollups (org_id, member_id, date, project_id, seconds, billable_seconds, core_seconds, idle_seconds) select $1, $2, '2026-12-30', id, 600, 600, 600, 0 from projects where client_id = $3", [staff!.org_id, staff!.id, worked]);
+  expect(await removable(worked)).toBe(false);
+  await expect(takeBack(as(director), worked, env.db)).rejects.toThrow("Pennant Glass is in use");
+
+  const shared = await fresh("Cobbler Lane");
+  await q("insert into assignments (org_id, project_id, team_id) select org_id, id, $1 from projects where client_id = $2", [team("Advisory"), shared]);
+  await expect(takeBack(as(director), shared, env.db)).rejects.toThrow("Cobbler Lane is in use");
+  await setClientArchived(as(owner), shared, true, env.db);
+  expect((await search("Cobbler Lane")).found[0]).toMatchObject({ key: shared, removed: true });
+  await expect(addToTeam(as(director), { key: shared }, env.db)).rejects.toThrow("Cobbler Lane was removed.");
+
+  const twice = await fresh("Thistle Bindery");
+  await takeBack(as(director), twice, env.db);
+  await expect(takeBack(as(director), twice, env.db)).rejects.toThrow("You can only remove clients you added.");
+  await addToTeam(as(director), { key: twice }, env.db);
+  await setClientArchived(as(owner), twice, true, env.db);
+  expect((await search("Thistle Bindery")).found[0]).toMatchObject({ removed: true });
+});
+
+it("counts a team on a client's project as the client's team, and leaves the owner's assignment alone", async () => {
+  const on = async (name: string, code: string, of: string) => {
+    const client = await createClient(as(owner), { ...input, name, code }, env.db);
+    await createProject(as(owner), { clientId: client, name: "Audit", code: `${code}1`, billable: true, keywords: [] }, env.db);
+    await q("insert into assignments (org_id, project_id, team_id) select org_id, id, $1 from projects where client_id = $2", [team(of), client]);
+    return client;
+  };
+  const theirs = await on("Marigold Freight", "MGF", "Advisory");
+  expect((await search("Marigold Freight")).found[0]).toMatchObject({ teams: ["Advisory"] });
+  await expect(addToTeam(as(director), { key: theirs }, env.db)).rejects.toThrow("Marigold Freight is in Advisory.");
+  const ours = await on("Juniper Press", "JUN", "Tax");
+  expect((await mine()).clients.find((c) => c.id === ours)).toMatchObject({ added: false, removable: false });
+  await expect(takeBack(as(director), ours, env.db)).rejects.toThrow("You can only remove clients you added.");
+});
+
+it("says the firm's own work is everyone's, and lets a name match another client's code", async () => {
+  const [own] = await q("select name from clients c where not billable and not private and archived_at is null and not exists (select 1 from client_teams x where x.client_id = c.id) limit 1");
+  expect((await search(own!.name)).found[0]).toMatchObject({ name: own!.name, everyone: true });
+  expect((await search(own!.name)).create).toBe(false);
+  expect((await mine()).clients.map((c) => c.name)).not.toContain(own!.name);
+  added(await addToTeam(as(director), { name: "Oak", sure: true }, env.db));
+});
+
+it("keeps the list from Odoo from Daylens support", async () => {
+  const [org] = await q("select id from orgs");
+  const read = (member: string) => env.db.transaction(async (tx) => {
+    await tx.execute(sql`select set_config('app.org_id', ${org!.id}, true), set_config('app.admin_id', ${member}, true)`);
+    await tx.execute(sql`set local role daylens_app`);
+    return (await tx.execute(sql`select 1 from odoo_clients`)).rows.length;
+  });
+  expect(await read(id(director))).toBeGreaterThan(0);
+  const [visitor] = await q("insert into members (org_id, name, title, email, role, support, status) values ($1, 'Daylens support', '', 'support@daylens.example', 'owner', true, 'active') returning id", [org!.id]);
+  expect(await read(visitor!.id)).toBe(0);
+  await q("delete from members where id = $1", [visitor!.id]);
 });
 
 it("leaves what the owner chose: nothing of theirs can be removed or brought back", async () => {

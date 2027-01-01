@@ -62,10 +62,10 @@ export async function searchClients(q: string): Promise<Search | null> {
 }
 
 /** Adds the client they picked, or a new one. `near` is one it may already be, which they answer first. */
-export async function addTeamClient(what: { key: string } | { name: string; sure?: boolean }): Promise<Result & { near?: Found }> {
+export async function addTeamClient(what: ({ key: string } | { name: string }) & { sure?: boolean }): Promise<Result & { near?: Found }> {
   let near: Found | undefined;
   const r = await run(async (s) => {
-    const added = await addToTeam(s, "key" in what ? { key: str(what.key) } : { name: str(what.name), sure: what.sure === true });
+    const added = await addToTeam(s, { ...("key" in what ? { key: str(what.key) } : { name: str(what.name) }), sure: what.sure === true });
     if ("id" in added) return added.id;
     near = added.near;
   });

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import type { Org, SetupStep, TeamStep } from "../domain/model";
+import type { AddedClient, Org, SetupStep, TeamStep } from "../domain/model";
 import { boolean, check, customType, date, foreignKey, index, uniqueIndex, integer, jsonb, pgEnum, pgTable, primaryKey, real, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 
 export const role = pgEnum("member_role", ["owner", "admin", "employee", "approver"]);
@@ -207,7 +207,7 @@ export const teamSetups = pgTable(
     memberId: uuid().primaryKey(),
     orgId: orgId(),
     done: jsonb().$type<TeamStep[]>().notNull().default([]),
-    added: jsonb().$type<Record<string, "new" | "picked">>().notNull().default({}),
+    added: jsonb().$type<Record<string, AddedClient>>().notNull().default({}),
   },
   (t) => [foreignKey({ columns: [t.orgId, t.memberId], foreignColumns: [members.orgId, members.id] }).onDelete("cascade")],
 );

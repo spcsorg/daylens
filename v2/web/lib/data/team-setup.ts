@@ -1,12 +1,13 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { clientTones } from "../colors";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import { loadAssignments, loadOrg } from "../db/store";
-import { alike, finds, nameKey } from "../domain/alike";
+import { alike, finds, nameKey, within } from "../domain/alike";
 import { madeCode } from "../domain/lists";
-import { TEAM_STEPS, type Client, type Tables, type Team, type TeamStep } from "../domain/model";
+import { TEAM_STEPS, type AddedClient, type Client, type Tables, type Team, type TeamStep } from "../domain/model";
 import { roleNameOf, roleOf } from "../domain/roles";
+import { localDate } from "../domain/time";
 import { AccessError, dashboardAccess, mayList, type Access, type Session } from "./access";
 import { addClient, addProject, asEditor, audit, putTeamsOn, ValidationError } from "./catalog";
 import { codes, DEFAULT_PROJECT, freeCode, isOwnWork } from "./setup";
@@ -35,20 +36,47 @@ const save = (tx: Tx, access: Access, now: Saved) =>
 
 const projectNames = (t: Tables, clientId: string) => t.projects.filter((p) => p.clientId === clientId && !p.archivedAt).map((p) => p.name).sort((a, b) => a.localeCompare(b));
 
+/** The firm's own work, which everyone is on. */
+const isFirms = (t: Tables, access: Access, c: Client) => (access.org.setup?.ownWork ? c.id === access.org.setup.ownWork : isOwnWork(t, c));
+
+/** The teams a client belongs to: the ones it's listed under, and the ones on a project of it. A lead's own people count as their team. Needs loadAssignments. */
+function teamsOf(t: Tables, access: Access, clientId: string) {
+  const today = localDate(Date.now(), access.org.policy.timeZone);
+  const open = new Set(t.projects.filter((p) => p.clientId === clientId && !p.archivedAt).map((p) => p.id));
+  const ids = new Set(t.clientTeams.flatMap((x) => (x.clientId === clientId ? [x.teamId] : [])));
+  for (const a of t.assignments) if (a.teamId && open.has(a.projectId) && !(a.endsAt && a.endsAt < today)) ids.add(a.teamId);
+  return new Set(t.teams.filter((x) => ids.has(x.id)).map((x) => (x.leadId ? x.departmentId! : x.id)));
+}
+
+/** Whether a client this director made is still as they made it: only their team is on it, with its one project, and nobody has time on it. */
+async function untouched(tx: Tx, t: Tables, access: Access, team: Team, client: Client, how: AddedClient) {
+  const projects = t.projects.filter((p) => p.clientId === client.id);
+  const on = t.assignments.filter((a) => projects.some((p) => p.id === a.projectId));
+  if (projects.length !== 1 || on.some((a) => !how.on.includes(a.id)) || [...teamsOf(t, access, client.id)].some((id) => id !== team.id)) return false;
+  const { rows } = await tx.execute<{ used: boolean }>(sql`select app_client_used(${client.id}) as used`);
+  return !rows[0]!.used;
+}
+
 /** What's left for a director to do, or null for anyone without a team of their own to set up. */
 export async function teamSetupOf(tx: Tx, t: Tables, access: Access) {
   const team = ownTeam(t, access);
   if (!team) return null;
   const { done, added } = await saved(tx, access);
+  await loadAssignments(tx, t, access.org.id);
+  const theirs = t.clients.filter((c) => c.orgId === access.org.id && !c.private && !c.archivedAt && !isFirms(t, access, c) && teamsOf(t, access, c.id).has(team.id));
+  const removable = new Set<string>();
+  for (const c of theirs) {
+    const how = added[c.id];
+    if (how && !how.removed && (!how.new || (await untouched(tx, t, access, team, c, how)))) removable.add(c.id);
+  }
   const tone = clientTones(t.clients.filter((c) => !c.archivedAt));
   const inTeam = (id: string) => t.teamMembers.some((r) => r.memberId === id && r.teamId === team.id);
   return {
     team: team.name,
     firm: access.org.shortName,
     left: TEAM_STEPS.filter((x) => !done.includes(x)),
-    clients: t.clients
-      .filter((c) => !c.private && !c.archivedAt && t.clientTeams.some((x) => x.clientId === c.id && x.teamId === team.id))
-      .map((c) => ({ id: c.id, name: c.name, projects: projectNames(t, c.id), added: c.id in added, tone: tone(c.id) }))
+    clients: theirs
+      .map((c) => ({ id: c.id, name: c.name, projects: projectNames(t, c.id), added: !!added[c.id], removable: removable.has(c.id), tone: tone(c.id) }))
       .sort((a, b) => Number(b.added) - Number(a.added) || a.name.localeCompare(b.name)),
     people: t.members
       .filter((m) => m.status === "active" && inTeam(m.id))
@@ -68,9 +96,9 @@ export function getTeamSetup(session: Session, db: Db = appDb()) {
   });
 }
 
-/** A client someone can find. `teams` are the ones it's in, and one that's in none can be added. */
-export type Found = { key: string; name: string; project?: string; odoo?: boolean; teams: string[]; removed?: boolean };
-type Known = Found & { names: string[]; person?: boolean; unsure?: boolean; partner?: number; projectOdooName?: string | null };
+/** A client someone can find. `teams` are the ones it's in, `everyone` is the firm's own work, and one that's neither can be added. */
+export type Found = { key: string; name: string; project?: string; odoo?: boolean; teams: string[]; everyone?: boolean; removed?: boolean };
+type Known = Found & { names: string[]; code?: string; person?: boolean; unsure?: boolean; partner?: number; projectOdooName?: string | null };
 
 /** As alike as "Bolton Estates" and "Balaton Estates Ltd": near enough to ask first. */
 const CLOSE = 0.75;
@@ -78,15 +106,17 @@ const CLOSE = 0.75;
 const MOST = 0.65;
 const ODOO = "odoo:";
 
+/** Near enough to be one company: spelled alike, or one name inside the other. */
+const nearly = (a: string, b: string) => alike(a, b) >= CLOSE || within(a, b) || within(b, a);
+
 /**
  * Every client this director may be told about: the firm's, then the companies in Odoo it doesn't have yet. A private client isn't here, and
  * neither is a company in Odoo that could be one, so looking for it ends the same way as looking for a name nobody has heard of.
  */
-function known(t: Tables, access: Access, { added }: Saved, rows: OdooClient[]): Known[] {
+function known(t: Tables, access: Access, team: Team, { added }: Saved, rows: OdooClient[]) {
   const { org } = access;
   const firm = t.clients.filter((c) => c.orgId === org.id);
   const secret = firm.filter((c) => c.private);
-  const hidden = (c: Client) => !!c.private || c.id === org.setup?.ownWork || isOwnWork(t, c);
   const byName = new Map<string, Client[]>();
   for (const c of firm) for (const key of new Set([c.name, ...c.aliases].map(nameKey))) if (key) byName.set(key, [...(byName.get(key) ?? []), c]);
   const companies = new Map<number, OdooClient[]>();
@@ -97,7 +127,7 @@ function known(t: Tables, access: Access, { added }: Saved, rows: OdooClient[]):
   for (const [id, records] of companies) {
     const held = [...new Set(records.flatMap((r) => [...firm.filter((c) => c.odooPartnerId === r.odooId), ...(byName.get(nameKey(r.name)) ?? [])]))];
     const names = records.map((r) => r.name);
-    if (held.some(hidden) || secret.some((c) => names.some((name) => alike(name, c.name) >= CLOSE))) continue;
+    if (held.some((c) => c.private)) continue;
     for (const c of held) alsoCalled.set(c.id, [...(alsoCalled.get(c.id) ?? []), ...names]);
     if (held.length) continue;
     const shown = records.find((r) => r.odooId === id) ?? records[0]!;
@@ -107,41 +137,49 @@ function known(t: Tables, access: Access, { added }: Saved, rows: OdooClient[]):
     });
   }
   for (const c of firm) {
-    if (hidden(c)) continue;
-    const teams = t.teams.filter((x) => !x.leadId && t.clientTeams.some((r) => r.clientId === c.id && r.teamId === x.id)).map((x) => x.name).sort((a, b) => a.localeCompare(b));
-    // One this director added and then removed can be added again.
-    const back = !!c.archivedAt && c.id in added;
+    if (c.private) continue;
+    const ids = teamsOf(t, access, c.id);
+    // One this director added and then removed can be added again, while nobody has touched it since.
+    const back = !!c.archivedAt && c.archivedAt === added[c.id]?.removed && ids.size === 1 && ids.has(team.id);
     out.push({
-      key: c.id, name: c.name, project: projectNames(t, c.id).join(", ") || undefined, teams: back ? [] : teams, ...(c.archivedAt && !back && { removed: true }),
-      names: [c.name, ...c.aliases, c.code, ...(alsoCalled.get(c.id) ?? [])],
+      key: c.id, name: c.name, project: projectNames(t, c.id).join(", ") || undefined,
+      teams: back ? [] : t.teams.filter((x) => ids.has(x.id)).map((x) => x.name).sort((a, b) => a.localeCompare(b)),
+      ...(isFirms(t, access, c) && { everyone: true }), ...(c.archivedAt && !back && { removed: true }),
+      names: [c.name, ...c.aliases, ...(alsoCalled.get(c.id) ?? [])], code: c.code,
     });
   }
-  return out;
+  /** Comparing is slow, so it's asked only about a company that's about to be shown. */
+  const shows = (c: Known) => !c.odoo || !secret.some((x) => [x.name, ...x.aliases].some((a) => c.names.some((b) => nearly(a, b))));
+  return { all: out, shows };
 }
+type Clients = ReturnType<typeof known>;
 
-const shownOf = ({ key, name, project, odoo, teams, removed }: Known): Found => ({ key, name, teams, ...(project && { project }), ...(odoo && { odoo }), ...(removed && { removed }) });
+const shownOf = ({ key, name, project, odoo, teams, everyone, removed }: Known): Found => ({ key, name, teams, ...(project && { project }), ...(odoo && { odoo }), ...(everyone && { everyone }), ...(removed && { removed }) });
 const best = (names: string[], fit: (name: string) => number) => Math.max(...names.map(fit));
 const most = 6;
 
 /** The clients that match what's typed, the likeliest first. */
-function matches(all: Known[], q: string) {
+function matches({ all, shows }: Clients, q: string) {
   const fit = all
-    .map((c) => ({ c, fit: best(c.names, (x) => finds(q, x)) }))
+    .map((c) => ({ c, fit: best(c.code ? [...c.names, c.code] : c.names, (x) => finds(q, x)) }))
     .filter((x) => x.fit >= 0.6 && (!x.c.person || best(x.c.names, (n) => alike(q, n)) >= MOST))
     .map((x) => ({ ...x, rank: x.fit - (x.c.unsure ? 0.15 : 0) }))
-    .sort((a, b) => b.rank - a.rank || a.c.name.localeCompare(b.c.name));
+    .sort((a, b) => b.rank - a.rank || a.c.name.localeCompare(b.c.name))
+    .slice(0, 5 * most)
+    .filter((x) => shows(x.c));
   const top = Math.max(...fit.map((x) => x.fit));
   return fit.filter((x) => x.fit >= top - 0.25).slice(0, most).map((x) => x.c);
 }
 
 /** The client a new name may already be. `same` when it's that name, whatever its capitals or ending. */
-function already(all: Known[], name: string) {
-  const exact = all.find((c) => c.names.some((x) => nameKey(x) === nameKey(name)));
+function already({ all, shows }: Clients, name: string) {
+  const exact = all.find((c) => c.names.some((x) => nameKey(x) === nameKey(name)) && shows(c));
   if (exact) return { client: exact, same: true };
   const near = all
-    .map((c) => ({ c, like: best(c.names, (x) => alike(name, x)), part: c.person ? 0 : best(c.names, (x) => finds(name, x)) }))
+    .map((c) => ({ c, like: best(c.names, (x) => alike(name, x)), part: c.person ? 0 : best(c.names, (x) => Math.max(finds(name, x), within(x, name) ? 0.9 : 0)) }))
     .filter((x) => x.like >= (x.c.person ? MOST : CLOSE) || x.part >= 0.9)
-    .sort((a, b) => Math.max(b.like, b.part) - Math.max(a.like, a.part))[0];
+    .sort((a, b) => Math.max(b.like, b.part) - Math.max(a.like, a.part))
+    .find((x) => shows(x.c));
   return near && { client: near.c, same: false };
 }
 
@@ -149,8 +187,9 @@ async function open(tx: Tx, t: Tables, access: Access) {
   const team = ownTeam(t, access);
   if (!team) throw new AccessError("You don’t have a team to set up");
   const now = await saved(tx, access);
+  await loadAssignments(tx, t, access.org.id);
   const rows = await tx.select().from(s.odooClients).where(eq(s.odooClients.orgId, access.org.id));
-  return { team, now, all: known(t, access, now, rows) };
+  return { team, now, clients: known(t, access, team, now, rows) };
 }
 
 const typed = (q: string) => q.normalize("NFC").replace(/\s+/g, " ").trim().slice(0, 120);
@@ -159,11 +198,11 @@ const typed = (q: string) => q.normalize("NFC").replace(/\s+/g, " ").trim().slic
 export function findClients(session: Session, q: string, db: Db = appDb()) {
   return asAdmin(db, session.memberId, async (tx) => {
     const t = await loadOrg(tx, session.memberId);
-    const { all } = await open(tx, t, dashboardAccess(t, session));
+    const { clients } = await open(tx, t, dashboardAccess(t, session));
     const name = typed(q);
     if (nameKey(name).length < 2) return { found: [], create: false };
-    const was = already(all, name);
-    const found = matches(all, name);
+    const was = already(clients, name);
+    const found = matches(clients, name);
     if (was && !found.includes(was.client)) found.unshift(was.client);
     return { found: found.map(shownOf), create: !was?.same, ...(was && !was.same && { near: shownOf(was.client) }) };
   });
@@ -171,33 +210,40 @@ export function findClients(session: Session, q: string, db: Db = appDb()) {
 
 export type Search = Awaited<ReturnType<typeof findClients>>;
 
-const where = (c: Found) => (c.removed ? `${c.name} was removed.` : `${c.name} is in ${c.teams.join(" and ")}.`);
+const where = (c: Found) => (c.removed ? `${c.name} was removed.` : `${c.name} is in ${c.everyone ? "every team" : c.teams.join(" and ")}.`);
 
 /**
- * Puts a client in the director's team: one they found, by its key, or a new one, by its name. A new one that's close to a client they could
- * have found isn't made until they say it's another (`sure`). Each has a project with the team on it, so there's somewhere to put hours.
+ * Puts a client in the director's team: one they found, by its key, or a new one, by its name. One that's new to the firm and close to a client
+ * they could have found isn't made until they say it's another (`sure`). Each has a project with the team on it, so there's somewhere to put hours.
  */
-export function addToTeam(session: Session, what: { key: string } | { name: string; sure?: boolean }, db: Db = appDb()) {
+export function addToTeam(session: Session, what: ({ key: string } | { name: string }) & { sure?: boolean }, db: Db = appDb()) {
   return asEditor(session, db, async (tx, t, access): Promise<{ id: string } | { near: Found }> => {
-    const { team, now, all } = await open(tx, t, access);
+    const { team, now, clients } = await open(tx, t, access);
     let pick: Known | undefined;
     let name = "";
     if ("key" in what) {
-      pick = all.find((c) => c.key === what.key);
-      if (!pick) throw new ValidationError({ form: "That client isn’t there any more. Search again." });
-      if (pick.removed || pick.teams.length) throw new ValidationError({ form: where(pick) });
+      pick = clients.all.find((c) => c.key === what.key);
+      if (!pick || !clients.shows(pick)) throw new ValidationError({ form: "That client isn’t there any more. Search again." });
+      if (pick.removed || pick.everyone || pick.teams.length) throw new ValidationError({ form: where(pick) });
+      if (pick.odoo && !what.sure) {
+        // The other companies in Odoo were there to pick. What may be this one is a client the firm has.
+        const firms = { ...clients, all: clients.all.filter((c) => !c.odoo) };
+        const was = pick.names.map((x) => already(firms, x)).find((x) => x);
+        if (was) return { near: shownOf(was.client) };
+      }
       name = pick.name;
     } else {
       name = typed(what.name);
       if (nameKey(name).length < 2) throw new ValidationError({ name: "Enter the client’s name." });
-      const was = already(all, name);
+      const was = already(clients, name);
       if (was && (was.same || !what.sure)) return { near: shownOf(was.client) };
     }
-    await loadAssignments(tx, t, access.org.id);
     const had = pick && !pick.odoo ? t.clients.find((c) => c.id === pick.key)! : undefined;
     if (had?.archivedAt) {
       await tx.update(s.clients).set({ archivedAt: null }).where(and(eq(s.clients.id, had.id), eq(s.clients.orgId, access.org.id)));
       await audit(tx, access, "client.restored", `client:${had.id}`);
+      const { new: made, on } = now.added[had.id]!;
+      await save(tx, access, { ...now, added: { ...now.added, [had.id]: { new: made, on } } });
       return { id: had.id };
     }
     const client = had ?? await addClient(tx, t, access, { name, code: madeCode(name, t.clients.map((c) => c.code)), billable: true, aliases: [], domains: [], emailDomains: [], teamIds: [team.id] });
@@ -214,29 +260,31 @@ export function addToTeam(session: Session, what: { key: string } | { name: stri
         ...(pick?.odoo && pick.projectOdooName && { odooName: pick.projectOdooName }),
       });
     }
+    const before = new Set(t.assignments.map((a) => a.id));
     await putTeamsOn(tx, t, access, client, [team.id]);
-    await save(tx, access, { ...now, added: { ...now.added, [client.id]: had ? "picked" : "new" } });
+    const on = t.assignments.filter((a) => !before.has(a.id)).map((a) => a.id);
+    await save(tx, access, { ...now, added: { ...now.added, [client.id]: { ...(!had && { new: true }), on } } });
     return { id: client.id };
   }, "clients");
 }
 
-/** Takes back a client the director added here. One that was new leaves the firm's lists, and one the firm had goes back to having no team. */
+/** Takes back a client the director added here. One that was new leaves the firm's lists, unless it's in use by now. One the firm had goes back to how it was. */
 export function takeBack(session: Session, clientId: string, db: Db = appDb()) {
   return asEditor(session, db, async (tx, t, access) => {
     const { team, now } = await open(tx, t, access);
     const client = t.clients.find((c) => c.id === clientId && !c.private);
     const how = now.added[clientId];
-    if (!client || !how) throw new ValidationError({ form: "You can only remove clients you added." });
+    if (!client || !how || how.removed) throw new ValidationError({ form: "You can only remove clients you added." });
     const orgId = access.org.id;
-    const others = t.teams.filter((x) => x.id !== team.id && t.clientTeams.some((r) => r.clientId === clientId && r.teamId === x.id)).map((x) => x.name);
-    if (others.length) throw new ValidationError({ form: `${client.name} is in ${others.join(" and ")} too.` });
-    if (how === "new") {
-      await tx.update(s.clients).set({ archivedAt: new Date() }).where(and(eq(s.clients.id, clientId), eq(s.clients.orgId, orgId)));
+    if (how.new) {
+      if (!(await untouched(tx, t, access, team, client, how))) throw new ValidationError({ form: `${client.name} is in use, so it can’t be removed here.` });
+      const at = new Date();
+      await tx.update(s.clients).set({ archivedAt: at }).where(and(eq(s.clients.id, clientId), eq(s.clients.orgId, orgId)));
+      await save(tx, access, { ...now, added: { ...now.added, [clientId]: { ...how, removed: at.getTime() } } });
       return audit(tx, access, "client.archived", `client:${clientId}`);
     }
-    const projects = t.projects.filter((p) => p.clientId === clientId).map((p) => p.id);
     await tx.delete(s.clientTeams).where(and(eq(s.clientTeams.orgId, orgId), eq(s.clientTeams.clientId, clientId), eq(s.clientTeams.teamId, team.id)));
-    const off = projects.length ? await tx.delete(s.assignments).where(and(eq(s.assignments.orgId, orgId), eq(s.assignments.teamId, team.id), inArray(s.assignments.projectId, projects))).returning({ projectId: s.assignments.projectId }) : [];
+    const off = how.on.length ? await tx.delete(s.assignments).where(and(eq(s.assignments.orgId, orgId), eq(s.assignments.teamId, team.id), inArray(s.assignments.id, how.on))).returning({ projectId: s.assignments.projectId }) : [];
     for (const { projectId } of off) await audit(tx, access, "assignment.removed", `project:${projectId}/team:${team.id}`);
     await audit(tx, access, "client.updated", `client:${clientId}`);
     await save(tx, access, { ...now, added: Object.fromEntries(Object.entries(now.added).filter(([id]) => id !== clientId)) });

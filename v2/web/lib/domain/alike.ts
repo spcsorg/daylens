@@ -83,5 +83,12 @@ function score(q: string, name: string, typing: boolean) {
 /** How well what someone has typed so far finds a name, from 0 to 1. */
 export const finds = (q: string, name: string) => score(q, name, true);
 
+/** Whether every word of `part` is in `name`, give or take a letter: "Acme" in "Acme Rwanda". Not when it's only words anyone uses. */
+export function within(part: string, name: string) {
+  const [small, big] = [core(part), core(name)];
+  const same = (a: string, b: string) => a === b || (a.length > 3 && b.length > 3 && 1 - distance(a, b) / Math.max(a.length, b.length) >= 0.75);
+  return small.some((w) => !COMMON.has(w)) && small.every((w) => big.some((x) => same(w, x)));
+}
+
 /** How much two whole names are alike, from 0 to 1. Half a name isn't. */
 export const alike = (a: string, b: string) => Math.min(score(a, b, false), score(b, a, false));

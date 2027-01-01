@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { alike, finds, nameKey } from "@/lib/domain/alike";
+import { alike, finds, nameKey, within } from "@/lib/domain/alike";
 
 const NAMES = ["Balaton Estates Ltd", "Balton Traders Rwanda Ltd", "Bolten Logistics", "Kigali Estates Ltd", "Harbour Foods Ltd", "M.T.K. Rwanda Plc", "Umuravumba Coffee", "Lakeside Breweries", "Silver Oak Hotels SARL", "Société Ibirunga"];
 const first = (q: string) => NAMES.map((name) => ({ name, fit: finds(q, name) })).sort((a, b) => b.fit - a.fit)[0]!;
@@ -24,4 +24,9 @@ it("tells the same name from a close one", () => {
   expect(alike("Bolton Estates", "Balaton Estates Ltd")).toBeGreaterThan(0.8);
   expect(alike("Meridian Foods", "Meridian Motors")).toBeLessThan(0.6);
   expect(alike("Bolton", "Balaton Estates Ltd")).toBeLessThan(0.6);
+});
+
+it("finds a whole name inside a longer one, but not in words anyone uses", () => {
+  for (const [part, name] of [["Acme", "Acme Rwanda"], ["Vantor Ltd", "Vantor Group"], ["Pelman", "Pellman Services Ltd"]] as const) expect(within(part, name), name).toBe(true);
+  for (const [part, name] of [["Sun", "Sunrise Bakery"], ["Global Trading", "Vantor Global Trading"], ["Acme Foods", "Acme Motors"]] as const) expect(within(part, name), name).toBe(false);
 });

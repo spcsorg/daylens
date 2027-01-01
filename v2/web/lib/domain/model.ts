@@ -17,6 +17,8 @@ export type SetupStep = (typeof SETUP_STEPS)[number];
 /** What a director goes through for their own team, once the firm is set up. */
 export const TEAM_STEPS = ["clients", "people"] as const satisfies readonly SetupStep[];
 export type TeamStep = (typeof TEAM_STEPS)[number];
+/** How a director's client came to their team: made `new` or picked, the assignments that came `on` with it, and when they `removed` a new one. */
+export type AddedClient = { new?: boolean; on: string[]; removed?: number };
 
 /** The AI a firm's people ask in Chat, each signed in to their own account on their own computer. */
 export type FirmAi = "claude" | "codex";
