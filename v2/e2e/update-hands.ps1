@@ -6,7 +6,53 @@ $exe = Join-Path $folder 'Daylens Enterprise.exe'
 $older = (Get-ChildItem 'earlier\Daylens-Enterprise-local-*-win-x64.exe').FullName
 $newer = (Get-ChildItem 'later\Daylens-Enterprise-local-*-win-x64.exe').FullName
 function Version { (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -like 'Daylens Enterprise*' } | Select-Object -First 1).DisplayVersion }
+$days = if (Test-Path 'week-record\days.json') { @((Get-Content 'week-record\days.json' | ConvertFrom-Json).days) }
+$missed = [System.Collections.ArrayList]::new()
+# One thing that isn't there doesn't hide the rest.
+function Check($what, $do) {
+  try { & $do; Note "SEEN: $what" } catch { [void]$missed.Add($what); Note "NOT SEEN: ${what}: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; Shot 'not-seen' }
+}
+# What the practice firm's own database has of today.
+function FirmHas {
+  $sql = @'
+select count(*) || ' stretches, ' || coalesce(round(sum(extract(epoch from "end" - "start")))::int, 0) || ' seconds of today; week ' || coalesce((select string_agg(status::text, ', ') from timesheets), 'not saved')
+from blocks where not deleted and client_id is not null and ("start" at time zone 'Africa/Kigali')::date = (now() at time zone 'Africa/Kigali')::date
+'@
+  Note "the firm has $($sql | & pgsql\bin\psql.exe -h 127.0.0.1 -p 55437 -U fixture -d practice -At)"
+}
+function Wide($pattern, $least, $not = @()) {
+  Controls (DaylensWindow) | Where-Object { $_.Type -eq 'Button' -and $_.Name -match $pattern -and $_.Name -notmatch '^(More|Keep|Undo)' -and $_.Rect.Width -gt $least -and "$($_.Rect)" -notin $not } | Select-Object -First 1
+}
+function Work($name, $times) {
+  $doc = { Panes '^Notepad$' | Where-Object { $_.Title -match $name } }
+  if (!(& $doc)) {
+    Set-Content "$env:USERPROFILE\Documents\$name.txt" 'To enter'
+    Start-Process notepad.exe "`"$env:USERPROFILE\Documents\$name.txt`""
+    Start-Sleep 5
+  }
+  CloseRunnerWindow
+  for ($i = 0; $i -lt $times; $i++) {
+    if ((Front) -notmatch $name) { SwitchTo $doc }
+    EnterText 'Invoice entered. '
+    Start-Sleep 15
+  }
+}
+function Turn($turns) {
+  $w = DaylensWindow
+  [Hand]::Move($w.X + [int]($w.Width * 0.6), $w.Y + [int]($w.Height / 2))
+  [Hand]::Wheel($turns)
+  Start-Sleep 1
+}
+function DayBefore($label) {
+  MustPress '^Previous day$'
+  Start-Sleep 3
+  LooksLike $label { DaylensWindow }
+  if (!(FindRead 'Lakeside|Orchard' (DaylensWindow))) { throw 'The day before is empty' }
+  MustPress '^Next day$'
+  Start-Sleep 2
+}
 function Fetches { @(Select-String -Path (Join-Path $env:RUNNER_TEMP 'bucket.log') -Pattern 'GET .*\.exe' -ErrorAction SilentlyContinue).Count }
+if ($days) { Set-TimeZone -Id 'South Africa Standard Time' }
 NoteWindowsVersion
 if (Test-Path $folder) { throw 'Expected a fresh Windows' }
 SettleDesktop
@@ -42,11 +88,20 @@ try {
   MustPress '^Dark$'
   Start-Sleep 1
   Look 'older-dark'
-  Set-Content "$env:USERPROFILE\Documents\Lakeside Breweries March bookkeeping.txt" 'Invoices to enter'
-  Start-Process notepad.exe "`"$env:USERPROFILE\Documents\Lakeside Breweries March bookkeeping.txt`""
-  Start-Sleep 5
-  CloseRunnerWindow
-  for ($i = 0; $i -lt 6; $i++) { EnterText 'Invoice entered. '; Start-Sleep 15 }
+  if ($days) {
+    OpenTray
+    MustPress '^Quit Daylens$'
+    if (!(Until { !(Get-Process 'Daylens Enterprise' -ErrorAction SilentlyContinue) } 40)) { throw 'Daylens did not quit' }
+    $member = @(Get-ChildItem "$env:APPDATA\Daylens V2 Shell Enterprise\members" -Directory)
+    if ($member.Count -ne 1) { throw 'Expected one person on this computer' }
+    Remove-Item (Join-Path $member[0].FullName 'daylens-v2.sqlite*')
+    Copy-Item 'week-record\daylens-v2.sqlite*' $member[0].FullName
+    Note "put in $($days.Count) earlier days of invented work: $($days -join ', ') (test setup, not recorded live)"
+    OpenFromStart
+    Start-Sleep 25
+    DayBefore 'older-day-before'
+  }
+  Work 'Lakeside Breweries monthly bookkeeping' 6
   Shot 'work-in-notepad'
   OpenTray
   Shot 'older-tray-menu'
@@ -86,6 +141,12 @@ try {
   Shot 'update-question-close' $asked
   NoteControls $asked
   NoteWords $asked
+  if ($days) {
+    Check "what's new has its four lines" {
+      $shown = @(Controls $asked | Where-Object { $_.Type -in 'Text', 'ListItem' } | ForEach-Object { $_.Name })
+      foreach ($line in (Get-Content 'beta5\v2\app\whatsNew.json' -Raw -Encoding utf8 | ConvertFrom-Json).'2.0.0-beta.5') { if ($line -notin $shown) { throw "missing: $line" }; Note "  new: $line" }
+    }
+  }
   if ($Route -ne 'tray') {
     if (!(Press '^Restart to Update$' $asked)) { throw 'Restart to Update cannot be pressed' }
   } else {
@@ -119,6 +180,68 @@ try {
   NoteWords (DaylensWindow)
   if (Press '^General$' (DaylensPanes)) { Start-Sleep 1; $top = DaylensWindow; $top.Height = 365; Shot 'newer-general' $top; NoteWords (DaylensWindow) }
   if (Press '^Account$' (DaylensPanes)) { Start-Sleep 1; Look 'newer-account'; NoteWords (DaylensWindow) }
+  if ($days) {
+    MustPress '^Today$'
+    Start-Sleep 2
+    Check 'the earlier days are still there' { DayBefore 'newer-day-before' }
+    FirmHas
+    Work 'Lakeside Breweries monthly bookkeeping' 32
+    Work 'Orchard Hotels payroll' 6
+    Shot 'work-after-update'
+    SwitchTo { DaylensWindow }
+    Start-Sleep 5
+    LooksLike 'today' { DaylensWindow }
+    Check 'one thing kept private, then given back' {
+      $row = Wide 'Lakeside' 300
+      if (!$row) { NoteControls (DaylensWindow); throw 'No session names the client' }
+      $page = @(Controls (DaylensWindow) | ForEach-Object { "$($_.Rect)" })
+      [Hand]::Click([int]($row.Rect.X + $row.Rect.Width / 2), [int]($row.Rect.Y + $row.Rect.Height / 2))
+      Note "clicked the session '$($row.Name)'"
+      Start-Sleep 3
+      LooksLike 'session-open' { DaylensWindow }
+      NoteControls (DaylensWindow)
+      $thing = { Wide 'monthly bookkeeping' 120 $page }
+      $says = { param($word) $t = & $thing; if ($t) { Controls (DaylensWindow) | Where-Object { $_.Type -eq 'Text' -and $_.Name -ceq $word -and $_.Rect.X -gt $t.Rect.X -and [Math]::Abs(($_.Rect.Y + $_.Rect.Height / 2) - ($t.Rect.Y + $t.Rect.Height / 2)) -lt 20 } | Select-Object -First 1 } }
+      $point = { $t = & $thing; [Hand]::Move([int]($t.Rect.X + 60), [int]($t.Rect.Y + $t.Rect.Height / 2)); Start-Sleep 1 }
+      if (!(Until { & $says 'Lakeside Breweries' } 20)) { throw 'The row does not say its client' }
+      Note "the row '$((& $thing).Name)' says Lakeside Breweries"
+      & $point
+      Look 'row-pointed-at'
+      MustPress '^Keep .*bookkeeping.* private$'
+      if (!(Until { & $says 'Private' } 20)) { throw 'The row does not say Private' }
+      Note 'the row says Private'
+      Look 'row-private'
+      NoteWords (DaylensWindow)
+      & $point
+      Look 'row-private-pointed-at'
+      MustPress '^Undo keeping .*bookkeeping.* private$'
+      if (!(Until { & $says 'Lakeside Breweries' } 20)) { throw 'Undo did not bring the client back' }
+      Note 'the row says Lakeside Breweries again'
+      Look 'row-after-undo'
+    }
+    Keys '{ESC}'
+    Start-Sleep 2
+    FirmHas
+    MustPress '^My timesheet'
+    Start-Sleep 8
+    LooksLike 'timesheet' { DaylensWindow }
+    Check "today's work goes tomorrow, with Send now" {
+      if (!(Until { if (FindRead 'goes to Hillgate Partners tomorrow' (DaylensWindow)) { $true } else { Turn -4 } } 30)) { throw 'Nothing says it goes tomorrow' }
+      LooksLike 'timesheet-today' { DaylensWindow }
+      if (!(FindControl '^Send now$' (DaylensWindow))) { throw 'There is no Send now' }
+    }
+    Check "Send for approval brings today's work" {
+      MustPress '^Send for approval$'
+      Shot 'just-after-send'
+      if (!(Until { if (FindRead 'Waiting for approval' (DaylensWindow)) { $true } else { Turn 20 } } 40)) { LooksLike 'not-sent' { DaylensWindow }; throw 'The week does not say Waiting for approval' }
+      LooksLike 'week-sent' { DaylensWindow }
+      Turn -20
+      LooksLike 'week-sent-today' { DaylensWindow }
+      if (FindRead 'goes to Hillgate Partners tomorrow' (DaylensWindow)) { throw 'Some of today still waits' }
+    }
+    FirmHas
+    if ($missed.Count) { throw "Not seen: $($missed -join '; ')" }
+  }
   Note "Done: $Route"
 } catch {
   Note "stopped: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
