@@ -120,7 +120,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 8d511df008e13dc4e5d0d65a8dc1d681d1414aa2
+          ref: 54660ba30d19ed6f186d44eba0e1db32a2d274d7
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
@@ -152,7 +152,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: f5bf1fd3f4d54f53eb5799b0f36cf59384e07fac
+          ref: bc57fdcc5dea8dc8ff259e3b4ff17825bb0d2d5d
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
@@ -204,7 +204,7 @@ jobs:
           path: later
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: f5bf1fd3f4d54f53eb5799b0f36cf59384e07fac
+          ref: bc57fdcc5dea8dc8ff259e3b4ff17825bb0d2d5d
           path: beta5
           persist-credentials: false
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
@@ -218,7 +218,7 @@ jobs:
       - name: The site's own commit, so its database matches it
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 8d511df008e13dc4e5d0d65a8dc1d681d1414aa2
+          ref: 54660ba30d19ed6f186d44eba0e1db32a2d274d7
           path: site
           persist-credentials: false
       - run: npm ci

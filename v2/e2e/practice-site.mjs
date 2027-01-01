@@ -18,6 +18,8 @@ const firm = {
     { name: 'Hillgate', billable: false, projects: ['Internal'] },
     { name: 'Lakeside Breweries', departments: ['Accounting'], projects: ['Monthly bookkeeping', 'Year-end audit'] },
     { name: 'Orchard Hotels', departments: ['Accounting'], projects: ['Payroll'] },
+    // No work names this client. It makes the list long enough to have a search.
+    { name: 'Meadow Ceramics', departments: ['Accounting'], projects: ['Annual accounts', 'VAT returns', 'Stock count', 'Management accounts', 'Company secretarial', 'Grant reporting', 'Budget review'] },
   ],
   people: [
     { name: 'Eric Gray', email: at('eric'), role: 'approver', department: 'Accounting', reportsTo: at('paula') },

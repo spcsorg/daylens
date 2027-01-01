@@ -96,7 +96,10 @@ function DayBefore($label) {
   Start-Sleep 2
 }
 function Fetches { @(Select-String -Path (Join-Path $env:RUNNER_TEMP 'bucket.log') -Pattern 'GET .*\.exe' -ErrorAction SilentlyContinue).Count }
-if ($days) { Set-TimeZone -Id 'South Africa Standard Time' }
+if ($days) {
+  Set-TimeZone -Id 'South Africa Standard Time'
+  Note "given an old Odoo name, S09999 - Old Books (test setup): $((Ask "update projects set odoo_name = 'S09999 - Old Books' where name = 'Monthly bookkeeping' returning name") -join ', ')"
+}
 NoteWindowsVersion
 if (Test-Path $folder) { throw 'Expected a fresh Windows' }
 SettleDesktop
@@ -225,6 +228,18 @@ try {
   if (Press '^General$' (DaylensPanes)) { Start-Sleep 1; $top = DaylensWindow; $top.Height = 365; Shot 'newer-general' $top; NoteWords (DaylensWindow) }
   if (Press '^Account$' (DaylensPanes)) { Start-Sleep 1; Look 'newer-account'; NoteWords (DaylensWindow) }
   if ($days) {
+    Check 'Account says the firm sees work from the next day' {
+      foreach ($part in @('account-firm-sees', 'for a client, from the next day'), @('account-who-sees', 'the next day, or sooner if you send it')) {
+        $words = $part[1] -replace '[ ,]+', '\W+'
+        $there = Until { if (((ReadScreen (DaylensWindow) | ForEach-Object { $_.Text }) -join ' ') -match $words) { $true } else { Turn -2 } } 40
+        LooksLike $part[0] { DaylensWindow }
+        if (!$there) { throw "Account does not say: $($part[1])" }
+        Note "Account says: $($part[1])"
+      }
+    }
+    Turn 40
+  }
+  if ($days) {
     MustPress '^Today$'
     Start-Sleep 2
     Check 'the earlier days are still there' { DayBefore 'newer-day-before' }
@@ -334,13 +349,20 @@ try {
       if (!$projects.Count) { throw 'No list opened' }
       $find = FindControl '^Find a client or project$' (DaylensWindow)
       Note "$($projects.Count) projects in view; search field: $([bool]$find)"
-      if ($find) {
-        Fill '^Find a client or project$' 'bookk'
-        LooksLike 'project-search' { DaylensWindow }
-        $projects = @(Controls (DaylensWindow) | Where-Object { $_.Type -eq 'MenuItem' })
-      }
       if ($projects[0].Name -notin 'Monthly bookkeeping', 'Year-end audit') { throw "The first project is $($projects[0].Name)" }
-      MustPress '^Monthly bookkeeping$'
+    }
+    Check 'a project is found by its old Odoo name, which never shows' {
+      try {
+        if (FindRead 'S09999' (DaylensWindow)) { throw 'The old name shows before the search' }
+        Fill '^Find a client or project$' 'old books'
+        LooksLike 'project-search' { DaylensWindow }
+        $found = @(Controls (DaylensWindow) | Where-Object { $_.Type -eq 'MenuItem' } | ForEach-Object { $_.Name })
+        Note "typed old books, found: $($found -join '; ')"
+        if ($found.Count -ne 1 -or $found[0] -ne 'Monthly bookkeeping') { throw 'It did not find only Monthly bookkeeping' }
+        if ((FindRead 'S09999' (DaylensWindow)) -or @(Controls (DaylensWindow) | Where-Object { $_.Name -match 'S09999' }).Count) { throw 'The old name shows' }
+        MustPress '^Monthly bookkeeping$'
+        Look 'project-found'
+      } catch { Keys '{ESC}'; throw }
     }
     Check 'every entry has a project, but one that is removed' {
       foreach ($day in $open[0..2]) {
