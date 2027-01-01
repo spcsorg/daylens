@@ -15,7 +15,7 @@ export const WELCOME_ROWS = [
 // Settings › Account, and the web's /start. It must stay true of what syncs.
 export const firmSees = (firm: string) => `What ${firm} sees`
 export const FIRM_SEES = [
-  ['today', 'When you work for a client, including right now'],
+  ['today', 'When you work for a client, from the next day'],
   ['apps', 'The app and the kind of work, like Excel or a meeting'],
   ['directory', 'The client and project'],
   ['pencil', 'Anything you change or write in an entry'],
@@ -27,7 +27,7 @@ export const PRIVATE_ITEMS = [
   ['globe', 'Websites you visit'],
   ['mic', 'Screenshots, sound, or what you type in other apps'],
 ] as const
-export const FIRM_WHO = 'The owner and managers with access to your team see your work as you go. Your approver sees your week once you send it. HR can see your name, work email, whether you’ve joined and sent your week, and the total hours you sent.'
+export const FIRM_WHO = 'The owner and managers with access to your team see your work the next day, or sooner if you send it. Your approver sees your week once you send it. HR can see your name, work email, whether you’ve joined and sent your week, and the total hours you sent.'
 export const FIRM_WEEK = 'Saving or sending a week shares its hours, tasks and notes with your firm. Your reviewers see why you ask for a change, including requests you authorize in Claude.'
 export const FIRM_FOLDERS = 'Your firm’s server saves your department and client choices to put your usual work first. They don’t change your assignments.'
 export const FIRM_CHAT = 'If your firm offers both options, Daylens uses your signed-in Claude Code account or asks before using firm-hosted Chat. When you ask in firm-hosted Chat, your firm’s server passes the conversation and relevant activity to Anthropic. This can include titles, file names and web addresses. They stay out of the dashboard.'
