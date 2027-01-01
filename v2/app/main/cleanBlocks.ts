@@ -1,5 +1,7 @@
 import { dayEnd, localDate } from '../../web/lib/domain/time.ts'
 
+export const JOIN_GAP_MS = 120_000
+
 export type WorkWindow = {
   startMs: number
   endMs: number
@@ -57,7 +59,7 @@ export function joinBlocks(windows: readonly WorkWindow[], timezone: string,
   for (const window of ordered) {
     let from = Math.max(window.startMs, endMs)
     while (from < window.endMs) {
-      if (!first || from >= midnight || from - endMs > 120_000 || first.segment !== window.segment ||
+      if (!first || from >= midnight || from - endMs > JOIN_GAP_MS || first.segment !== window.segment ||
           first.clientId !== window.clientId || first.projectId !== window.projectId || first.task !== window.task) {
         finish()
         first = window

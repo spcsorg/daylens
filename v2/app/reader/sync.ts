@@ -2,11 +2,13 @@ import { setImmediate } from 'node:timers/promises'
 import { readHour } from '../../storage/hours.ts'
 import type { Change } from '../../storage/changes.ts'
 import { addDays, datesBetween, dayEnd, dayStart, localDate } from '../../web/lib/domain/time.ts'
+import { JOIN_GAP_MS } from '../main/cleanBlocks.ts'
+import type { ReviewContext } from '../main/cleanReview.ts'
 import { isPrivateWindow } from '../main/cleanPrivacy.ts'
 import { correctionExample, daySnapshot, type AttributionCorrection, type Corrections } from '../main/attributeWork.ts'
 import { inside, publicSpans, type Interval, type Kept, type SyncQueue } from '../main/syncQueue.ts'
 import type { DayBlock, HeldReceipt, SyncBlock, SyncConfig } from '../shared/desktopSync.ts'
-import type { FirmDay, FirmShare } from '../shared/firm.ts'
+import type { FirmDay, FirmShare, ReviewChoice, WorkReview } from '../shared/firm.ts'
 import { appCuts } from '../shared/managedApps.ts'
 import { HOUR_MS, dateOf, startOf, type Reader, type Span } from './queries.ts'
 import { itemKey, sessionEnd } from './sessions.ts'
@@ -80,12 +82,54 @@ export class ReaderSync {
     })]
   }
 
+  private reviewContext(): ReviewContext {
+    return { deviceId: this.queue.deviceId, decisions: this.queue.decisions(), lessons: [] }
+  }
+
+  // Rebuild lessons from live public intervals. A removed or changed source cannot teach a match.
+  private lessons(config: SyncConfig, examples: Corrections, prune = false) {
+    if (!config.cleanHours) return
+    const context = this.reviewContext()
+    const live = new Set<string>()
+    const verify = { ...context, show: (r: WorkReview) => { if (r.projectId) live.add(r.key) },
+      verified: (lesson: ReviewContext['lessons'][number]) => context.lessons.push(lesson) }
+    for (const date of new Set(context.decisions.map(d => dateOf(d.startMs)))) {
+      this.blocks(date, config, examples, [], { review: verify })
+    }
+    if (prune) for (const d of context.decisions) {
+      if (live.has(d.key)) continue
+      this.queue.forgetDecision(d.startMs)
+      this.full = true
+    }
+    return context
+  }
+
+  review(input: ReviewChoice) {
+    const config = this.queue.config()
+    if (!config?.cleanHours || !Number.isSafeInteger(input.startMs) || input.startMs < 0 || input.startMs >= this.reader.now()) return false
+    const rows: WorkReview[] = []
+    const examples = this.examples(config)
+    const context = this.lessons(config, examples)!
+    this.blocks(dateOf(input.startMs), config, examples, [], { review: { ...context, show: r => rows.push(r) } })
+    const row = rows.find(r => r.startMs === input.startMs && r.key === input.key)
+    if (!row || row.endMs + JOIN_GAP_MS >= this.reader.now() || (!row.clientId && !row.projectId && this.queue.held(row).length)) return false
+    if (input.projectId === null) {
+      if (!row.projectId) return false
+      this.queue.forgetDecision(row.startMs, !row.clientId)
+    } else {
+      if (!row.options.includes(input.projectId) || row.projectId) return false
+      this.queue.decide({ key: row.key, startMs: row.startMs, endMs: row.endMs, at: this.reader.now(), projectId: input.projectId })
+    }
+    this.full = true
+    return true
+  }
+
   /** A computer day's blocks, excluding private stretches and any work still waiting. */
-  private blocks(date: string, config: SyncConfig, examples: Corrections, waiting: Stretch[] = [], options: { loud?: boolean; spans?: Span[]; kept?: Kept[] } = {}): DayBlock[] {
+  private blocks(date: string, config: SyncConfig, examples: Corrections, waiting: Stretch[] = [], options: { review?: ReviewContext; loud?: boolean; spans?: Span[]; kept?: Kept[] } = {}): DayBlock[] {
     const spans = options.spans ?? this.reader.spans(startOf(date), Math.min(this.reader.now(), startOf(date, 1)))
     const kept = options.kept ?? this.kept(date, spans)
     if (config.cleanHours) {
-      return daySnapshot(this.reader.day(date, { spans }), config, examples, spans, undefined, spans, [...kept, ...waiting])
+      return daySnapshot(this.reader.day(date, { spans }), config, examples, spans, undefined, spans, [...kept, ...waiting], options.review ?? this.reviewContext())
     }
     const privateWindows = spans.filter(isPrivateWindow).map(x => ({ startMs: x.s, until: x.e }))
     const visible = publicSpans(spans, [...kept, ...privateWindows])
@@ -126,8 +170,11 @@ export class ReaderSync {
     const to = Math.min(now, dayStart(addDays(start, 7), zone))
     let read: AttributionCorrection[] | undefined
     const examples = () => (read ??= this.examples(config))
+    const reviews: WorkReview[] = []
+    const context = this.lessons(config, examples)
+    const review = context && { ...context, references: new Map(), show: (item: WorkReview) => reviews.push(item) }
     for (const date of datesBetween(dateOf(from), dateOf(to - 1))) {
-      const all = this.blocks(date, config, examples)
+      const all = this.blocks(date, config, examples, [], { review })
       const waiting = this.waiting(date, zone)
       here.push(...all.filter((b) => !b.clientId))
       if (waiting.length) {
@@ -141,7 +188,9 @@ export class ReaderSync {
       const length = (blocks: Interval[]) => blocks.reduce((n, x) => n + Math.max(0, Math.min(b, x.endMs) - Math.max(a, x.startMs)), 0)
       const held = this.queue.held({ startMs: a, endMs: b })
       const theirs = length(here.flatMap((x) => inside(x, held)))
-      return { date, here_ms: length(here) - theirs, waits_ms: length(matched) - length(sent) }
+      const items = reviews.filter(r => r.startMs >= a && r.endMs <= b && r.endMs + JOIN_GAP_MS < now &&
+        (r.clientId || r.projectId || !held.some(h => h.startMs < r.endMs && h.endMs > r.startMs)))
+      return { date, ...(items.length && { reviews: items }), here_ms: length(here) - theirs, waits_ms: length(matched) - length(sent) }
     })
   }
 
@@ -213,7 +262,7 @@ export class ReaderSync {
   keepItem(session: Interval, keys: string[], on: boolean): void {
     const date = dateOf(session.startMs)
     this.queue.keepItems(date, keys, on)
-    this.invalidateExamples(session.startMs, session.endMs)
+    this.invalidateExamples(startOf(date), startOf(date, 1))
     // Given back out of a session kept whole, and the rest of it stays.
     if (!on) for (const x of this.reader.spans(session.startMs, session.endMs)) if (keys.includes(itemKey(x))) this.queue.keep({ startMs: Math.max(x.s, session.startMs), endMs: Math.min(x.e, session.endMs) }, false, true)
     this.dirty.add(date)
@@ -221,6 +270,7 @@ export class ReaderSync {
 
   // A private correction can no longer teach other days.
   private invalidateExamples(start: number, end: number) {
+    if (this.queue.decisions().some(d => d.startMs < end && d.endMs > start)) this.full = true
     if (this.reader.db.prepare(`SELECT 1 FROM corrections c JOIN hours h ON h.id = c.hour_id
       WHERE h.start_wall_ms < ? AND h.end_wall_ms > ? AND c.field = 'summary' AND c.undone_wall_ms IS NULL LIMIT 1`).get(end, start)) this.full = true
   }
@@ -304,10 +354,11 @@ export class ReaderSync {
       this.full = false
       try {
         const examples = this.reader.read(() => this.examples(config))
+        const review = this.reader.read(() => this.lessons(config, examples, true))
         let count = 0
         for (const date of dates) {
           // Time matched to no client never leaves this computer.
-          const blocks = this.reader.read(() => this.blocks(date, config, examples, this.waiting(date, config.timeZone)))
+          const blocks = this.reader.read(() => this.blocks(date, config, examples, this.waiting(date, config.timeZone), { review }))
           this.queue.replaceDay(date, blocks.filter((b) => b.clientId), () => this.reader.read(() => ({
             here: this.blocks(date, config, examples),
             // What matches only by words that stay on this computer.

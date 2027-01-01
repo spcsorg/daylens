@@ -3,6 +3,7 @@ import Database from 'better-sqlite3'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
+import type { Decision } from './cleanReview.ts'
 import type { DayBlock, HeldReceipt, SyncBlock, SyncConfig } from '../shared/desktopSync.ts'
 
 export type Interval = Pick<DayBlock, 'startMs' | 'endMs'>
@@ -87,6 +88,7 @@ export class SyncQueue {
       );
       CREATE TABLE IF NOT EXISTS legacy (id TEXT PRIMARY KEY, boundary INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, startMs INTEGER NOT NULL, endMs INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS reviewed (startMs INTEGER PRIMARY KEY, endMs INTEGER, key TEXT, projectId TEXT, at INTEGER);
       CREATE TABLE IF NOT EXISTS kept (startMs INTEGER PRIMARY KEY, endMs INTEGER NOT NULL, until INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS released (day TEXT PRIMARY KEY, until INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS kept_items (day TEXT NOT NULL, item BLOB NOT NULL, PRIMARY KEY (day, item)) WITHOUT ROWID;
@@ -127,6 +129,22 @@ export class SyncQueue {
 
   setConfig(config: SyncConfig): void {
     this.db.prepare('UPDATE device SET config = @body WHERE config IS NOT @body').run({ body: JSON.stringify(config) })
+  }
+
+  decisions(): Decision[] {
+    return this.db.prepare<[], Decision>('SELECT * FROM reviewed').all()
+  }
+
+  decide(d: Decision): void {
+    this.db.prepare<Decision>('INSERT OR REPLACE INTO reviewed VALUES (@startMs, @endMs, @key, @projectId, @at)').run(d)
+  }
+
+  forgetDecision(startMs: number, keepPrivate = false): void {
+    this.db.transaction(() => {
+      // Zero keeps just the reviewed interval private without extending into the next task.
+      if (keepPrivate) this.db.prepare('INSERT INTO kept SELECT startMs, 0, endMs FROM reviewed WHERE startMs = ?').run(startMs)
+      this.db.prepare('DELETE FROM reviewed WHERE startMs = ?').run(startMs)
+    })()
   }
 
   /** The stretches the person kept private. */

@@ -1,3 +1,4 @@
+import { reviewWork, type ReviewContext } from './cleanReview.ts'
 import { cleanHours, type Observation } from './cleanHours.ts'
 import { isPrivateWindow } from './cleanPrivacy.ts'
 import { chooseProject, type CandidateClient } from './cleanProject.ts'
@@ -146,8 +147,8 @@ const PERSONAL_SITES = /^(.+\.)?(whatsapp\.com|telegram\.org|messenger\.com|mess
 const personal = (span: Span, site: string) => site ? PERSONAL_SITES.test(site) || kindOfWork({ ...span, site }) === 'media' : PERSONAL_APPS.test(span.app_name ?? '') || kindOfWork({ ...span, app_name: span.app_name ?? '' }) === 'media'
 
 /** `quiet`: an hour whose words don't count, as they can be about what was kept private. `whole`: the day with what is private or waiting still in it. */
-export function daySnapshot(day: DayView, config: SyncConfig, corrections: Corrections = [], spans?: readonly Span[], quiet: (hour: HourRow) => boolean = () => false, whole: readonly Span[] = spans ?? [], breaks: { startMs: number; until: number }[] = []): DayBlock[] {
-  if (config.cleanHours) return cleanSnapshot(day, config, corrections, spans ?? [], quiet, whole, breaks)
+export function daySnapshot(day: DayView, config: SyncConfig, corrections: Corrections = [], spans?: readonly Span[], quiet: (hour: HourRow) => boolean = () => false, whole: readonly Span[] = spans ?? [], breaks: { startMs: number; until: number }[] = [], review?: ReviewContext): DayBlock[] {
+  if (config.cleanHours) return cleanSnapshot(day, config, corrections, spans ?? [], quiet, whole, breaks, review)
   const attribute = matcher(config, corrections)
   const muted: { startMs: number; until: number }[] = []
   const visible = (all: readonly Span[]) => config.appRules?.length ? all.flatMap((span) => {
@@ -198,7 +199,7 @@ export function daySnapshot(day: DayView, config: SyncConfig, corrections: Corre
 
 // Keep exact foreground intervals for sync, including the holes in a joined block.
 function cleanSnapshot(day: DayView, config: SyncConfig, corrections: Corrections, spans: readonly Span[],
-  quiet: (hour: HourRow) => boolean, whole: readonly Span[], breaks: { startMs: number; until: number }[]): DayBlock[] {
+  quiet: (hour: HourRow) => boolean, whole: readonly Span[], breaks: { startMs: number; until: number }[], review?: ReviewContext): DayBlock[] {
   const clients: CandidateClient[] = config.clients.map(c => ({
     id: c.id, name: c.name, aliases: c.aliases,
     projects: config.projects.filter(p => p.clientId === c.id).map(p => ({
@@ -228,19 +229,23 @@ function cleanSnapshot(day: DayView, config: SyncConfig, corrections: Correction
       const endMs = Math.min(until, span.e)
       if (startMs >= endMs) continue
       const w: Observation = { ...span, startMs, endMs }
-      if (w.title) {
-        if (edit && (single || chooseProject(w.title, clients, []).clientId)) w.edit = edit
+      if (w.title && edit) {
+        const match = chooseProject(w.title, clients, [])
+        const named = match.clientId ?? match.suggestions[0]?.clientId
+        if (single || (named && (!edit.clientId || named === edit.clientId))) w.edit = edit
       }
       if (w.title && !w.edit && config.projects.length) {
         past ??= Map.groupBy(typeof corrections === 'function' ? corrections() : corrections, r => r.value)
         const hits = past.get(fold(w.title))?.filter(r => r.source && r.source.after <= startMs &&
           r.source.appId === w.app_id && r.source.site === host(w.site ?? ''))
-        if (hits && hits.length >= 2 && hits.every(r => r.projectId === hits[0]!.projectId && r.clientId === hits[0]!.clientId))
+        if (hits && new Set(hits.map(r => r.source!.after)).size >= 2 &&
+            hits.every(r => r.projectId === hits[0]!.projectId && r.clientId === hits[0]!.clientId))
           w.learned = hits[0]!.projectId ?? undefined
       }
       observations.push(w)
     }
   }
+  reviewWork(observations, clients, config.timeZone, review)
   const blocks = cleanHours(observations, clients, [], config.timeZone)
   const result: DayBlock[] = blocks.flatMap(b => b.parts.map(({ startMs, endMs, app }): DayBlock => ({
     id: String(startMs), startMs, endMs, groupStartMs: b.startMs, kind: 'work', app, label: b.title, summary: null,

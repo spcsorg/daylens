@@ -569,3 +569,31 @@
 .firm-rank:disabled:hover {
   background: transparent;
 }
+
+.firm-review {
+  display: grid;
+  gap: var(--space-6);
+  margin-top: var(--space-12);
+  padding: var(--space-12);
+  background: var(--bg-subtle);
+  border-radius: 8px;
+  color: var(--text-2);
+  font: var(--caption);
+}
+
+.firm-review strong {
+  color: var(--text);
+  font: var(--body);
+}
+
+.firm-review > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.firm-review select {
+  min-width: 0;
+  flex: 1;
+}

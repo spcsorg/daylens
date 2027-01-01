@@ -1,7 +1,7 @@
 // The person's own week: what Daylens recorded as entries they can change, then send for approval.
 import { useEffect, useState } from 'react'
 import { beyondRecorded, choose, clientFirst, weekTasks, withoutProject } from '../../../../shared/weekTasks.ts'
-import type { FirmDay, KeptWeek, MyWeek, WeekLine } from '../../../../shared/firm.ts'
+import type { FirmDay, KeptWeek, MyWeek, WeekLine, WorkReview } from '../../../../shared/firm.ts'
 import { act, useQuery, useShell } from '../../lib/api.ts'
 import { change, useFirm } from '../../lib/firm.ts'
 import { addDays, firmWeek, plainDay, rangeTitle } from '../../lib/format.ts'
@@ -304,8 +304,48 @@ function Day({ week, date, recorded, unassigned, recordedFor, here, lines, edita
           <span className="grow">Not entered: {missing.join(', ')}</span>
         </div>
       )}
+      {editable && here?.reviews?.map(item => (
+        <ReviewWork key={item.key} item={item} week={week} date={date} />
+      ))}
       {editable && here && <Here here={here} beyond={beyondRecorded(week, date, lines)} projects={free} choosing={own.some((l) => !l.projectId)} onAdd={(projectId, hours) => onLines([...lines, { date, ...pick(projectId), hours, description: '' }])} />}
     </section>
+  )
+}
+
+function ReviewWork({ item, week, date }: { item: WorkReview; week: MyWeek; date: string }) {
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  const [selected, select] = useState('')
+  const choices = week.projects.filter(p => item.options.includes(p.id) && p.dates.includes(date))
+  const suggest = choices.length === 1 && !item.clientId && item.earlierDays >= 2
+  const project = choices.find(p => p.id === (item.projectId ?? selected)) ?? (suggest ? choices[0] : undefined)
+  if (!choices.length || (item.projectId && !project)) return null
+  const when = new Intl.DateTimeFormat('en-GB', { timeZone: week.timeZone, hour: '2-digit', minute: '2-digit' })
+  const name = (p: MyWeek['projects'][number]) => p.clientName + ' · ' + p.name
+  const save = async (projectId: string | null) => {
+    setBusy(true)
+    const r = await act({ a: 'firm_review', key: item.key, startMs: item.startMs, projectId }).catch(() => null)
+    setBusy(false)
+    if (!r?.ok) toast({ text: r?.error === 'changed' ? 'This work has changed. Check the day again.' : 'Couldn’t save the choice. Try again.', error: true })
+    else toast({ text: projectId ? 'Project confirmed. The change will sync with your work.' : 'Your choice was removed.' })
+  }
+  return (
+    <div className="firm-review">
+      <strong>{item.task} · {time(item.activeMs / 1000)}</strong>
+      <span>{when.format(item.startMs)}–{when.format(item.endMs)} · {item.apps.join(' · ')}</span>
+      {!item.clientId && !item.projectId && <span>Client unclear. This stays on your computer unless you confirm.</span>}
+      <div>
+        {item.projectId && project ? <span>{name(project)} · Confirmed</span>
+          : suggest ? <span>{name(choices[0]!)} · Same task and apps on {item.earlierDays} earlier days this week</span>
+          : <select className="field" aria-label={'Project for ' + item.task} value={selected} disabled={busy} onChange={e => select(e.target.value)}>
+            <option value="">Choose a project</option>
+            {choices.map(p => <option key={p.id} value={p.id}>{name(p)}</option>)}
+          </select>}
+        {item.projectId
+          ? <Button kind="quiet" loading={busy} onClick={() => void save(null)}>{item.clientId ? 'Undo' : 'Keep private'}</Button>
+          : <Button loading={busy} disabled={!project || busy} onClick={() => project && void save(project.id)}>Confirm</Button>}
+      </div>
+    </div>
   )
 }
 

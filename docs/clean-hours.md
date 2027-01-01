@@ -71,3 +71,32 @@ CLEAN_WEEK=/tmp/clean-week.json CLEAN_SCREENS=/tmp/clean-screens.json npm test -
 ```
 
 The three pages show Mira on Monday, Nia on Thursday and Uma on Monday. They use the People page component with a simulated signed-in viewer. The branch workflow also runs the standalone matcher and question tests. No hosted model is needed.
+
+## Follow-up goal
+
+Find the missing Thursday work and help people finish the open projects. In My timesheet a person can already see unmatched time, then add a rounded entry. People and Intelligence use the underlying active time. Let the person review the exact task and apps locally and choose a project for those intervals. Only a named client can benefit from repeated project corrections. Private breaks always end a run.
+
+The check is the unchanged week with no edits, followed by a separate pass with explicitly counted human choices. The original week has no prior corrections. Every proposal must stay off the wire until accepted. A private or withdrawn example must stop teaching later work.
+
+## Replaying the same week
+
+The command above writes a second set of results with `.reviewed` appended to each filename. Both passes use the same 682 windows. Without assistance, the new matcher reproduces the original clean rows exactly. The second pass simulates seven decisions on the laptop.
+
+| Measure | No decisions | Seven decisions |
+| --- | ---: | ---: |
+| Recorded active time | 158h 18m | 164h 28m |
+| Correct client and timing | 125/130 | 130/130 |
+| Clear task descriptions | 115/130 | 120/130 |
+| Correct projects where the answer is known | 100/110 | 110/110 |
+| Recorded blocks needing a project | 25 | 20 |
+| Incorrect clients or projects | 0 | 0 |
+| Private windows in the queue | 0/112 | 0/112 |
+| Out-of-scope requests returning figures | 0/19 | 0/19 |
+
+Each person confirmed one Thursday task. The apps and task matched earlier work on three days, but the windows lacked a client name and private breaks separated them from other work. All five stayed local until confirmed. These five decisions account for all 6h 10m gained and five of the ten additional project matches.
+
+Uma chose Annual accounts for Copper Brook supplier payments on Monday and Tuesday. Daylens applied those choices to three later repeats totalling 3h 36m. These five payments were already in the time total. An automatic repeat needs the same person, client, task and window sequence, two earlier consistent decisions and a project still available to that person. A changed or withdrawn example stops counting. Within a single named task, matching project evidence on both sides can also fill a gap. A private break or conflicting project prevents that match.
+
+The remaining 20 blocks already count towards client hours. Ten ledger blocks (13h 1m) fit both tax and accounts. Ten “Client work” blocks (12h 2m) lack a specific task. The week gives neither group a unique project. Generic work never teaches an automatic match.
+
+The lead’s Copper Brook answer rose to **38h 9m** across 26 records. Mira contributed 31h 35m and Ivo 6h 34m. The owner saw **57h 1m**, including Uma. The lead still had 6h 19m awaiting a project.

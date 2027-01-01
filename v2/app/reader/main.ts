@@ -78,6 +78,11 @@ const isFirm = (q: Query): q is FirmQuery => q.q.startsWith('firm_')
 
 function firmAnswer(q: FirmQuery): FirmResults[FirmQuery['q']] {
   const own = toFirm()
+  if (q.q === 'firm_review') {
+    const saved = reader!.read(() => own.review(q))
+    if (saved) broadcast({ e: 'changed', kinds: ['firm'] })
+    return saved
+  }
   if (q.q === 'firm_days') return reader!.read(() => own.days(q.start))
   if (q.q === 'firm_shares') return reader!.read(() => own.shares(q.spans.map((x) => ({ startMs: x.start_ms, endMs: x.end_ms })))?.map((x, i) => ({ ...x, start_ms: q.spans[i]!.start_ms })) ?? null)
   if (q.q === 'firm_share') return reader!.read(() => own.share(q.start_ms, q.end_ms))

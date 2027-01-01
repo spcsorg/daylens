@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { it, expect, vi } from "vitest";
 import { daySnapshot } from "../../app/main/attributeWork";
+import type { ReviewContext } from "../../app/main/cleanReview";
+import type { WorkReview } from "../../app/shared/firm";
 import { SyncQueue } from "../../app/main/syncQueue";
 import type { Span } from "../../app/reader/queries";
 import type { DayView } from "../../app/shared/types";
@@ -114,7 +116,7 @@ function fixture(person: number, d: number, timeZone: string) {
   return { day, spans, hidden, truth };
 }
 
-it("reconciles seven days for five workers through the outbox, People, and scoped Intelligence", async () => {
+it.each([false, true])("reconciles the same week through the outbox, People and Intelligence with review %s", async (reviewed) => {
   const env = await seededDatabase();
   const { db, pool, tables } = env;
   vi.mocked(appDb).mockReturnValue(db);
@@ -152,12 +154,36 @@ it("reconciles seven days for five workers through the outbox, People, and scope
       expect(config.cleanHours).toBe(true);
       expect(config.projects).toHaveLength(jobs.length);
       const queue = new SyncQueue(":memory:");
+      const lessons: ReviewContext["lessons"] = [];
+      const references: ReviewContext["references"] = new Map();
       const score = { name, knownProjects: 0, windows: 0, private: 0, expected: 0, recognized: 0, assigned: 0, open: 0, seconds: 0, kept: 0 };
       try {
         queue.setConfig(config);
         for (let d = 0; d < 7; d++) {
           const { day, spans, truth, hidden } = fixture(person, d, config.timeZone);
-          const blocks = daySnapshot(day, config, [], spans).filter(b => b.clientId);
+          const choices: WorkReview[] = [];
+          const run = (callbacks: Pick<ReviewContext, "show" | "verified">) =>
+            daySnapshot(day, config, [], spans, undefined, spans, [], {
+              deviceId: queue.deviceId, decisions: queue.decisions(), lessons, references, ...callbacks,
+            }).filter(b => b.clientId);
+          const automatic = run({ show: r => choices.push(r) });
+          expect(choices.filter(x => !x.clientId)).toHaveLength(d === 3 ? 1 : 0);
+          if (d === 3) expect(choices.find(r => !r.clientId)?.earlierDays).toBe(3);
+          expect(choices.every(r => hidden.every(h => r.endMs <= h.s || r.startMs >= h.e))).toBe(true);
+          expect(automatic.every(b => truth.every(t => !t.missingClient || b.endMs <= t.s || b.startMs >= t.e))).toBe(true);
+          const confirmed = [];
+          if (reviewed) for (const row of choices) {
+            // Scripted replies are separate from the work cards and never given to the unaided pass.
+            const projectId = !row.clientId && row.earlierDays >= 2 && row.options.length === 1
+              ? row.options[0] : person === 4 && d < 2 && row.task === "Supplier payments" ? projects[1] : undefined;
+            if (!projectId) continue;
+            expect(row.options).toContain(projectId);
+            const { key, startMs, endMs } = row;
+            queue.decide({ key, startMs, endMs, projectId, at: dayStart(addDays(day.date, 1), config.timeZone) - 1000 });
+            confirmed.push(startMs);
+          }
+          const blocks = reviewed ? run({ verified: lesson => lessons.push(lesson) }) : automatic;
+          expect(new Set(blocks.filter(b => b.attribution === "corrected").map(b => b.groupStartMs))).toEqual(new Set(confirmed));
           score.windows += spans.length;
           score.private += hidden.length;
           score.expected += truth.length;
@@ -165,7 +191,7 @@ it("reconciles seven days for five workers through the outbox, People, and scope
           for (const item of truth) score.seconds += item.seconds;
           queue.replaceDay(day.date, blocks);
           const batch = queue.pending();
-          expect(JSON.stringify(batch)).not.toMatch(/brief|draft 41|notes|film|doctor|private|twigbank|Netflix|\.example|—|url|site|app_id/i);
+          expect(JSON.stringify(batch)).not.toMatch(/brief|draft 41|notes|film|doctor|private|twigbank|Netflix|\.example|—|url|site|app_id|pattern|reviewKey|options/i);
           expect(batch.every(b => hidden.every(h => b.endMs <= h.s || b.startMs >= h.e))).toBe(true);
           const payload = { blocks: batch, deviceId: queue.deviceId, platform: "linux", appVersion: "fixture" };
           await desktopSync(scope, payload);
@@ -173,12 +199,12 @@ it("reconciles seven days for five workers through the outbox, People, and scope
           queue.ack(batch);
           const view = await getPerson(owner, { memberId, from: day.date, to: day.date });
           const entries = view.entries.filter(e => e.kind === "work");
-          expect(entries.map(e => e.start)).toEqual(truth.filter(x => !x.missingClient).map(x => x.s));
+          expect(entries.map(e => e.start)).toEqual(truth.filter(x => reviewed || !x.missingClient).map(x => x.s));
           const clean = entries.map(e => {
             const expected = truth.find(x => x.s === e.start)!;
             const seconds = activeSeconds(e);
             expect([e.end, e.label, e.clientId, e.projectId ?? null, seconds]).toEqual([
-              expected.e, expected.title, clientIds[expected.c], expected.p === null || expected.title === "Supplier payments" ? null : projects[expected.p], expected.seconds]);
+              expected.e, expected.title, clientIds[expected.c], expected.p === null || (!reviewed && expected.title === "Supplier payments") ? null : projects[expected.p], expected.seconds]);
             const { apps, brief, review } = rhythms[person]!;
             const appTime = timeByApp(e);
             expect(Object.fromEntries(appTime)).toEqual({
@@ -195,7 +221,7 @@ it("reconciles seven days for five workers through the outbox, People, and scope
               apps: appTime };
           });
           expect(view.totals.seconds).toBe(clean.reduce((n, e) => n + e.seconds, 0));
-          story.push({ date: day.date, name, role, spans, clean });
+          story.push({ date: day.date, name, role, spans, clean, confirmed });
           if ((person === 0 && d === 0) || (person === 2 && d === 3) || (person === 4 && d === 0)) {
             const page = await PersonPage({ params: Promise.resolve({ id: memberId }), searchParams: Promise.resolve({ date: day.date }) });
             const html = renderToStaticMarkup(page);
@@ -217,9 +243,9 @@ it("reconciles seven days for five workers through the outbox, People, and scope
     const query = "How much time did this client take?";
     const result = await logReportAsk(lead, { date: week, clientId: clientIds[0] }, [query], db, NOW);
     const expected = [0, 1].flatMap(i => Array.from({ length: 7 }, (_, d) => fixture(i, d, "Africa/Kigali").truth)
-      .flat().filter(t => t.c === 0 && !t.missingClient)).reduce((n, t) => n + t.seconds, 0);
+      .flat().filter(t => t.c === 0 && (reviewed || !t.missingClient))).reduce((n, t) => n + t.seconds, 0);
     expect(result.text).toContain(Math.floor(expected / 3600) + "h " + expected / 60 % 60 + "m");
-    expect(result.records!.figures).toHaveLength(25);
+    expect(result.records!.figures).toHaveLength(reviewed ? 26 : 25);
     const shownSeconds = result.records!.figures.reduce((sum, { value }) => {
       const [, hours, minutes] = /^(?:(\d+)h)?\s*(?:(\d+)m)?$/.exec(value)!;
       return sum + Number(hours ?? 0) * 3600 + Number(minutes ?? 0) * 60;
@@ -251,7 +277,7 @@ it("reconciles seven days for five workers through the outbox, People, and scope
     }
     const firm = await logReportAsk(owner, { date: week, clientId: clientIds[0] }, [query], db, NOW);
     expect(firm.records!.figures.some(f => f.label.includes("Uma Fern"))).toBe(true);
-    expect(firm.text).toContain("55h 53m");
+    expect(firm.text).toContain(reviewed ? "57h 1m" : "55h 53m");
     await pool.query("delete from team_members where team_id=$1 and member_id=$2", [team, ids[0]]);
     const narrower = await logReportAsk(lead, { date: week, clientId: clientIds[0] }, [query], db, NOW);
     expect(narrower.text).toContain("6h 34m");
@@ -263,8 +289,12 @@ it("reconciles seven days for five workers through the outbox, People, and scope
     expect(restricted.projects.some(p => p.clientId === clientIds[0])).toBe(false);
     expect(await askAboutHours(owner, "How much time did Copper Brook take in September?", NOW, db))
       .toMatchObject({ figures: [], sources: [], followUps: [] });
-    if (process.env.CLEAN_SCREENS) writeFileSync(process.env.CLEAN_SCREENS, JSON.stringify(screens));
-    if (process.env.CLEAN_WEEK) writeFileSync(process.env.CLEAN_WEEK, JSON.stringify({ scores, story, query,
+    expect(story.flatMap(d => d.confirmed)).toHaveLength(reviewed ? 7 : 0);
+    expect(scores.reduce((n, s) => n + s.open, 0)).toBe(reviewed ? 20 : 25);
+    expect(scores.reduce((n, s) => n + s.kept, 0)).toBe(reviewed ? 592080 : 569880);
+    const suffix = reviewed ? ".reviewed" : "";
+    if (process.env.CLEAN_SCREENS) writeFileSync(process.env.CLEAN_SCREENS + suffix, JSON.stringify(screens));
+    if (process.env.CLEAN_WEEK) writeFileSync(process.env.CLEAN_WEEK + suffix, JSON.stringify({ scores, story, query,
       answer: result.text, firm: firm.text, figures: result.records!.figures.map(({ label, value }) => ({ label, value })) }));
   } finally {
     vi.restoreAllMocks();

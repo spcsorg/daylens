@@ -798,3 +798,120 @@ test('keeping an earlier correction private withdraws its influence on later mat
   assert.deepEqual(update.blocks.map(b => [b.startMs, b.deleted, b.projectId]),
     [[nine, true, null], [nine + 48 * HOUR, false, null]])
 })
+
+test('an unnamed task stays here through release until its exact active windows are confirmed', async t => {
+  const config: SyncConfig = { ...PINE, cleanHours: true,
+    projects: [{ id: 'pay', clientId: 'pine', name: 'Pay run', code: 'PAY', keywords: ['payroll'] }] }
+  const { r, nine, sync, titled, early } = workday(t, config)
+  titled(0, 10, 'Excel', 'Payroll draft')
+  titled(11, 24, 'Word', 'Payroll check')
+  titled(24, 27, 'Word', 'Payroll doctor')
+  titled(27, 38, 'Word', 'Payroll check')
+  r.storage.db.prepare("update intervals set app_id=case when app_name='Excel' then 'excel.exe' else 'winword.exe' end").run()
+  early()
+  const run = () => sync.batch({ type: 'sync', config }, () => {})
+  assert.deepEqual((await run()).blocks, [])
+  const review = () => sync.days(dateOf(nine))![0]!.reviews
+  const [item] = review()!
+  assert.equal(review()!.length, 1)
+  assert.equal(item!.activeMs, 23 * MIN)
+  assert.equal(item!.clientId, null)
+  assert.deepEqual(item!.options, ['pay'])
+  assert.doesNotMatch(JSON.stringify(item), /draft|check|doctor|app_id|url/i)
+  const choice = { startMs: nine, key: item!.key, projectId: 'pay' }
+  assert.equal(sync.review({ ...choice, key: 'stale' }), false)
+  assert.equal(sync.review({ ...choice, projectId: 'elsewhere' }), false)
+  assert.deepEqual((await run()).blocks, [])
+  assert.equal(sync.review(choice), true)
+  const sent = await run()
+  assert.deepEqual(sent.blocks.map(b => [b.startMs, b.endMs, b.projectId, b.attribution]),
+    [[nine, nine + 10 * MIN, 'pay', 'corrected'], [nine + 11 * MIN, nine + 24 * MIN, 'pay', 'corrected']])
+  assert.doesNotMatch(JSON.stringify(sent), /draft|check|doctor|app_id|url|key|options/i)
+  await sync.batch({ type: 'sync-ack', blocks: sent.blocks }, () => {})
+  assert.equal(sync.review({ ...choice, projectId: null }), true)
+  const removed = await run()
+  assert.deepEqual(removed.blocks.map(b => b.deleted), [true, true])
+  assert.equal(review(), undefined)
+  assert.equal(sync.review(choice), false)
+})
+
+test('two personal reviews teach only later identical named work and undo removes the lesson', async t => {
+  const config: SyncConfig = { ...PINE, cleanHours: true,
+    projects: ['annual', 'tax'].map(id => ({ id, clientId: 'pine', name: id, code: id, keywords: [] })) }
+  const { r, nine, sync, titled } = workday(t, config)
+  const work = 'Pine Works supplier payments'
+  for (let i = 0; i < 5; i++) {
+    const start = 1440 * i
+    titled(start, start + 30, 'Excel', work)
+    titled(start + 30, start + 45, 'Word', work + (i === 4 ? ' different' : ' draft'))
+  }
+  r.storage.db.prepare("update intervals set app_id=case when app_name='Excel' then 'excel.exe' else 'winword.exe' end").run()
+  const run = () => sync.batch({ type: 'sync', config }, () => {})
+  const choice = (i: number) => {
+    const startMs = nine + 24 * HOUR * i
+    const key = sync.days(dateOf(startMs))![0]!.reviews![0]!.key
+    return { startMs, projectId: 'annual', key }
+  }
+  r.clock.t = nine + HOUR
+  await run()
+  assert.equal(sync.review(choice(0)), true)
+  r.clock.t = nine + 49 * HOUR
+  const second = choice(1)
+  assert.equal(sync.review(second), true)
+  r.clock.t = nine + 6 * 24 * HOUR
+  const first = await run()
+  assert.deepEqual(first.blocks.filter((_, i) => i % 2 === 0).map(b => [b.projectId, b.attribution]), [
+    ['annual', 'corrected'], ['annual', 'corrected'], [null, 'auto'], ['annual', 'auto'], [null, 'auto'],
+  ])
+  await sync.batch({ type: 'sync-ack', blocks: first.blocks }, () => {})
+  assert.equal(sync.review({ ...second, projectId: null }), true)
+  const changed = await run()
+  assert.deepEqual(changed.blocks.map(b => [b.groupStartMs, b.projectId]), [1, 1, 3, 3].map(i => [nine + i * 24 * HOUR, null]))
+})
+
+test('keeping a later recurrence private also withdraws an earlier lesson and revises other days', async t => {
+  const config: SyncConfig = { ...PINE, cleanHours: true,
+    projects: [{ id: 'annual', clientId: 'pine', name: 'Annual plan', code: 'AP', keywords: [] }] }
+  const { r, nine, sync, titled } = workday(t, config)
+  const work = 'Pine Works supplier payments'
+  for (const i of [0, 1, 2]) titled(i * 1440, i * 1440 + 20, 'Excel', work)
+  titled(180, 200, 'Excel', work)
+  r.storage.db.prepare("update intervals set app_id='excel.exe'").run()
+  const run = () => sync.batch({ type: 'sync', config }, () => {})
+  r.clock.t = nine + HOUR
+  await run()
+  for (const i of [0, 1]) {
+    const startMs = nine + i * 24 * HOUR
+    r.clock.t = startMs + HOUR
+    const row = sync.days(dateOf(startMs))![0]!.reviews![0]!
+    assert.equal(sync.review({ startMs, key: row.key, projectId: 'annual' }), true)
+  }
+  r.clock.t = nine + 7 * 24 * HOUR
+  const initial = await run()
+  const learned = nine + 48 * HOUR
+  assert.equal(initial.blocks.find(b => b.startMs === learned)?.projectId, 'annual')
+  await sync.batch({ type: 'sync-ack', blocks: initial.blocks }, () => {})
+  sync.keepItem({ startMs: nine + 180 * MIN, endMs: nine + 200 * MIN }, ['excel.exe\0' + work], true)
+  const next = await run()
+  assert.equal(next.blocks.find(b => b.startMs === learned)?.projectId, null)
+  assert.equal(next.blocks.find(b => b.startMs === nine)?.deleted, true)
+})
+
+test('a growing task cannot be reviewed until its joining window has closed', async t => {
+  const config: SyncConfig = { ...PINE, cleanHours: true,
+    projects: [{ id: 'annual', clientId: 'pine', name: 'Annual plan', code: 'AP', keywords: [] }] }
+  const { r, nine, sync, titled } = workday(t, config)
+  titled(0, 10, 'Excel', 'Pine Works supplier payments')
+  r.storage.db.prepare("update intervals set app_id='excel.exe'").run()
+  await sync.batch({ type: 'sync', config }, () => {})
+  const rows = () => sync.days(dateOf(nine))![0]!.reviews
+  assert.equal(rows(), undefined)
+  r.clock.t += 2 * MIN
+  assert.equal(rows(), undefined)
+  r.clock.t++
+  const choice = { startMs: nine, projectId: 'annual', key: rows()![0]!.key }
+  r.clock.t -= MIN
+  assert.equal(sync.review(choice), false)
+  r.clock.t += MIN
+  assert.equal(sync.review(choice), true)
+})

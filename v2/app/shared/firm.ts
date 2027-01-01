@@ -189,7 +189,10 @@ export type WeekDraft = { version: number; lines: WeekLine[] }
 /** What this computer keeps of a week: changes not saved yet, and the recorded work they have already seen. */
 export type KeptWeek = Partial<WeekDraft> & { seen?: Record<string, number> }
 
+export type ReviewChoice = { startMs: number; key: string; projectId: string | null }
+
 export type FirmAction =
+  | ({ a: 'firm_review' } & ReviewChoice)
   | { a: 'firm_draft'; weekStart: string; draft?: KeptWeek | null }
   // Without a page, which pages this person has.
   | { a: 'firm_read'; page?: FirmRead; query?: Record<string, string> }
@@ -201,8 +204,22 @@ export type FirmAction =
   // Sends a day's work before the day is over, and answers once the firm has it.
   | { a: 'firm_release'; date: string }
 
-/** Time on this computer by firm date. `here_ms`: matched to no client, so it never leaves. `waits_ms`: today's work for a client, sent at local midnight. */
+/** Local only. A suggestion is never an assignment. */
+export interface WorkReview {
+  key: string
+  startMs: number
+  endMs: number
+  activeMs: number
+  task: string
+  apps: string[]
+  clientId: string | null
+  options: string[]
+  earlierDays: number
+  projectId?: string
+}
+
 export interface FirmDay {
+  reviews?: WorkReview[]
   date: string
   here_ms: number
   waits_ms: number
@@ -217,9 +234,10 @@ export interface FirmShare {
 }
 
 // Answered on this computer, from the clients the firm last sent. Null before it has sent any.
-export type FirmQuery = { q: 'firm_days'; start: string } | { q: 'firm_share'; start_ms: number; end_ms: number } | { q: 'firm_shares'; spans: { start_ms: number; end_ms: number }[] } | { q: 'firm_keep'; start_ms: number; end_ms: number; on: boolean } | { q: 'firm_items'; start_ms: number; end_ms: number; items: string[][] } | { q: 'firm_keep_item'; start_ms: number; end_ms: number; keys: string[]; on: boolean } | { q: 'firm_release'; date: string; until?: number }
+export type FirmQuery = ({ q: 'firm_review' } & ReviewChoice) | { q: 'firm_days'; start: string } | { q: 'firm_share'; start_ms: number; end_ms: number } | { q: 'firm_shares'; spans: { start_ms: number; end_ms: number }[] } | { q: 'firm_keep'; start_ms: number; end_ms: number; on: boolean } | { q: 'firm_items'; start_ms: number; end_ms: number; items: string[][] } | { q: 'firm_keep_item'; start_ms: number; end_ms: number; keys: string[]; on: boolean } | { q: 'firm_release'; date: string; until?: number }
 
 export interface FirmResults {
+  firm_review: boolean
   firm_days: FirmDay[] | null
   firm_share: FirmShare | null
   // One for each span asked about, all of one day.

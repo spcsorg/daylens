@@ -17,6 +17,12 @@ export const firm: ActionHandlers<FirmAction> = {
       writing--
     }
   },
+  async firm_review(ctx, a) {
+    const ok = await ctx.query<boolean>({ q: 'firm_review', key: a.key, startMs: a.startMs, projectId: a.projectId })
+    if (!ok) return { ok: false, error: 'changed' }
+    void ctx.sync()
+    return { ok: true }
+  },
   async firm_keep(ctx, a) {
     await ctx.query({ q: 'firm_keep', start_ms: a.start_ms, end_ms: a.end_ms, on: a.on })
     void ctx.sync()

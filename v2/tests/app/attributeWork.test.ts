@@ -276,3 +276,32 @@ test('clean work respects a correction, learns from two prior edits and never le
   assert.deepEqual(publicParts.map(b => [b.groupStartMs, b.endMs, b.projectId]),
     [[work.s, overlap.s, 'review'], [overlap.e, longer.e, 'review']])
 })
+
+test('only two agreeing projects around a continuous named task resolve its middle', () => {
+  const clean: SyncConfig = { ...config, cleanHours: true }
+  const piece = (i: number, title: string) => ({ ...span, s: start + i * 120000, e: start + (i + 1) * 120000, title, app_id: 'excel.exe' })
+  const a = piece(0, 'Reed Bay annual plan invoices')
+  const b = piece(1, 'Reed Bay invoices')
+  const c = piece(2, a.title)
+  const run = (middle: Span, last: Span, cuts: {startMs: number; until: number}[] = []) => {
+    const spans = [a, middle, last]
+    return daySnapshot(day, clean, [], spans, undefined, spans, cuts)
+  }
+  assert.deepEqual(run(b, c).map(x => [x.startMs, x.endMs, x.projectId]), [[a.s, c.e, 'plan']])
+  for (const items of [run(b, piece(2, 'Reed Bay quarterly review invoices')),
+    run(piece(1, 'Pine Works invoices'), c), run(piece(1, 'Reed Bay payroll'), c),
+    run(b, c, [{ startMs: b.s, until: b.s + 1000 }]), run(b, { ...c, s: c.s + 121000, e: c.e + 121000 })])
+    assert.ok(items.some(x => x.startMs >= b.s && x.startMs < b.e && !x.projectId))
+  assert.ok(run(piece(1, 'Reed Bay doctor invoices'), c).every(x => x.startMs >= c.s || x.endMs <= a.e))
+})
+
+test('a mixed hour edit only corrects windows naming the chosen client', () => {
+  const clean: SyncConfig = { ...config, cleanHours: true }
+  const edited = { ...hour, summary: 'Client: Reed Bay · Project: Annual plan', edited: true }
+  const work = { ...span, app_id: 'excel.exe', title: 'Reed Bay invoices' }
+  const other = { ...work, s: work.e, e: work.e + 90000, title: 'Pine Works invoices' }
+  const blocks = daySnapshot({ ...day, hours: [edited] }, clean, [], [work, other])
+  assert.deepEqual(blocks.map(b => [b.clientId, b.projectId, b.attribution]), [
+    ['reed', 'plan', 'corrected'], ['pine', null, 'auto'],
+  ])
+})
