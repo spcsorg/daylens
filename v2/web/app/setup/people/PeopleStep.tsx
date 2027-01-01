@@ -21,7 +21,7 @@ export function PeopleStep({ data }: { data: Setup }) {
   const [drafts, setDrafts] = useKept<DraftPerson[]>(key, [], (rows) => rows.length > 0);
   const [adding, setAdding] = useState(false);
   const [here, setHere] = useState(0);
-  const has = data.people.length > 0;
+  const has = data.people.some((p) => !p.you);
   const addMore = () => setAdding(true);
 
   if (adding || (!drafts.length && !has)) {

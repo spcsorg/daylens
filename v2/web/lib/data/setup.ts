@@ -75,8 +75,10 @@ export function setup(t: Tables, session: Session) {
     domains: org.domains.map((d) => d.trim().toLowerCase()),
     emails: active.map((m) => m.email.trim().toLowerCase()),
     deactivatedEmails: t.members.filter((m) => m.orgId === org.id && m.status === "deactivated").map((m) => m.email.trim().toLowerCase()),
-    people: active.filter((m) => m.id !== member.id).map((m) => ({
+    people: active.map((m) => ({
       id: m.id,
+      /** Whoever is looking, whose own place nobody changes here. */
+      ...(m.id === member.id && { you: true as const }),
       name: m.name,
       email: m.email,
       role: roleOf(t, m),

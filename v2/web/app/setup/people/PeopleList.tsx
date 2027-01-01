@@ -81,9 +81,10 @@ export function PeopleList({ data, people, others = [], title, line, note, error
         {picking ? (
           <button type="button" className="setup-row" role="checkbox" aria-checked={picked.includes(p.id)} aria-label={`Pick ${name}`} disabled={fixed(p)} onClick={() => toggle(p.id)}>
             {who}
+            {p.you && <span className="sheet-value">You</span>}
             {!fixed(p) && <span className="check" data-on={picked.includes(p.id)}>{picked.includes(p.id) && <Icon name="check" size={12} />}</span>}
           </button>
-        ) : (
+        ) : p.you ? <div className="setup-row">{who}<span className="sheet-value">You</span></div> : (
           <details open={!!problemOf(p) || undefined}>
             <summary className="setup-row">
               {who}
