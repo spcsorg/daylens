@@ -274,3 +274,45 @@ it("stops a member's sync as soon as they're deactivated, on reads and uploads",
     await env.pool.query("update members set status = 'active' where id = $1", [memberId]);
   }
 });
+
+it("uses a client's only open project that day, counts the time once and leaves every real choice to the person", async () => {
+  const oid = org().id;
+  const clientId = randomUUID();
+  const [only, second] = [randomUUID(), randomUUID()];
+  const device = randomUUID();
+  const query = (text: string, values: unknown[]) => env.pool.query(text, values);
+  await query("insert into clients (id, org_id, name, code, aliases, domains, billable) values ($1, $2, 'Orchard Hotels', 'ORCH', '{}', '{}', true)", [clientId, oid]);
+  await query(`insert into projects (id, org_id, client_id, name, code, billable, keywords) values
+    ($1, $3, $4, 'Payroll', 'PAY', true, '{}'), ($2, $3, $4, 'Year-end audit', 'YEA', true, '{}')`, [only, second, oid, clientId]);
+  await query("insert into client_assignments (org_id, member_id, client_id) values ($1, $2, $3)", [oid, memberId, clientId]);
+  await query("insert into assignments (org_id, member_id, project_id, starts_at) values ($1, $2, $3, '2026-11-28')", [oid, memberId, only]);
+
+  let revision = 0;
+  const clientOnly = { ...block(), id: "orchard", clientId, projectId: null, confidence: null, attribution: "auto", startMs: midnight, endMs: midnight + minute };
+  const stored = async (changes = {}) => {
+    await send(batch(device, { ...clientOnly, revision: ++revision, ...changes }));
+    return (await query("select project_id from blocks where device_id = $1", [device])).rows[0].project_id;
+  };
+  const totals = async () => (await query("select date::text, project_id, seconds from daily_rollups where member_id = $1 and project_id = any($2)", [memberId, [only, second]])).rows;
+
+  expect(await stored()).toBe(only);
+  expect(await totals()).toEqual([{ date: "2026-11-28", project_id: only, seconds: 60 }]);
+  expect(await stored({ attribution: undefined })).toBe(only);
+  expect(await stored({ attribution: "corrected" })).toBeNull();
+  expect(await stored({ startMs: midnight - minute, endMs: midnight })).toBeNull();
+
+  await query("insert into assignments (org_id, team_id, project_id) values ($1, $2, $3)", [oid, teamId, second]);
+  expect(await stored()).toBeNull();
+  expect(await totals()).toEqual([]);
+  await query("update assignments set ends_at = '2026-11-27' where project_id = $1", [second]);
+  expect(await stored()).toBe(only);
+  // It ended yesterday, but it was still a choice then.
+  await query("update assignments set starts_at = null where project_id = $1", [only]);
+  expect(await stored({ startMs: midnight - minute, endMs: midnight })).toBeNull();
+  await query("update assignments set ends_at = null where project_id = $1", [second]);
+  await query("update projects set archived_at = now() where id = $1", [second]);
+  expect(await stored()).toBe(only);
+  await query("update projects set archived_at = now() where id = $1", [only]);
+  await query("delete from blocks where device_id = $1", [device]);
+  expect(await stored()).toBeNull();
+});

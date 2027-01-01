@@ -58,6 +58,14 @@ export async function catalog(tx: Tx, { orgId, memberId }: Scope, timeZone: stri
   return { clients, projects, timeZone };
 }
 
+/** Every project they're on, with the days they are. One that has ended still counts as a choice for its own days. */
+function openProjects(tx: Tx, { orgId, memberId }: Scope) {
+  const teams = tx.select({ id: teamMembers.teamId }).from(teamMembers).where(and(eq(teamMembers.orgId, orgId), eq(teamMembers.memberId, memberId)));
+  return tx.select({ id: p.id, clientId: p.clientId, startsAt: a.startsAt, endsAt: a.endsAt }).from(a)
+    .innerJoin(p, and(eq(p.orgId, orgId), eq(p.id, a.projectId), isNull(p.archivedAt)))
+    .where(and(eq(a.orgId, orgId), or(eq(a.memberId, memberId), inArray(a.teamId, teams))));
+}
+
 /** Last week, until the person sends it. The app reminds them once, and only if it recorded something that week. */
 async function reminder(tx: Tx, { orgId, memberId }: Scope, policy: Org["policy"]) {
   const weekStart = addDays(mondayOf(localDate(Date.now(), policy.timeZone)), -7);
@@ -130,6 +138,13 @@ async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Org["policy"],
   if (!latest.size) return;
 
   const { clients, projects } = await catalog(tx, { orgId, memberId }, policy.timeZone);
+  const projectless = [...latest.values()].some((x) => !x.deleted && x.clientId && !x.projectId && x.attribution !== "corrected");
+  const open = projectless ? await openProjects(tx, { orgId, memberId }) : [];
+  /** The client's only project for them that day. With two or more, the choice is theirs. */
+  const onlyProject = (clientId: string, date: string) => {
+    const ids = new Set(open.filter((x) => x.clientId === clientId && (!x.startsAt || x.startsAt <= date) && (!x.endsAt || x.endsAt >= date)).map((x) => x.id));
+    return ids.size === 1 ? projects.find((p) => ids.has(p.id))?.id ?? null : null;
+  };
   /** For a client or project this person no longer gets. */
   const lost = (x: typeof b.$inferSelect) => !x.deleted && !!x.clientId &&
     (!clients.some((c) => c.id === x.clientId) || (!!x.projectId && !projects.some((p) => p.id === x.projectId)));
@@ -180,7 +195,8 @@ async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Org["policy"],
     }
     // Only the person's own correction moves time off what they've lost. An app up to beta 3 re-matches it by itself.
     if (old && lost(old) && !(attribution === "corrected" && clientId)) return keep(old, !summary);
-    return { ...key, start: new Date(startMs), end: new Date(endMs), kind, label: cuts.length ? null : label, summary: cuts.length ? null : summary, app, clientId, projectId, confidence, attribution };
+    const project = projectId ?? (kind === "work" && clientId && attribution !== "corrected" ? onlyProject(clientId, localDate(startMs, policy.timeZone)) : null);
+    return { ...key, start: new Date(startMs), end: new Date(endMs), kind, label: cuts.length ? null : label, summary: cuts.length ? null : summary, app, clientId, projectId: project, confidence, attribution };
   });
   // Beta 3 sent one block for a merged stretch, then withdrew only that covering ID.
   if (appVersion === "2.0.0-beta.3") {
