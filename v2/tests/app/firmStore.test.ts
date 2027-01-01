@@ -67,16 +67,19 @@ const arrives = async (w: MyWeek | null) => {
 }
 
 test('sending a week tops up a day only while its entries are as they were recorded', async () => {
-  for (const mine of [own(1, 'Called Ana'), own(0.75)]) {
-    const before = worked([mine], { [FRIDAY]: 3600 })
+  const split = (taskId: string) => ({ ...own(0.5), taskId })
+  for (const mine of [[own(0.75)], [], [split('a'), split('b')]]) {
+    const before = worked(mine, { [FRIDAY]: 3600 })
     const brought = bring(before, [FRIDAY])
-    await arrives(worked([mine], { [FRIDAY]: 4500 }))
+    await arrives(worked(mine, { [FRIDAY]: 4500 }))
     assert.equal(await brought, 'There’s more work for today. Check it, then send.')
     assert.equal(stateOf('2031-03-10').draft, undefined)
   }
-  const brought = bring(worked([own(1)], { [FRIDAY]: 3600 }), [FRIDAY])
-  await arrives(worked([own(1)], { [FRIDAY]: 4500 }))
-  assert.deepEqual((await brought as { lines: WeekLine[] }).lines, [own(1.25)])
+  // The task and the words they chose stay on it.
+  const mine = { ...own(1, 'Called Ana'), taskId: 'b' }
+  const brought = bring(worked([mine], { [FRIDAY]: 3600 }), [FRIDAY])
+  await arrives(worked([mine], { [FRIDAY]: 4500 }))
+  assert.deepEqual((await brought as { lines: WeekLine[] }).lines, [{ ...mine, hours: 1.25 }])
   edit(worked([], {}), null)
 })
 
@@ -86,7 +89,7 @@ test('entries the firm wrote and rounded itself count as they were recorded', as
   const before = two(worked(mine, {}), 4020)
   const brought = bring(before, [FRIDAY])
   await arrives(two(worked(mine, {}), 7200))
-  assert.deepEqual((await brought as { lines: WeekLine[] }).lines.map((l) => [l.projectId, l.hours]), [['p', 2], ['q', 2]])
+  assert.deepEqual((await brought as { lines: WeekLine[] }).lines.map((l) => [l.projectId, l.hours, l.description]), [['p', 2, 'Email'], ['q', 2, 'Payroll']])
   edit(before, null)
 })
 

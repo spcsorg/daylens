@@ -91,18 +91,19 @@ const entries = (week: MyWeek, date: string) => [...quarters(week, date)].flatMa
   return project ? [{ date, projectId, taskId: weekTasks(project, []).auto, hours: n / 4, description: project.name }] : []
 })
 
-// What the firm writes on an entry when the work has no better name.
-const GENERAL = ['Meeting', 'Email']
-
-/** Whether the person has left a day's entries exactly as they were recorded: any change of theirs is never written over. */
+/** Whether the person has left a day's hours as they were recorded, one entry for each project: theirs are never written over. */
 function asRecorded(lines: WeekLine[], week: MyWeek, date: string): boolean {
-  const own = Map.groupBy(lines.filter((l) => l.date === date), (l) => l.projectId)
+  const own = lines.filter((l) => l.date === date)
   const was = quarters(week, date)
-  return own.size === was.size && [...own].every(([projectId, mine]) => {
-    const project = week.projects.find((p) => p.id === projectId)
-    return mine.reduce((n, l) => n + l.hours * 4, 0) === was.get(projectId)
-      && mine.every((l) => [...GENERAL, project?.name, project?.tasks?.find((t) => t.id === l.taskId)?.name].includes(l.description.trim()))
-  })
+  return own.length === was.size && new Set(own.map((l) => l.projectId)).size === was.size && own.every((l) => l.hours * 4 === was.get(l.projectId))
+}
+
+/** A day's entries with the hours the firm has now. What the person chose and wrote on each stays. */
+function topUp(lines: WeekLine[], week: MyWeek, date: string): WeekLine[] {
+  const now = quarters(week, date)
+  const own = lines.map((l) => (l.date === date ? { ...l, hours: (now.get(l.projectId) ?? l.hours * 4) / 4 } : l))
+  const fresh = week.version ? entries(week, date) : week.lines.filter((l) => l.date === date)
+  return [...own, ...fresh.filter((l) => !own.some((x) => x.date === date && x.projectId === l.projectId))]
 }
 
 // Days the firm has been given that the week on screen hasn't taken in, with that week as it was: the answer never came.
@@ -145,7 +146,7 @@ export async function bring(week: MyWeek, waiting: string[]): Promise<{ week: My
       changed = true
       continue
     }
-    lines = [...lines.filter((l) => l.date !== date), ...(week.version ? entries(fresh, date) : fresh.lines.filter((l) => l.date === date))]
+    lines = topUp(lines, fresh, date)
     added = true
   }
   if (added) edit(fresh, lines)
