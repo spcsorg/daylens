@@ -9,6 +9,12 @@
 
 .painted .wl-content > form.wl-content { width: 100%; max-width: none; }
 
+.wl-code-links a, .wl-help { color: var(--action); }
+:is(.wl-code-links a, .wl-help):hover { text-decoration: underline; }
+/* Hangs below the form, which stays centred as if it weren't there. */
+.wl-content:has(> .wl-help) { position: relative; }
+.wl-help { position: absolute; top: calc(100% + 20px); font: var(--ent-caption); }
+
 /* iPhones zoom into a field with smaller words. */
 @media (max-width: 850px), (pointer: coarse) {
   .welcome.painted :is(.wl-email, .wl-code) input { font-size: 16px; }

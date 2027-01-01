@@ -128,6 +128,7 @@ export function Sidebar({
           <small>{org} · {roleLabel(admin.role)} · {admin.scope ? admin.scope.join(", ") || "Totals only" : "Whole firm"}</small>
         </div>
         {pages.includes("/people") && nav("/how-it-works", "How Daylens works", "info", false)}
+        {nav("/help", "Help", "ask", false)}
         {pages.includes("/settings") && nav("/settings", "Settings", "settings", inside(path, "/settings"))}
         <hr />
         {signOut}
