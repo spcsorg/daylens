@@ -8,23 +8,37 @@ import { audit, validDate, ValidationError } from "./catalog";
 const unavailable = () => new AccessError("This request is unavailable.");
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
+/**
+ * Who answers a request: the person the People page names for someone's weeks (weeksGoTo), when that one may add projects, or else
+ * the owner. Someone in a lead's own team goes to that lead. One sent on goes to the owner. What they can offer is only the projects they're on themselves (options).
+ */
 const routing = sql`
   from project_requests r
   join members m on m.org_id = r.org_id and m.id = r.member_id and m.status = 'active' and not m.support
   left join lateral (
-    select l.id, l.name from members l
+    select t.id from teams t join team_members tm on tm.org_id = t.org_id and tm.team_id = t.id
+    where t.org_id = m.org_id and tm.member_id = m.id and t.lead_id is null order by t.name, t.id limit 1
+  ) dept on true
+  left join lateral (
+    select t.id, t.lead_id, t.department_id from teams t join team_members tm on tm.org_id = t.org_id and tm.team_id = t.id
+    where t.org_id = m.org_id and tm.member_id = m.id and t.lead_id is not null and t.lead_id <> m.id order by t.name, t.id limit 1
+  ) own on true
+  left join lateral (select x.id, x.name from (
+    select l.id, l.name, l.role = 'approver' or l.can_add or coalesce(l.id = own.lead_id, false) as adds from members l
     where l.org_id = m.org_id and l.id <> m.id and l.status = 'active' and not l.support and not l.hr and not r.forwarded
       and ((l.role = 'approver' and l.id = m.approver_id)
-        or (l.role = 'admin' and l.can_approve and exists (
-          select 1 from teams t join team_members tm on tm.org_id = t.org_id and tm.team_id = t.id
-          join access_grants g on g.org_id = t.org_id and g.member_id = l.id and g.level = 'everything'
-          where t.org_id = m.org_id and t.lead_id = l.id and tm.member_id = m.id
-            and (g.team_id is null or g.team_id in (t.id, t.department_id)))))
-    order by (l.id = m.approver_id) desc, l.id limit 1
-  ) lead on true
+        or (l.role = 'admin' and l.can_approve and l.id = own.lead_id and exists (
+          select 1 from access_grants g where g.org_id = l.org_id and g.member_id = l.id and g.level = 'everything' and (g.team_id is null or g.team_id in (own.id, own.department_id))))
+        or (l.role = 'admin' and l.can_approve
+          and not exists (select 1 from members o where o.org_id = m.org_id and o.id = m.manager_id and o.role = 'owner' and o.status = 'active')
+          and exists (select 1 from access_grants g where g.org_id = l.org_id and g.member_id = l.id and g.level = 'everything' and (g.team_id is null or g.team_id = dept.id))))
+    order by coalesce(l.id = m.approver_id, false) desc, coalesce(l.id = own.lead_id, false) desc, coalesce(l.id = m.manager_id, false) desc,
+      exists (select 1 from access_grants g where g.org_id = l.org_id and g.member_id = l.id and g.level = 'everything' and g.team_id = dept.id) desc,
+      exists (select 1 from team_members x where x.org_id = l.org_id and x.member_id = l.id and x.team_id = dept.id) desc, l.name, l.id limit 1
+  ) x where x.adds) lead on true
   left join lateral (
     select o.id, o.name from members o where o.org_id = m.org_id and o.role = 'owner'
-      and o.status = 'active' and not o.support and o.id <> m.id order by o.name, o.id limit 1
+      and o.status = 'active' and not o.support and o.id <> m.id order by coalesce(o.id = m.manager_id, false) desc, o.name, o.id limit 1
   ) owner on true`;
 
 export async function myProjectRequest(session: Session, week: string, db: Db = appDb()) {
