@@ -344,7 +344,7 @@ it("thanks the owner with what the firm really has", async () => {
   const data = await read();
   const screen = text(Ready, { data });
   const clients = data.clients.filter((c) => !c.own);
-  expect(screen).toContain(`Thank you, ${data.you.split(" ")[0]}. ${data.firm} has ${clients.length} clients, ${clients.flatMap((c) => c.projects).length} projects and ${data.people.length + 1} people.`);
+  expect(screen).toContain(`Thank you, ${data.you.split(" ")[0]}. ${data.firm} has ${clients.length} clients, ${clients.flatMap((c) => c.projects).length} projects and ${data.people.length} people.`);
   for (const t of data.teams) expect(screen).toContain(t.name);
 
   const first = data.teams[0]!;
