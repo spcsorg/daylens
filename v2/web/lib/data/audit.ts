@@ -45,6 +45,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "client.created": "Client added",
   "client.updated": "Client changed",
   "client.archived": "Client archived",
+  "client.removed": "Client removed",
   "client.restored": "Client restored",
   "client.assigned": "Client assigned",
   "client.unassigned": "Client unassigned",

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import type { Org, SetupStep } from "../domain/model";
+import type { AddedClient, Org, SetupStep, TeamStep } from "../domain/model";
 import { boolean, check, customType, date, foreignKey, index, uniqueIndex, integer, jsonb, pgEnum, pgTable, primaryKey, real, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 
 export const role = pgEnum("member_role", ["owner", "admin", "employee", "approver"]);
@@ -177,6 +177,39 @@ export const clientTeams = pgTable(
     foreignKey({ columns: [t.orgId, t.clientId], foreignColumns: [clients.orgId, clients.id] }).onDelete("cascade"),
     foreignKey({ columns: [t.orgId, t.teamId], foreignColumns: [teams.orgId, teams.id] }).onDelete("cascade"),
   ],
+);
+
+/**
+ * The companies the firm has in Odoo, loaded by db:load-odoo-clients, for a director to find one and add it. Nothing else reads it: it isn't
+ * sent to the app, and no hours are matched with it. One company can have several records, and `shownAs` is the one that stands for them.
+ */
+export const odooClients = pgTable(
+  "odoo_clients",
+  {
+    orgId: orgId(),
+    odooId: integer().notNull(),
+    name: text().notNull(),
+    /** Odoo has sold to it. The rest are in Odoo and may never have been a client. */
+    isClient: boolean().notNull(),
+    maybePerson: boolean().notNull(),
+    shownAs: integer().notNull(),
+    /** Its open project, by its clear name and by Odoo's. */
+    projectName: text(),
+    projectOdooName: text(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.odooId] })],
+);
+
+/** How far a director is with their own team's setup, and the clients they added in it: new to the firm, or one that had no team. */
+export const teamSetups = pgTable(
+  "team_setups",
+  {
+    memberId: uuid().primaryKey(),
+    orgId: orgId(),
+    done: jsonb().$type<TeamStep[]>().notNull().default([]),
+    added: jsonb().$type<Record<string, AddedClient>>().notNull().default({}),
+  },
+  (t) => [foreignKey({ columns: [t.orgId, t.memberId], foreignColumns: [members.orgId, members.id] }).onDelete("cascade")],
 );
 
 export const clientAssignments = pgTable(

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { currentSession } from "./auth";
-import { getMe, getReviewer } from "./data";
+import { getMe, getReviewer, getTeamSetup } from "./data";
 import { AccessError } from "./data/access";
 import { getMyRole } from "./data/my-week";
 import { getPhotos } from "./data/photos";
@@ -69,6 +69,9 @@ export async function openSetup() {
   if (me.member.role !== "owner") redirect(pages(me)[0]!);
   return requireSession();
 }
+
+/** A director's own team to set up, or null for everyone else. */
+export const loadTeamSetup = cache(async () => getTeamSetup(await requireSession()));
 
 export async function today(timeZone?: string): Promise<string> {
   return localDate(Date.now(), timeZone ?? (await loadMe()).org.timeZone);
