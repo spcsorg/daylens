@@ -240,8 +240,7 @@ export function takeBack(session: Session, clientId: string, db: Db = appDb()) {
     const off = projects.length ? await tx.delete(s.assignments).where(and(eq(s.assignments.orgId, orgId), eq(s.assignments.teamId, team.id), inArray(s.assignments.projectId, projects))).returning({ projectId: s.assignments.projectId }) : [];
     for (const { projectId } of off) await audit(tx, access, "assignment.removed", `project:${projectId}/team:${team.id}`);
     await audit(tx, access, "client.updated", `client:${clientId}`);
-    const { [clientId]: _, ...added } = now.added;
-    await save(tx, access, { ...now, added });
+    await save(tx, access, { ...now, added: Object.fromEntries(Object.entries(now.added).filter(([id]) => id !== clientId)) });
   }, "clients");
 }
 

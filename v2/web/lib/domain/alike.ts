@@ -74,7 +74,8 @@ function score(q: string, name: string, typing: boolean) {
   const [typed, known] = [core(q), core(name)];
   if (!typed.length || !known.length) return 0;
   const [a, b] = [typed.join(""), known.join("")];
-  const joined = a.length > 3 ? fits(a, b, false) * 0.98 : 0;
+  // "Lake side" for "Lakeside". With as many words in both, each word already had its own chance.
+  const joined = a.length > 3 && typed.length !== known.length ? fits(a, b, false) * 0.98 : 0;
   const initials = typed.length === 1 && a.length > 2 && known.map((w) => w[0]).join("") === a ? 0.8 : 0;
   return Math.max(covers(typed, known, typing), typing ? covers(words(q), words(name), true) : 0, joined, initials);
 }

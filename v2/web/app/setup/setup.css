@@ -157,6 +157,10 @@
 .setup-picked { display: flex; align-items: center; min-height: 52px; padding: 0 6px 0 17px; border-radius: 16px; background: var(--paper-sheet); box-shadow: 0 0 0 1px var(--paper-line); }
 .setup-picked b { flex: 1; font: var(--ent-body-strong); white-space: nowrap; }
 
+.setup-sheet .setup-row > .btn { flex: none; margin-right: 0; color: var(--ink); }
+.team-found[aria-busy="true"] { opacity: 0.7; }
+.team-create b { font: var(--ent-body-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* Pasting a list. */
 .painted .setup-box { gap: 9px; font: var(--ent-body-strong); color: var(--ink); }
 .painted .setup-box > span { margin-left: 2px; }
